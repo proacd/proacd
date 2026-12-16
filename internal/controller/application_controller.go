@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,8 +35,14 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/engine"
@@ -50,6 +57,14 @@ const (
 	LabelApplicationNamespace = "gitops.proacd.io/application-namespace"
 	// AnnotationSync, set on an Application, requests one sync. The controller removes it.
 	AnnotationSync = "gitops.proacd.io/sync"
+
+	// finalizerResources holds an application in deletion until its resources are deleted.
+	finalizerResources = "gitops.proacd.io/resources"
+	// deletionPolicyDelete is the value of spec.deletionPolicy that deletes the resources.
+	deletionPolicyDelete = "Delete"
+
+	statusUnknown = "Unknown"
+	kindNamespace = "Namespace"
 
 	fieldManager = "proacd"
 
@@ -98,6 +113,35 @@ func fail(reason, format string, args ...any) *reasonError {
 	return &reasonError{Reason: reason, Err: fmt.Errorf(format, args...)}
 }
 
+// finalize deletes what the application deployed, when it asked for that, and lets it go.
+func (r *ApplicationReconciler) finalize(ctx context.Context, app *gitopsv1alpha1.Application) (ctrl.Result, error) {
+	if !controllerutil.ContainsFinalizer(app, finalizerResources) {
+		return ctrl.Result{}, nil
+	}
+	log := logf.FromContext(ctx)
+	if app.Spec.DeletionPolicy == deletionPolicyDelete && len(app.Status.Resources) > 0 {
+		if r.Clusters == nil {
+			return ctrl.Result{}, errors.New("no cluster resolver configured")
+		}
+		target, err := r.Clusters.Resolve(ctx, app.Namespace, app.Spec.Destination.Cluster)
+		if err != nil {
+			// Keep the application: deleting what it deployed needs the cluster.
+			log.Info("Waiting for the cluster to delete the resources of Application", "application", client.ObjectKeyFromObject(app), "error", err.Error())
+			return ctrl.Result{RequeueAfter: appRetryInterval}, nil
+		}
+		// Reverse order, so that what depends on something goes first.
+		for _, ref := range slices.Backward(app.Status.Resources) {
+			if err := deleteLive(ctx, target, ref); err != nil {
+				return ctrl.Result{}, fmt.Errorf("deleting %s: %w", describe(ref), err)
+			}
+		}
+		log.Info("Deleted the resources of Application", "application", client.ObjectKeyFromObject(app), "count", len(app.Status.Resources))
+	}
+	orig := app.DeepCopy()
+	controllerutil.RemoveFinalizer(app, finalizerResources)
+	return ctrl.Result{}, client.IgnoreNotFound(r.Patch(ctx, app, client.MergeFrom(orig)))
+}
+
 // Reconcile compares Git with the cluster and, when the sync policy asks for it, applies the difference.
 func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
@@ -107,7 +151,20 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if !app.DeletionTimestamp.IsZero() {
-		return ctrl.Result{}, nil
+		return r.finalize(ctx, &app)
+	}
+	// The finalizer exists only while the application asks to have its resources deleted, so that
+	// the default (Orphan) can never leave an application stuck in deletion.
+	if wantsFinalizer := app.Spec.DeletionPolicy == deletionPolicyDelete; wantsFinalizer != controllerutil.ContainsFinalizer(&app, finalizerResources) {
+		orig := app.DeepCopy()
+		if wantsFinalizer {
+			controllerutil.AddFinalizer(&app, finalizerResources)
+		} else {
+			controllerutil.RemoveFinalizer(&app, finalizerResources)
+		}
+		if err := r.Patch(ctx, &app, client.MergeFrom(orig)); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	// A sync request is consumed first, so the later status update cannot be
@@ -129,11 +186,15 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		cond.Reason = rerr.Reason
 		cond.Message = rerr.Error()
 		next = appRetryInterval
+		if rerr.Reason == "ClusterUnavailable" {
+			// Nothing can be said about a cluster that cannot be reached: a stale "Healthy" would mislead.
+			app.Status.SyncStatus, app.Status.HealthStatus = statusUnknown, statusUnknown
+		}
 		if app.Status.SyncStatus == "" {
-			app.Status.SyncStatus = "Unknown"
+			app.Status.SyncStatus = statusUnknown
 		}
 		if app.Status.HealthStatus == "" {
-			app.Status.HealthStatus = "Unknown"
+			app.Status.HealthStatus = statusUnknown
 		}
 		log.Info("Application reconcile failed", "application", req.NamespacedName, "reason", rerr.Reason, "error", rerr.Error())
 	} else {
@@ -151,6 +212,26 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: next}, nil
+}
+
+// clusterInfo asks the cluster what a Helm chart may ask about it. Whatever cannot be learned is left
+// empty, and Helm then uses its own defaults.
+func clusterInfo(target *TargetCluster) render.ClusterInfo {
+	var info render.ClusterInfo
+	if target == nil || target.Discovery == nil {
+		return info
+	}
+	if v, err := target.Discovery.ServerVersion(); err == nil {
+		info.KubeVersion = v.GitVersion
+	}
+	if groups, err := target.Discovery.ServerGroups(); err == nil {
+		for _, g := range groups.Groups {
+			for _, v := range g.Versions {
+				info.APIVersions = append(info.APIVersions, v.GroupVersion)
+			}
+		}
+	}
+	return info
 }
 
 // item is one rendered object ready to be compared and applied.
@@ -201,7 +282,7 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 
 	// 4. Fetch and render.
-	revision, objs, rerr := r.fetchAndRender(ctx, spec, repo, auth)
+	revision, objs, rerr := r.fetchAndRender(ctx, spec, repo, auth, clusterInfo(target))
 	if rerr != nil {
 		return rerr
 	}
@@ -235,7 +316,7 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	return nil
 }
 
-func (r *ApplicationReconciler) fetchAndRender(ctx context.Context, spec gitopsv1alpha1.ApplicationSpec, repo gitopsv1alpha1.Repository, auth *git.Auth) (string, []*unstructured.Unstructured, *reasonError) {
+func (r *ApplicationReconciler) fetchAndRender(ctx context.Context, spec gitopsv1alpha1.ApplicationSpec, repo gitopsv1alpha1.Repository, auth *git.Auth, cluster render.ClusterInfo) (string, []*unstructured.Unstructured, *reasonError) {
 	fetcher := r.Fetcher
 	if fetcher == nil {
 		fetcher = &git.Client{}
@@ -261,7 +342,7 @@ func (r *ApplicationReconciler) fetchAndRender(ctx context.Context, spec gitopsv
 
 	// The leading slash makes ".." harmless: the path can never leave the checkout.
 	srcPath := filepath.Join(dest, filepath.Clean("/"+spec.Source.Path))
-	opts := render.Options{Type: spec.Source.Type, Namespace: spec.Destination.Namespace}
+	opts := render.Options{Type: spec.Source.Type, Namespace: spec.Destination.Namespace, Cluster: cluster}
 	if h := spec.Source.Helm; h != nil {
 		opts.Helm = render.HelmOptions{ReleaseName: h.ReleaseName, ValueFiles: h.ValueFiles}
 	}
@@ -427,6 +508,11 @@ func (r *ApplicationReconciler) sync(ctx context.Context, target *TargetCluster,
 	for i, it := range items {
 		objs[i] = it.obj
 	}
+	if p := app.Spec.SyncPolicy; p != nil && p.CreateNamespace {
+		if err := ensureNamespace(ctx, target, app.Spec.Destination.Namespace, objs); err != nil {
+			return fail("SyncFailed", "creating Namespace %s: %v", app.Spec.Destination.Namespace, err)
+		}
+	}
 	for _, obj := range engine.SortForApply(objs) {
 		if err := apply(ctx, target, obj); err != nil {
 			return fail("SyncFailed", "applying %s/%s: %v", obj.GetKind(), obj.GetName(), err)
@@ -454,6 +540,22 @@ func (r *ApplicationReconciler) sync(ctx context.Context, target *TargetCluster,
 	app.Status.Revision = revision
 	app.Status.LastSyncedAt = &now
 	return nil
+}
+
+// ensureNamespace creates the destination namespace unless the application brings its own.
+func ensureNamespace(ctx context.Context, target *TargetCluster, name string, objs []*unstructured.Unstructured) error {
+	if name == "" {
+		return nil
+	}
+	for _, o := range objs {
+		if o.GetKind() == kindNamespace && o.GetName() == name {
+			return nil // it is applied with the rest
+		}
+	}
+	ns := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": kindNamespace, "metadata": map[string]any{"name": name},
+	}}
+	return apply(ctx, target, ns)
 }
 
 func (r *ApplicationReconciler) report(app *gitopsv1alpha1.Application, items []item, ev *evaluation) {
@@ -490,8 +592,41 @@ func (r *ApplicationReconciler) report(app *gitopsv1alpha1.Application, items []
 func (r *ApplicationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gitopsv1alpha1.Application{}).
+		// An agent that connects or drops changes what its applications can do: look at them now
+		// instead of at their next resync.
+		Watches(&gitopsv1alpha1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.applicationsOfCluster),
+			builder.WithPredicates(connectionChanged())).
 		Named("application").
 		Complete(r)
+}
+
+// connectionChanged lets through the events in which a Cluster connected or disconnected.
+func connectionChanged() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc: func(event.CreateEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldC, ok1 := e.ObjectOld.(*gitopsv1alpha1.Cluster)
+			newC, ok2 := e.ObjectNew.(*gitopsv1alpha1.Cluster)
+			return ok1 && ok2 && oldC.Status.Connected != newC.Status.Connected
+		},
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
+}
+
+// applicationsOfCluster maps a Cluster to the applications that deploy to it.
+func (r *ApplicationReconciler) applicationsOfCluster(ctx context.Context, obj client.Object) []reconcile.Request {
+	var apps gitopsv1alpha1.ApplicationList
+	if err := r.List(ctx, &apps, client.InNamespace(obj.GetNamespace())); err != nil {
+		return nil
+	}
+	var out []reconcile.Request
+	for i := range apps.Items {
+		if apps.Items[i].Spec.Destination.Cluster == obj.GetName() {
+			out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&apps.Items[i])})
+		}
+	}
+	return out
 }
 
 // ---- cluster access ----

@@ -74,13 +74,27 @@ kubectl apply -f proacd.yaml
 | ArgoCD | ProaCD |
 | --- | --- |
 | `AppProject` | `Project`: repositories, destinations, cluster resources and roles (`get` becomes `view`, `sync` becomes `sync`, `*` becomes `admin`) |
-| `Application` | `Application`: source (Git, Helm, Kustomize, directory), destination, `automated` prune and self-heal |
+| `Application` | `Application`: source (Git, Helm, Kustomize, directory), destination, `automated` prune and self-heal, `CreateNamespace=true` (`createNamespace`) and the resources finalizer (`deletionPolicy: Delete`) |
 | repository `Secret` | `Repository` pointing at a Secret you create yourself |
 | cluster `Secret` | `Cluster` that you connect with an agent |
 
-Credentials are never copied: the output has no tokens, passwords or keys, and the report says which Secrets to create. Everything ProaCD cannot express is listed instead of being dropped silently: `ApplicationSet`, applications with several sources or with a chart from a Helm repository (skipped, as errors), SSH repository URLs (rewritten to HTTPS), Helm parameters and inline values, Kustomize options, `ignoreDifferences`, sync options and retries, sync windows, per-application policies and deny policies. The command exits with an error if something was skipped, or on any finding with `--strict`.
+Credentials are never copied: the output has no tokens, passwords or keys, and the report says which Secrets to create. Everything ProaCD cannot express is listed instead of being dropped silently: `ApplicationSet`, applications with several sources or with a chart from a Helm repository (skipped, as errors), SSH repository URLs (rewritten to HTTPS), Helm parameters and inline values, Kustomize options, `ignoreDifferences`, other sync options and retries, sync windows, per-application policies and deny policies. The command exits with an error if something was skipped, or on any finding with `--strict`.
 
 Name a destination server with `--cluster https://10.0.0.5:6443=prod`. Environments and pipelines have no ArgoCD counterpart, so you create those by hand.
+
+## Applications
+
+An `Application` deploys one path of a `Repository` (plain YAML, Helm or Kustomize, detected from the files) to a namespace of a cluster. Besides the source and destination:
+
+```yaml
+spec:
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}   # without it, sync by hand: proa app sync
+    createNamespace: true                      # create the destination namespace if it is missing
+  deletionPolicy: Delete                       # Orphan (default) leaves the resources when the Application is deleted
+```
+
+Helm charts are rendered against the target cluster, so a chart's `kubeVersion` constraint and `.Capabilities.APIVersions` see that cluster. A namespace made by `createNamespace` is not part of the application and is never removed. With `deletionPolicy: Delete` the application is held until the resources it deployed are deleted, which needs its cluster to be reachable; if the cluster is gone for good, remove the finalizer `gitops.proacd.io/resources` by hand.
 
 ## Connecting a cluster
 
@@ -103,7 +117,7 @@ The hub never holds credentials for a workload cluster. An agent in that cluster
 
 3. `kubectl get cluster` shows `Connected` once the agent is up. Applications can then use that cluster in `spec.destination.cluster`.
 
-The hub serves agents on `--agent-bind-address` (default `:8090`, path `/connect`). Serve it over TLS, either with `--agent-cert-file` and `--agent-key-file` or behind a TLS-terminating ingress: the token travels in a header.
+The hub serves agents on `--agent-bind-address` (default `:8090`, path `/connect`). The default install has a Service, `proacd-hub` in `proacd-system`, with ports `agent` (8090) and `api` (8082): expose it with an ingress or a load balancer, and use that address as `--hub-url` of the agent. Serve it over TLS, either with `--agent-cert-file` and `--agent-key-file` or behind a TLS-terminating ingress: the token travels in a header.
 
 The agent only forwards ordinary resource and discovery calls. It refuses `exec`, `attach`, `portforward`, `proxy`, `log` and watch requests, and it never forwards identity headers.
 
@@ -124,11 +138,11 @@ roles:
   - name: developer
     groups: [shop-devs]
     permissions: [view, sync, promote]
-    environments: [dev, stg]      # empty means every environment
+    environments: [shop-dev, shop-stg]   # names of Environment resources; empty means every environment
   - name: release-manager
     groups: [shop-release]
     permissions: [approve]
-    environments: [prod]
+    environments: [shop-prod]
 ```
 
 Permissions are `view`, `sync`, `promote`, `approve` and `admin`. `admin` includes the others, and any permission also lets the user view. Groups named in `--admin-groups` hold every permission in every project.
@@ -153,13 +167,27 @@ Callers send an ID token as `Authorization: Bearer <token>`. The token must be i
 
 An approval names the exact proposal that was reviewed, so it stops being valid if the files change. The approver is written to the commit message (`Approved-by:`).
 
-Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines` and `/clusters`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/config` is public and only tells clients which identity provider to use.
+Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines`, `/clusters` and `/projects`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/config` is public and only tells clients which identity provider to use.
+
+`GET /api/v1/projects` lists the projects the caller can view. The `roles` of a project, which name groups, are returned only to its administrators; the UI shows them under Users.
+
+**Project icon.** A project can set how it looks in the UI. Nothing is uploaded: use a short text (an emoji) or the address of an image.
+
+```yaml
+spec:
+  display:
+    icon: "🛍️"                              # up to 16 characters
+    iconURL: https://example.com/shop.png    # https only; replaces the icon when it loads
+    color: "#f26b3a"                         # #rrggbb
+```
+
+The browser of each user loads `iconURL` from its host, so that host sees who opens the UI (the request carries no referrer). Prefer an image hosted by your own organization. A project without a display shows its initial on a color picked from its name.
 
 Serve the API over TLS (an ingress is enough): the token travels in a header.
 
 **Approvals cannot be forged with `kubectl`.** The default install includes an admission policy ([`config/policy`](config/policy/approval_policy.yaml), a `ValidatingAdmissionPolicy`, Kubernetes 1.30+, no webhook server or certificates) that rejects any request that adds or changes the `approve.gitops.proacd.io/*` and `approver.gitops.proacd.io/*` annotations of a `Pipeline` unless it comes from the hub's own service account. Because the API runs inside the hub, approvals made through it, and only those, go through, after the group check above. Cluster administrators are rejected too; removing an approval is allowed, so anyone who can edit a Pipeline can revoke one. The policy names the service account `proacd-system/proacd-controller-manager`: if you install the hub under another namespace or prefix, edit it. To break the glass, delete the `ValidatingAdmissionPolicyBinding`.
 
-The sync annotation of an `Application` is not covered by that policy: anyone who can edit Applications directly can still trigger a sync by hand, so keep Kubernetes RBAC on the hub cluster limited to administrators.
+A second policy, [`config/policy/sync_policy.yaml`](config/policy/sync_policy.yaml), does the same for the annotation that requests a manual sync of an `Application` (`gitops.proacd.io/sync`): only the API, after checking the `sync` permission, can set it. Use `proa app sync` or the UI. Roles are still checked only by the API, so keep Kubernetes RBAC on the hub cluster limited to administrators: someone who can edit an Application's spec can change what it deploys.
 
 ## Development
 

@@ -195,7 +195,13 @@ func checkWeb(t *testing.T, r *Result) {
 	if sp := web.Spec.SyncPolicy; sp == nil || sp.Automated == nil || !sp.Automated.Prune || !sp.Automated.SelfHeal {
 		t.Errorf("syncPolicy = %+v", web.Spec.SyncPolicy)
 	}
-	for _, want := range []string{"helm.parameters", "CreateNamespace=true", "syncPolicy.retry", "ignoreDifferences", "does not yet"} {
+	if web.Spec.DeletionPolicy != "Delete" {
+		t.Errorf("the ArgoCD resources finalizer became deletionPolicy %q, want Delete", web.Spec.DeletionPolicy)
+	}
+	if !web.Spec.SyncPolicy.CreateNamespace {
+		t.Error("CreateNamespace=true was not carried over")
+	}
+	for _, want := range []string{"helm.parameters", "syncPolicy.retry", "ignoreDifferences"} {
 		if !has(r, Warning, "Application/web", want) {
 			t.Errorf("web: no warning about %s", want)
 		}

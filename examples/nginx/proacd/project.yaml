@@ -14,7 +14,8 @@ spec:
     - name: developer
       groups: [nginx-devs]
       permissions: [view, sync]
+      environments: [nginx-dev]
     - name: release-manager
       groups: [nginx-release]
       permissions: [view, approve]
-      environments: [prod]
+      environments: [nginx-prod]

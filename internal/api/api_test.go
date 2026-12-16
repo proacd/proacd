@@ -41,11 +41,13 @@ func setup(t *testing.T) (*httptest.Server, client.Client) {
 	}
 	obj := func(o client.Object, name string) client.Object { o.SetName(name); o.SetNamespace(ns); return o }
 
-	project := obj(&gitopsv1alpha1.Project{Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
-		{Name: "dev", Groups: []string{"devs"}, Permissions: []string{"sync"}, Environments: []string{"dev"}},
-		{Name: "release", Groups: []string{"release"}, Permissions: []string{"approve"}, Environments: []string{"prod"}},
-		{Name: "viewer", Groups: []string{"all"}, Permissions: []string{"view"}},
-	}}}, "shop")
+	project := obj(&gitopsv1alpha1.Project{Spec: gitopsv1alpha1.ProjectSpec{
+		Display: &gitopsv1alpha1.ProjectDisplay{Icon: "🛍️", Color: "#f26b3a", IconURL: "https://example.com/shop.png"},
+		Roles: []gitopsv1alpha1.ProjectRole{
+			{Name: "dev", Groups: []string{"devs"}, Permissions: []string{"sync"}, Environments: []string{"dev"}},
+			{Name: "release", Groups: []string{"release"}, Permissions: []string{"approve"}, Environments: []string{"prod"}},
+			{Name: "viewer", Groups: []string{"all"}, Permissions: []string{"view"}},
+		}}}, "shop")
 	app := func(name, cluster string) client.Object {
 		return obj(&gitopsv1alpha1.Application{Spec: gitopsv1alpha1.ApplicationSpec{
 			Project:     "shop",
@@ -131,6 +133,10 @@ func TestMe(t *testing.T) {
 	projects := out["projects"].([]any)
 	if len(projects) != 1 {
 		t.Fatalf("projects = %v", projects)
+	}
+	display, _ := projects[0].(map[string]any)["display"].(map[string]any)
+	if display["icon"] != "🛍️" || display["color"] != "#f26b3a" || display["iconURL"] != "https://example.com/shop.png" {
+		t.Errorf("display = %v", display)
 	}
 	perms := projects[0].(map[string]any)["permissions"].([]any)
 	if len(perms) != 2 || perms[0] != "view" || perms[1] != "sync" {
@@ -349,5 +355,26 @@ func TestConfigAndUI(t *testing.T) {
 	}
 	if code, _, _ := get("/api/v1/nothing"); code != 401 {
 		t.Errorf("unknown API paths are not served by the UI: %d", code)
+	}
+}
+
+func TestListProjectsHidesRolesFromNonAdmins(t *testing.T) {
+	srv, _ := setup(t)
+	_, out := call(t, srv, "GET", "/api/v1/projects", "ana", "")
+	items := out["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items = %v", items)
+	}
+	spec := items[0].(map[string]any)["spec"].(map[string]any)
+	if spec["roles"] != nil {
+		t.Errorf("a developer must not see the roles: %v", spec["roles"])
+	}
+	if spec["display"] == nil {
+		t.Errorf("the display is for everyone: %v", spec)
+	}
+	_, out = call(t, srv, "GET", "/api/v1/projects", "admin", "")
+	spec = out["items"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	if roles, _ := spec["roles"].([]any); len(roles) != 3 {
+		t.Errorf("an admin sees the roles: %v", spec["roles"])
 	}
 }

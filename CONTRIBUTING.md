@@ -15,6 +15,8 @@ make test-e2e    # installs the hub on a throwaway kind cluster
 
 The web UI has its own checks: `cd web && yarn typecheck && yarn test`.
 
+`make deploy` and `make test-e2e` rewrite `config/manager/kustomization.yaml` to set the image. Do not commit that change (`git checkout config/manager/kustomization.yaml`).
+
 To try the whole thing on kind with a real Git host, run [`hack/demo-kind.sh`](hack/demo-kind.sh) (see [`examples/nginx`](examples/nginx)).
 
 ## Before you open a pull request

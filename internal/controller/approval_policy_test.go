@@ -79,12 +79,14 @@ var _ = Describe("Approval admission policy", func() {
 
 	// installPolicy applies the manifests that ship in config/policy.
 	installPolicy := func() {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "config", "policy", "approval_policy.yaml"))
-		Expect(err).NotTo(HaveOccurred())
-		for doc := range strings.SplitSeq(string(raw), "\n---\n") {
-			u := &unstructured.Unstructured{}
-			Expect(yaml.Unmarshal([]byte(doc), &u.Object)).To(Succeed())
-			Expect(admin.Create(ctx, u)).To(Succeed())
+		for _, file := range []string{"approval_policy.yaml", "sync_policy.yaml"} {
+			raw, err := os.ReadFile(filepath.Join("..", "..", "config", "policy", file))
+			Expect(err).NotTo(HaveOccurred())
+			for doc := range strings.SplitSeq(string(raw), "\n---\n") {
+				u := &unstructured.Unstructured{}
+				Expect(yaml.Unmarshal([]byte(doc), &u.Object)).To(Succeed())
+				Expect(admin.Create(ctx, u)).To(Succeed())
+			}
 		}
 	}
 
@@ -151,5 +153,42 @@ var _ = Describe("Approval admission policy", func() {
 			delete(a, approve)
 			delete(a, approver)
 		})).To(Succeed())
+	})
+
+	It("lets only the hub request a manual sync", func() {
+		startAPIServer()
+		installPolicy()
+		app := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "sync-check", Namespace: "default"},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project: "p", Source: gitopsv1alpha1.ApplicationSource{Repository: "r"},
+				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "in-cluster", Namespace: "default"},
+			},
+		}
+		Expect(admin.Create(ctx, app)).To(Succeed())
+
+		request := func(cl client.Client, mutate func(map[string]string)) error {
+			a := &gitopsv1alpha1.Application{}
+			if err := cl.Get(ctx, types.NamespacedName{Name: app.Name, Namespace: "default"}, a); err != nil {
+				return err
+			}
+			if a.Annotations == nil {
+				a.Annotations = map[string]string{}
+			}
+			mutate(a.Annotations)
+			return cl.Update(ctx, a)
+		}
+		someone := as("rita@example.com")
+
+		By("rejecting a person, and an administrator, who set the annotation directly")
+		Eventually(func() error {
+			return request(someone, func(a map[string]string) { a[AnnotationSync] = "true" })
+		}, 20*time.Second, 250*time.Millisecond).Should(MatchError(ContainSubstring("not allowed")))
+		Expect(apierrors.IsForbidden(request(admin, func(a map[string]string) { a[AnnotationSync] = "true" }))).To(BeTrue())
+
+		By("letting the hub request it, and everyone change other annotations or take the request back")
+		Expect(request(as(hubUser), func(a map[string]string) { a[AnnotationSync] = "true" })).To(Succeed())
+		Expect(request(someone, func(a map[string]string) { a["team"] = "payments" })).To(Succeed())
+		Expect(request(someone, func(a map[string]string) { delete(a, AnnotationSync) })).To(Succeed())
 	})
 })

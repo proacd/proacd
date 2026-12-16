@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/git"
@@ -188,6 +189,69 @@ var _ = Describe("Application Controller", func() {
 		Expect(app.Status.LastSyncedAt).NotTo(BeNil())
 		Expect(app.Status.Resources).To(HaveLen(1))
 		Expect(readyCondition(app).Status).To(Equal(metav1.ConditionTrue))
+	})
+
+	It("creates the destination namespace only when asked to", func() {
+		anyNamespace := openProject("")
+		anyNamespace.Destinations = []gitopsv1alpha1.ProjectDestination{{Cluster: InClusterName, Namespace: "*"}}
+		e := setup(anyNamespace)
+		ns := e.id + "-ns"
+		e.fetcher.files = map[string]string{"cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: " + ns + "\ndata: {a: b}\n"}
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}) })
+		createApp(e, nil)
+		var app gitopsv1alpha1.Application
+		Expect(k8sClient.Get(ctx, e.app, &app)).To(Succeed())
+		app.Spec.Destination.Namespace = ns
+		app.Spec.SyncPolicy = &gitopsv1alpha1.SyncPolicy{Automated: &gitopsv1alpha1.AutomatedSync{}}
+		Expect(k8sClient.Update(ctx, &app)).To(Succeed())
+
+		By("failing to sync while the namespace is missing")
+		got := reconcileApp(e)
+		Expect(readyCondition(got).Status).To(Equal(metav1.ConditionFalse))
+		Expect(readyCondition(got).Reason).To(Equal("SyncFailed"))
+
+		By("creating it once createNamespace is on")
+		Expect(k8sClient.Get(ctx, e.app, &app)).To(Succeed())
+		app.Spec.SyncPolicy.CreateNamespace = true
+		Expect(k8sClient.Update(ctx, &app)).To(Succeed())
+		got = reconcileApp(e)
+		Expect(got.Status.SyncStatus).To(Equal("Synced"))
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, &corev1.Namespace{})).To(Succeed())
+		Expect(got.Status.Resources).To(HaveLen(1), "the namespace is not part of the application")
+	})
+
+	It("deletes what the application deployed only when its deletionPolicy is Delete", func() {
+		for _, policy := range []string{"Orphan", "Delete"} {
+			e := setup(openProject(""))
+			cm := e.id + "-cm"
+			cleanCM(cm)
+			e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "one")}
+			createApp(e, automated(true, false))
+			var app gitopsv1alpha1.Application
+			Expect(k8sClient.Get(ctx, e.app, &app)).To(Succeed())
+			app.Spec.DeletionPolicy = policy
+			Expect(k8sClient.Update(ctx, &app)).To(Succeed())
+
+			got := reconcileApp(e)
+			Expect(got.Status.SyncStatus).To(Equal("Synced"))
+			Expect(controllerutil.ContainsFinalizer(got, finalizerResources)).To(Equal(policy == "Delete"),
+				"only an application that deletes its resources is held back")
+
+			Expect(k8sClient.Delete(ctx, got)).To(Succeed())
+			resolver, err := NewInClusterResolver(cfg, k8sClient.RESTMapper())
+			Expect(err).NotTo(HaveOccurred())
+			r := &ApplicationReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Fetcher: e.fetcher, Clusters: resolver}
+			_, err = r.Reconcile(ctx, ctrl.Request{NamespacedName: e.app})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(apierrors.IsNotFound(k8sClient.Get(ctx, e.app, &gitopsv1alpha1.Application{}))).To(BeTrue(), "%s: the application is gone", policy)
+			_, err = getCM(cm)
+			if policy == "Delete" {
+				Expect(apierrors.IsNotFound(err)).To(BeTrue(), "Delete removes the ConfigMap")
+			} else {
+				Expect(err).NotTo(HaveOccurred(), "Orphan keeps the ConfigMap")
+			}
+		}
 	})
 
 	It("reverts drift only when selfHeal is on", func() {

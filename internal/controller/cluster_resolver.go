@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
@@ -21,6 +22,9 @@ const InClusterName = "in-cluster"
 type TargetCluster struct {
 	Dynamic dynamic.Interface
 	Mapper  meta.RESTMapper
+	// Discovery tells which Kubernetes version and API versions the cluster has. Helm charts
+	// are rendered against them (kubeVersion constraints, .Capabilities.APIVersions).
+	Discovery discovery.DiscoveryInterface
 }
 
 // ClusterResolver finds the API of a cluster by namespace and name.
@@ -39,7 +43,11 @@ func NewInClusterResolver(cfg *rest.Config, mapper meta.RESTMapper) (*InClusterR
 	if err != nil {
 		return nil, err
 	}
-	return &InClusterResolver{target: &TargetCluster{Dynamic: dyn, Mapper: mapper}}, nil
+	disc, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &InClusterResolver{target: &TargetCluster{Dynamic: dyn, Mapper: mapper, Discovery: disc}}, nil
 }
 
 // Resolve implements ClusterResolver.
@@ -96,7 +104,11 @@ func (r *HubResolver) Resolve(ctx context.Context, namespace, name string) (*Tar
 	if err != nil {
 		return nil, err
 	}
-	t := &TargetCluster{Dynamic: dyn, Mapper: mapper}
+	disc, err := discovery.NewDiscoveryClientForConfigAndClient(cfg, httpClient)
+	if err != nil {
+		return nil, err
+	}
+	t := &TargetCluster{Dynamic: dyn, Mapper: mapper, Discovery: disc}
 	if r.cache == nil {
 		r.cache = map[tunnel.Key]*TargetCluster{}
 	}

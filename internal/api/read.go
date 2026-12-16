@@ -181,3 +181,27 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
 }
+
+// listProjects returns the projects the caller can see. Who holds which role is
+// shown only to project administrators: it names groups, and that is theirs to manage.
+func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	var list gitopsv1alpha1.ProjectList
+	if err := s.Client.List(r.Context(), &list); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list projects")
+		return
+	}
+	items := []gitopsv1alpha1.Project{}
+	for i := range list.Items {
+		p := &list.Items[i]
+		if !s.holdsSomewhere(id, p, auth.PermView) {
+			continue
+		}
+		if !s.holdsSomewhere(id, p, auth.PermAdmin) {
+			p.Spec.Roles = nil
+		}
+		clean(&p.ObjectMeta)
+		items = append(items, *p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+}

@@ -1,0 +1,45 @@
+# Only the hub may request a manual sync.
+#
+# A manual sync is requested with the annotation gitops.proacd.io/sync on an Application. The hub's
+# API sets it after checking that the caller has the sync permission on the application's
+# environments. Without this policy, anyone who can edit an Application could set it directly.
+# Like the approval policy, it lets through only the hub's service account (see approval_policy.yaml
+# for the name to change if you install the hub under another name). Removing the annotation is allowed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: application-sync
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["gitops.proacd.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["applications"]
+  variables:
+  - name: hub
+    expression: "'system:serviceaccount:proacd-system:proacd-controller-manager'"
+  - name: before
+    expression: "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+  - name: after
+    expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  - name: requested
+    expression: >-
+      'gitops.proacd.io/sync' in variables.after &&
+      (!('gitops.proacd.io/sync' in variables.before) ||
+       variables.before['gitops.proacd.io/sync'] != variables.after['gitops.proacd.io/sync'])
+  validations:
+  - expression: "request.userInfo.username == variables.hub || !variables.requested"
+    reason: Forbidden
+    message: >-
+      A sync is requested through the ProaCD API (proa app sync), which checks that you may sync this
+      application; setting the annotation gitops.proacd.io/sync directly is not allowed
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: application-sync
+spec:
+  policyName: application-sync
+  validationActions: ["Deny"]

@@ -4,7 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func write(t *testing.T, dir, name, content string) {
@@ -146,4 +149,34 @@ func nestedString(obj map[string]any, path ...string) (string, bool) {
 	}
 	s, ok := cur.(string)
 	return s, ok
+}
+
+func TestHelmAsksTheClusterForItsVersionAndAPIs(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "Chart.yaml", "apiVersion: v2\nname: caps\nversion: 0.1.0\nkubeVersion: \">=1.30.0-0\"\n")
+	write(t, dir, "templates/cm.yaml", `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: caps
+data:
+  kube: "{{ .Capabilities.KubeVersion.Version }}"
+  hasExample: "{{ .Capabilities.APIVersions.Has "example.io/v1" }}"
+`)
+	ctx := context.Background()
+
+	// Helm's own default is Kubernetes 1.20, which this chart refuses.
+	if _, err := Render(ctx, dir, Options{Type: TypeHelm}); err == nil || !strings.Contains(err.Error(), "kubeVersion") {
+		t.Fatalf("expected a kubeVersion error without cluster info, got %v", err)
+	}
+
+	objs, err := Render(ctx, dir, Options{Type: TypeHelm, Cluster: ClusterInfo{
+		KubeVersion: "v1.33.1", APIVersions: []string{"v1", "apps/v1", "example.io/v1"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _, _ := unstructured.NestedStringMap(objs[0].Object, "data")
+	if data["kube"] != "v1.33.1" || data["hasExample"] != "true" {
+		t.Fatalf("the chart did not see the cluster: %v", data)
+	}
 }

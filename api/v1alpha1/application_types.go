@@ -39,6 +39,16 @@ type ApplicationSpec struct {
 	// +required
 	Destination ApplicationDestination `json:"destination"`
 
+	// deletionPolicy says what happens to the resources of the application when it is deleted:
+	// Orphan leaves them in the cluster, Delete removes the ones it deployed. A namespace made by
+	// syncPolicy.createNamespace is never removed. With Delete, the application is only removed
+	// once its cluster could be reached; if that cluster is gone for good, remove the finalizer
+	// gitops.proacd.io/resources by hand.
+	// +kubebuilder:validation:Enum=Orphan;Delete
+	// +kubebuilder:default=Orphan
+	// +optional
+	DeletionPolicy string `json:"deletionPolicy,omitempty"`
+
 	// syncPolicy controls how and when the application is synced.
 	// +optional
 	SyncPolicy *SyncPolicy `json:"syncPolicy,omitempty"`
@@ -99,6 +109,11 @@ type SyncPolicy struct {
 	// automated enables syncing without manual action.
 	// +optional
 	Automated *AutomatedSync `json:"automated,omitempty"`
+
+	// createNamespace creates the destination namespace when it does not exist. The namespace is not
+	// part of the application: it is left in place when the application is pruned or removed.
+	// +optional
+	CreateNamespace bool `json:"createNamespace,omitempty"`
 }
 
 // AutomatedSync configures automated sync behaviour.

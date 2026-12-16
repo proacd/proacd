@@ -42,6 +42,18 @@ type Options struct {
 	Namespace string
 	// Helm holds Helm specific options.
 	Helm HelmOptions
+	// Cluster describes the cluster the result is for. Empty fields keep Helm's defaults.
+	Cluster ClusterInfo
+}
+
+// ClusterInfo is what a Helm chart can ask about the cluster it is installed in.
+type ClusterInfo struct {
+	// KubeVersion is the Kubernetes version, for example v1.33.1. It decides whether a chart's
+	// kubeVersion constraint is met.
+	KubeVersion string
+	// APIVersions lists the group/version pairs the cluster serves ("apps/v1", "v1"), as
+	// .Capabilities.APIVersions.Has reports them.
+	APIVersions []string
 }
 
 // HelmOptions are the Helm specific options.
@@ -178,6 +190,14 @@ func renderHelm(ctx context.Context, dir string, opts Options) ([]*unstructured.
 	install.ReleaseName = opts.Helm.ReleaseName
 	if install.ReleaseName == "" {
 		install.ReleaseName = filepath.Base(dir)
+	}
+	if v := opts.Cluster.KubeVersion; v != "" {
+		if kv, err := chartutil.ParseKubeVersion(v); err == nil {
+			install.KubeVersion = kv
+		}
+	}
+	if len(opts.Cluster.APIVersions) > 0 {
+		install.APIVersions = chartutil.VersionSet(opts.Cluster.APIVersions)
 	}
 	install.Namespace = opts.Namespace
 	if install.Namespace == "" {

@@ -50,6 +50,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/pipelines", s.listPipelines)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}", s.getPipeline)
 	mux.HandleFunc("GET /api/v1/clusters", s.listClusters)
+	mux.HandleFunc("GET /api/v1/projects", s.listProjects)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/sync", s.sync)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
 
@@ -78,7 +79,7 @@ func securityHeaders(next http.Handler) http.Handler {
 			h.Set("Cache-Control", "no-store")
 		} else {
 			h.Set("Content-Security-Policy",
-				"default-src 'self'; connect-src 'self' https: http:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+				"default-src 'self'; connect-src 'self' https: http:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -132,9 +133,10 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type projectAccess struct {
-		Namespace   string   `json:"namespace"`
-		Name        string   `json:"name"`
-		Permissions []string `json:"permissions"`
+		Namespace   string                         `json:"namespace"`
+		Name        string                         `json:"name"`
+		Permissions []string                       `json:"permissions"`
+		Display     *gitopsv1alpha1.ProjectDisplay `json:"display,omitempty"`
 	}
 	access := []projectAccess{}
 	for i := range projects.Items {
@@ -148,7 +150,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(perms) > 0 {
-			access = append(access, projectAccess{Namespace: p.Namespace, Name: p.Name, Permissions: perms})
+			access = append(access, projectAccess{Namespace: p.Namespace, Name: p.Name, Permissions: perms, Display: p.Spec.Display})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

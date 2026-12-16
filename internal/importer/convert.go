@@ -190,7 +190,7 @@ func (c *converter) application(d *unstructured.Unstructured) client.Object {
 
 	for _, f := range d.GetFinalizers() {
 		if strings.Contains(f, "resources-finalizer.argocd.argoproj.io") {
-			c.add(Warning, obj, "ArgoCD deleted the deployed resources with this application; ProaCD does not yet, so deleting it leaves them in place")
+			app.Spec.DeletionPolicy = "Delete"
 		}
 	}
 	if _, ok := s["ignoreDifferences"]; ok {
@@ -248,7 +248,10 @@ func (c *converter) syncPolicy(obj string, s map[string]any, app *gitopsv1alpha1
 	}
 	for _, opt := range strings1(sp, "syncOptions") {
 		if strings.EqualFold(opt, "CreateNamespace=true") {
-			c.add(Warning, obj, "CreateNamespace=true is not supported: add a Namespace manifest to the application")
+			if app.Spec.SyncPolicy == nil {
+				app.Spec.SyncPolicy = &gitopsv1alpha1.SyncPolicy{}
+			}
+			app.Spec.SyncPolicy.CreateNamespace = true
 		} else {
 			c.add(Warning, obj, "sync option %q is not supported and was not imported", opt)
 		}

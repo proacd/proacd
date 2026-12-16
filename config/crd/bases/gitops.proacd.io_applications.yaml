@@ -49,6 +49,18 @@ spec:
           spec:
             description: spec defines the desired state of Application
             properties:
+              deletionPolicy:
+                default: Orphan
+                description: |-
+                  deletionPolicy says what happens to the resources of the application when it is deleted:
+                  Orphan leaves them in the cluster, Delete removes the ones it deployed. A namespace made by
+                  syncPolicy.createNamespace is never removed. With Delete, the application is only removed
+                  once its cluster could be reached; if that cluster is gone for good, remove the finalizer
+                  gitops.proacd.io/resources by hand.
+                enum:
+                - Orphan
+                - Delete
+                type: string
               destination:
                 description: destination describes where the manifests are deployed.
                 properties:
@@ -120,6 +132,11 @@ spec:
                         description: selfHeal reverts manual changes in the cluster.
                         type: boolean
                     type: object
+                  createNamespace:
+                    description: |-
+                      createNamespace creates the destination namespace when it does not exist. The namespace is not
+                      part of the application: it is left in place when the application is pruned or removed.
+                    type: boolean
                 type: object
             required:
             - destination

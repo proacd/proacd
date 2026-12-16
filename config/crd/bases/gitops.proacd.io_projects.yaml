@@ -71,6 +71,27 @@ spec:
                   - cluster
                   type: object
                 type: array
+              display:
+                description: 'display sets how the project looks in the UI: an icon
+                  and a color.'
+                properties:
+                  color:
+                    description: 'color is the accent of the project, as #rrggbb.'
+                    pattern: ^#[0-9a-fA-F]{6}$
+                    type: string
+                  icon:
+                    description: icon is a short text shown as the icon, usually one
+                      emoji.
+                    maxLength: 16
+                    type: string
+                  iconURL:
+                    description: |-
+                      iconURL is the https address of an image shown as the icon. The browser of
+                      each user loads it from there. It takes the place of icon when it loads.
+                    maxLength: 2048
+                    pattern: ^https://[^\s]+$
+                    type: string
+                type: object
               roles:
                 description: roles map user groups to permissions inside the project.
                 items:

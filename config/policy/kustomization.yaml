@@ -1,2 +1,3 @@
 resources:
 - approval_policy.yaml
+- sync_policy.yaml

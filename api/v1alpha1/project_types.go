@@ -46,11 +46,36 @@ type ProjectSpec struct {
 	// +optional
 	ClusterResources []string `json:"clusterResources,omitempty"`
 
+	// display sets how the project looks in the UI: an icon and a color.
+	// +optional
+	Display *ProjectDisplay `json:"display,omitempty"`
+
 	// roles map user groups to permissions inside the project.
 	// +listType=map
 	// +listMapKey=name
 	// +optional
 	Roles []ProjectRole `json:"roles,omitempty"`
+}
+
+// ProjectDisplay is the look of a project in the UI. Nothing here is uploaded:
+// the icon is a short text (an emoji) or the address of an image.
+type ProjectDisplay struct {
+	// icon is a short text shown as the icon, usually one emoji.
+	// +kubebuilder:validation:MaxLength=16
+	// +optional
+	Icon string `json:"icon,omitempty"`
+
+	// iconURL is the https address of an image shown as the icon. The browser of
+	// each user loads it from there. It takes the place of icon when it loads.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https://[^\s]+$`
+	// +optional
+	IconURL string `json:"iconURL,omitempty"`
+
+	// color is the accent of the project, as #rrggbb.
+	// +kubebuilder:validation:Pattern=`^#[0-9a-fA-F]{6}$`
+	// +optional
+	Color string `json:"color,omitempty"`
 }
 
 // ProjectDestination allows a cluster and namespace.
