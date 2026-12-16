@@ -1,0 +1,353 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/controller"
+)
+
+// tokens maps a bearer token to an identity.
+type tokens map[string]auth.Identity
+
+func (t tokens) Verify(_ context.Context, raw string) (auth.Identity, error) {
+	if id, ok := t[raw]; ok {
+		return id, nil
+	}
+	return auth.Identity{}, auth.ErrUnauthenticated
+}
+
+const ns = "default"
+
+func setup(t *testing.T) (*httptest.Server, client.Client) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := gitopsv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	obj := func(o client.Object, name string) client.Object { o.SetName(name); o.SetNamespace(ns); return o }
+
+	project := obj(&gitopsv1alpha1.Project{Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
+		{Name: "dev", Groups: []string{"devs"}, Permissions: []string{"sync"}, Environments: []string{"dev"}},
+		{Name: "release", Groups: []string{"release"}, Permissions: []string{"approve"}, Environments: []string{"prod"}},
+		{Name: "viewer", Groups: []string{"all"}, Permissions: []string{"view"}},
+	}}}, "shop")
+	app := func(name, cluster string) client.Object {
+		return obj(&gitopsv1alpha1.Application{Spec: gitopsv1alpha1.ApplicationSpec{
+			Project:     "shop",
+			Destination: gitopsv1alpha1.ApplicationDestination{Cluster: cluster, Namespace: "shop"},
+		}}, name)
+	}
+	env := func(name, cluster string) client.Object {
+		return obj(&gitopsv1alpha1.Environment{Spec: gitopsv1alpha1.EnvironmentSpec{
+			Project: "shop", Cluster: cluster, Namespace: "shop", Path: name,
+		}}, name)
+	}
+	pipeline := obj(&gitopsv1alpha1.Pipeline{
+		Spec: gitopsv1alpha1.PipelineSpec{Project: "shop", Stages: []gitopsv1alpha1.Stage{
+			{Name: "dev", Environment: "dev"},
+			{Name: "prod", Environment: "prod", Approval: &gitopsv1alpha1.Approval{Required: true, Groups: []string{"release"}}},
+		}},
+		Status: gitopsv1alpha1.PipelineStatus{Stages: []gitopsv1alpha1.StageStatus{{Name: "prod", Proposal: "abc123"}}},
+	}, "shop")
+
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		project, app("web-dev", "dev"), app("web-prod", "prod"), env("dev", "dev"), env("prod", "prod"), pipeline,
+	).Build()
+
+	s := &Server{
+		Client: c,
+		Verifier: tokens{
+			"ana":   {Subject: "1", Email: "ana@example.com", Groups: []string{"devs", "all"}},
+			"rita":  {Subject: "2", Email: "rita@example.com", Groups: []string{"release", "all"}},
+			"eva":   {Subject: "3", Email: "eva@example.com", Groups: []string{"all"}},
+			"admin": {Subject: "4", Email: "root@example.com", Groups: []string{"platform"}},
+			"lia":   {Subject: "5", Email: "lia@example.com", Groups: []string{"release"}},
+			"dan":   {Subject: "6", Email: "dan@example.com", Groups: []string{"devs"}},
+			"zed":   {Subject: "7", Email: "zed@example.com", Groups: []string{"nobody"}},
+		},
+		Authorizer: auth.Authorizer{AdminGroups: []string{"platform"}},
+		OIDCIssuer: "https://idp.example.com", OIDCClientID: "proacd",
+		UI: fstest.MapFS{"index.html": {Data: []byte("<html>ui</html>")}, "assets/app.js": {Data: []byte("js")}},
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return srv, c
+}
+
+func call(t *testing.T, srv *httptest.Server, method, path, token, body string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestAuthentication(t *testing.T) {
+	srv, _ := setup(t)
+	for name, token := range map[string]string{"no token": "", "unknown token": "nope"} {
+		if code, _ := call(t, srv, "GET", "/api/v1/me", token, ""); code != http.StatusUnauthorized {
+			t.Errorf("%s: status = %d", name, code)
+		}
+	}
+	// A header that is not a bearer token is not accepted either.
+	req, _ := http.NewRequest("GET", srv.URL+"/api/v1/me", nil)
+	req.Header.Set("Authorization", "Basic ana")
+	resp, _ := http.DefaultClient.Do(req)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("basic auth: status = %d", resp.StatusCode)
+	}
+}
+
+func TestMe(t *testing.T) {
+	srv, _ := setup(t)
+	code, out := call(t, srv, "GET", "/api/v1/me", "ana", "")
+	if code != 200 {
+		t.Fatalf("status = %d", code)
+	}
+	projects := out["projects"].([]any)
+	if len(projects) != 1 {
+		t.Fatalf("projects = %v", projects)
+	}
+	perms := projects[0].(map[string]any)["permissions"].([]any)
+	if len(perms) != 2 || perms[0] != "view" || perms[1] != "sync" {
+		t.Errorf("permissions = %v", perms)
+	}
+
+	_, out = call(t, srv, "GET", "/api/v1/me", "lia", "")
+	if len(out["projects"].([]any)) != 1 {
+		t.Errorf("lia holds approve: %v", out["projects"])
+	}
+	_, out = call(t, srv, "GET", "/api/v1/me", "admin", "")
+	if out[fieldAdmin] != true {
+		t.Errorf("admin = %v", out[fieldAdmin])
+	}
+	if len(out["projects"].([]any)) != 1 || len(out["projects"].([]any)[0].(map[string]any)["permissions"].([]any)) != 5 {
+		t.Errorf("an admin holds every permission: %v", out["projects"])
+	}
+}
+
+func TestSync(t *testing.T) {
+	annotation := func(c client.Client, name string) string {
+		var a gitopsv1alpha1.Application
+		if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &a); err != nil {
+			t.Fatal(err)
+		}
+		return a.Annotations[controller.AnnotationSync]
+	}
+
+	tests := []struct {
+		name, token, app string
+		code             int
+		annotated        bool
+	}{
+		{"a dev syncs the dev app", "ana", "web-dev", 202, true},
+		{"a dev cannot sync the prod app", "ana", "web-prod", 403, false},
+		{"a viewer cannot sync", "eva", "web-dev", 403, false},
+		{"an admin syncs anything", "admin", "web-prod", 202, true},
+		{"unknown app", "ana", "ghost", 404, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, c := setup(t)
+			code, _ := call(t, srv, "POST", "/api/v1/namespaces/default/applications/"+tt.app+"/sync", tt.token, "")
+			if code != tt.code {
+				t.Errorf("status = %d, want %d", code, tt.code)
+			}
+			if tt.code != 404 && (annotation(c, tt.app) != "") != tt.annotated {
+				t.Errorf("annotation = %q", annotation(c, tt.app))
+			}
+		})
+	}
+}
+
+func TestApprove(t *testing.T) {
+	path := "/api/v1/namespaces/default/pipelines/shop/stages/prod/approve"
+	annotations := func(c client.Client) map[string]string {
+		var p gitopsv1alpha1.Pipeline
+		if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "shop"}, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p.Annotations
+	}
+
+	tests := []struct {
+		name, token, path, body string
+		code                    int
+	}{
+		{"the releaser approves", "rita", path, `{"proposal":"abc123"}`, 202},
+		{"an admin approves", "admin", path, `{"proposal":"abc123"}`, 202},
+		{"a developer cannot approve", "ana", path, `{"proposal":"abc123"}`, 403},
+		{"a viewer cannot approve", "eva", path, `{"proposal":"abc123"}`, 403},
+		{"a change that was not reviewed", "rita", path, `{"proposal":"other"}`, 409},
+		{"a stage without approval", "rita", "/api/v1/namespaces/default/pipelines/shop/stages/dev/approve", `{"proposal":"abc123"}`, 403},
+		{"no proposal", "rita", path, `{}`, 400},
+		{"unknown field", "rita", path, `{"proposal":"abc123","by":"someone"}`, 400},
+		{"unknown stage", "rita", "/api/v1/namespaces/default/pipelines/shop/stages/nope/approve", `{"proposal":"abc123"}`, 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, c := setup(t)
+			code, _ := call(t, srv, "POST", tt.path, tt.token, tt.body)
+			if code != tt.code {
+				t.Fatalf("status = %d, want %d", code, tt.code)
+			}
+			a := annotations(c)
+			approved := a[controller.ApprovalAnnotationPrefix+"prod"] != ""
+			if approved != (tt.code == 202) {
+				t.Errorf("annotations = %v", a)
+			}
+			if tt.code == 202 {
+				want := map[string]string{"rita": "rita@example.com", "admin": "root@example.com"}[tt.token]
+				if got := a[controller.ApproverAnnotationPrefix+"prod"]; got != want {
+					t.Errorf("approver = %q, want %q", got, want)
+				}
+			}
+		})
+	}
+
+	t.Run("the stage group list applies on top of the project role", func(t *testing.T) {
+		srv, c := setup(t)
+		// ana holds approve through a second role, but is not in the stage groups.
+		var p gitopsv1alpha1.Project
+		_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "shop"}, &p)
+		p.Spec.Roles = append(p.Spec.Roles, gitopsv1alpha1.ProjectRole{Name: "extra", Groups: []string{"devs"}, Permissions: []string{"approve"}})
+		if err := c.Update(context.Background(), &p); err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := call(t, srv, "POST", path, "ana", `{"proposal":"abc123"}`); code != 403 {
+			t.Errorf("status = %d, want 403", code)
+		}
+	})
+}
+
+func names(out map[string]any) []string {
+	items := out["items"].([]any)
+	n := make([]string, 0, len(items))
+	for _, it := range items {
+		n = append(n, it.(map[string]any)["metadata"].(map[string]any)["name"].(string))
+	}
+	return n
+}
+
+func TestReadApplications(t *testing.T) {
+	srv, _ := setup(t)
+	tests := []struct {
+		token string
+		want  []string
+	}{
+		{"admin", []string{"web-dev", "web-prod"}},
+		{"eva", []string{"web-dev", "web-prod"}}, // an unrestricted viewer sees everything
+		{"dan", []string{"web-dev"}},             // a role limited to dev only shows dev
+		{"zed", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.token, func(t *testing.T) {
+			code, out := call(t, srv, "GET", "/api/v1/applications", tt.token, "")
+			if code != 200 {
+				t.Fatalf("status = %d", code)
+			}
+			if got := names(out); strings.Join(got, ",") != strings.Join(tt.want, ",") {
+				t.Errorf("applications = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/applications/web-dev", "dan", ""); code != 200 {
+		t.Errorf("dan reads web-dev: %d", code)
+	}
+	for _, name := range []string{"web-prod", "ghost"} {
+		if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/applications/"+name, "dan", ""); code != 404 {
+			t.Errorf("dan reads %s: %d, want 404 without revealing it", name, code)
+		}
+	}
+}
+
+func TestReadPipelinesAndClusters(t *testing.T) {
+	srv, c := setup(t)
+	if err := c.Create(context.Background(), &gitopsv1alpha1.Cluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: ns},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, out := call(t, srv, "GET", "/api/v1/pipelines", "eva", "")
+	if got := names(out); len(got) != 1 || got[0] != "shop" {
+		t.Errorf("pipelines = %v", got)
+	}
+	_, out = call(t, srv, "GET", "/api/v1/pipelines", "zed", "")
+	if got := names(out); len(got) != 0 {
+		t.Errorf("a stranger sees pipelines: %v", got)
+	}
+	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/pipelines/shop", "zed", ""); code != 404 {
+		t.Errorf("a stranger reads a pipeline: %d", code)
+	}
+	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/pipelines/shop", "eva", ""); code != 200 {
+		t.Errorf("a viewer reads a pipeline: %d", code)
+	}
+
+	_, out = call(t, srv, "GET", "/api/v1/clusters", "eva", "")
+	if got := names(out); len(got) != 1 {
+		t.Errorf("clusters = %v", got)
+	}
+	_, out = call(t, srv, "GET", "/api/v1/clusters", "zed", "")
+	if got := names(out); len(got) != 0 {
+		t.Errorf("a stranger sees clusters: %v", got)
+	}
+}
+
+func TestConfigAndUI(t *testing.T) {
+	srv, _ := setup(t)
+
+	code, out := call(t, srv, "GET", "/api/v1/config", "", "")
+	if code != 200 || out["issuer"] != "https://idp.example.com" || out["clientId"] != "proacd" {
+		t.Errorf("config: %d %v", code, out)
+	}
+
+	get := func(path string) (int, string, http.Header) {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b), resp.Header
+	}
+	for _, path := range []string{"/", "/applications/default/web", "/assets/app.js"} {
+		code, body, h := get(path)
+		if code != 200 || (path != "/assets/app.js" && !strings.Contains(body, "ui")) || h.Get("X-Frame-Options") != "DENY" {
+			t.Errorf("%s: %d %q %v", path, code, body, h)
+		}
+	}
+	if code, body, _ := get("/assets/app.js"); body != "js" {
+		t.Errorf("asset: %d %q", code, body)
+	}
+	if code, _, h := get("/api/v1/me"); code != 401 || h.Get("Cache-Control") != "no-store" {
+		t.Errorf("the API stays protected next to the UI: %d %v", code, h)
+	}
+	if code, _, _ := get("/api/v1/nothing"); code != 401 {
+		t.Errorf("unknown API paths are not served by the UI: %d", code)
+	}
+}

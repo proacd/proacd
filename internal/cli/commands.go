@@ -1,0 +1,444 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+)
+
+// Env is what the commands need from the outside, so tests can replace it.
+type Env struct {
+	Store  *Store
+	Client func(ctx context.Context) (*Client, error)
+	In     io.Reader
+	Out    io.Writer
+	Err    io.Writer
+	// Open shows a page in the browser during login. Nil uses the system browser.
+	Open func(url string) error
+}
+
+// DefaultEnv uses the saved session of the current user.
+func DefaultEnv() (*Env, error) {
+	store, err := DefaultStore()
+	if err != nil {
+		return nil, err
+	}
+	e := &Env{Store: store, In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
+	e.Client = func(ctx context.Context) (*Client, error) {
+		sess, err := store.Load()
+		if err != nil {
+			return nil, err
+		}
+		return &Client{
+			Server: sess.Server,
+			Token: func(ctx context.Context) (string, error) {
+				s, err := Token(ctx, store)
+				if err != nil {
+					return "", err
+				}
+				return s.IDToken, nil
+			},
+		}, nil
+	}
+	return e, nil
+}
+
+const (
+	formatJSON = "json"
+	cmdList    = "list"
+)
+
+type flags struct {
+	namespace string
+	output    string
+}
+
+// NewRootCommand builds the proa command.
+func NewRootCommand(e *Env, version string) *cobra.Command {
+	f := &flags{}
+	root := &cobra.Command{
+		Use:           "proa",
+		Short:         "Command line for ProaCD",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Version:       version,
+	}
+	root.SetOut(e.Out)
+	root.SetErr(e.Err)
+	root.PersistentFlags().StringVarP(&f.namespace, "namespace", "n", "default", "Namespace of the resources")
+	root.PersistentFlags().StringVarP(&f.output, "output", "o", "table", "Output format: table or json")
+
+	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e, f))
+	return root
+}
+
+func loginCmd(e *Env) *cobra.Command {
+	var server string
+	var scopes []string
+	cmd := &cobra.Command{
+		Use:   "login",
+		Short: "Sign in with your identity provider",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if server == "" {
+				if s, err := e.Store.Load(); err == nil {
+					server = s.Server
+				}
+			}
+			if server == "" {
+				return errors.New("--server is required the first time")
+			}
+			sess, err := Login(cmd.Context(), e.Store, LoginOptions{Server: server, Open: e.Open, Out: e.Err, Scopes: scopes})
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "Signed in to %s\n", sess.Server)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&server, "server", "", "Address of the ProaCD hub, for example https://proacd.example.com")
+	cmd.Flags().StringSliceVar(&scopes, "scopes", nil, "OIDC scopes to request (default openid,profile,email,groups,offline_access)")
+	return cmd
+}
+
+func logoutCmd(e *Env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "logout",
+		Short: "Forget the saved session",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if err := e.Store.Delete(); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintln(e.Out, "Signed out")
+			return nil
+		},
+	}
+}
+
+func whoamiCmd(e *Env, f *flags) *cobra.Command {
+	return &cobra.Command{
+		Use:   "whoami",
+		Short: "Show who you are and what you may do",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			me, err := c.Me(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if f.output == formatJSON {
+				return printJSON(e.Out, me)
+			}
+			name := me.Identity.Email
+			if name == "" {
+				name = me.Identity.Subject
+			}
+			_, _ = fmt.Fprintf(e.Out, "User:   %s\nGroups: %s\nAdmin:  %v\n", name, strings.Join(me.Identity.Groups, ", "), me.Admin)
+			tw := table(e.Out)
+			_, _ = fmt.Fprintln(tw, "\nPROJECT\tPERMISSIONS")
+			for _, p := range me.Projects {
+				_, _ = fmt.Fprintf(tw, "%s/%s\t%s\n", p.Namespace, p.Name, strings.Join(p.Permissions, ", "))
+			}
+			return tw.Flush()
+		},
+	}
+}
+
+func appCmd(e *Env, f *flags) *cobra.Command {
+	app := &cobra.Command{Use: "app", Short: "Work with applications"}
+
+	var allNamespaces bool
+	list := &cobra.Command{
+		Use:   cmdList,
+		Short: "List applications",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			items, err := c.Applications(cmd.Context())
+			if err != nil {
+				return err
+			}
+			items = filter(items, func(a gitopsv1alpha1.Application) bool { return allNamespaces || a.Namespace == f.namespace })
+			if f.output == formatJSON {
+				return printJSON(e.Out, items)
+			}
+			tw := table(e.Out)
+			_, _ = fmt.Fprintln(tw, "NAMESPACE\tNAME\tPROJECT\tCLUSTER\tSYNC\tHEALTH\tREVISION")
+			for _, a := range items {
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Namespace, a.Name, a.Spec.Project,
+					a.Spec.Destination.Cluster, dash(a.Status.SyncStatus), dash(a.Status.HealthStatus), short(a.Status.Revision))
+			}
+			return tw.Flush()
+		},
+	}
+	list.Flags().BoolVarP(&allNamespaces, "all-namespaces", "A", false, "List applications of every namespace")
+
+	get := &cobra.Command{
+		Use:   "get NAME",
+		Short: "Show an application and why it is out of sync",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			a, err := c.Application(cmd.Context(), f.namespace, args[0])
+			if err != nil {
+				return err
+			}
+			if f.output == formatJSON {
+				return printJSON(e.Out, a)
+			}
+			printApplication(e.Out, a)
+			return nil
+		},
+	}
+
+	syncCmd := &cobra.Command{
+		Use:   "sync NAME",
+		Short: "Ask for a sync now",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := c.Sync(cmd.Context(), f.namespace, args[0]); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "Sync requested for %s/%s\n", f.namespace, args[0])
+			return nil
+		},
+	}
+	app.AddCommand(list, get, syncCmd)
+	return app
+}
+
+func printApplication(w io.Writer, a *gitopsv1alpha1.Application) {
+	_, _ = fmt.Fprintf(w, "Name:         %s/%s\nProject:      %s\nSource:       %s %s @ %s\nDestination:  %s / %s\n",
+		a.Namespace, a.Name, a.Spec.Project, a.Spec.Source.Repository, a.Spec.Source.Path,
+		dash(a.Spec.Source.TargetRevision), a.Spec.Destination.Cluster, a.Spec.Destination.Namespace)
+	_, _ = fmt.Fprintf(w, "Sync:         %s\nHealth:       %s\nRevision:     %s\n", dash(a.Status.SyncStatus), dash(a.Status.HealthStatus), dash(a.Status.Revision))
+	if a.Status.LastSyncedAt != nil {
+		_, _ = fmt.Fprintf(w, "Last synced:  %s\n", a.Status.LastSyncedAt.Format(time.RFC3339))
+	}
+	if a.Status.OutOfSyncReason != "" {
+		_, _ = fmt.Fprintf(w, "\nOut of sync because:\n  %s\n", strings.ReplaceAll(a.Status.OutOfSyncReason, "\n", "\n  "))
+	}
+	for _, c := range a.Status.Conditions {
+		if c.Status != "True" {
+			_, _ = fmt.Fprintf(w, "\n%s: %s (%s)\n", c.Type, c.Message, c.Reason)
+		}
+	}
+	if len(a.Status.Resources) > 0 {
+		tw := table(w)
+		_, _ = fmt.Fprintln(tw, "\nKIND\tNAMESPACE\tNAME")
+		for _, r := range a.Status.Resources {
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Kind, dash(r.Namespace), r.Name)
+		}
+		_ = tw.Flush()
+	}
+}
+
+func pipelineCmd(e *Env, f *flags) *cobra.Command {
+	pl := &cobra.Command{Use: "pipeline", Aliases: []string{"pipe"}, Short: "Work with promotion pipelines"}
+
+	list := &cobra.Command{
+		Use:   cmdList,
+		Short: "List pipelines",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			items, err := c.Pipelines(cmd.Context())
+			if err != nil {
+				return err
+			}
+			items = filter(items, func(p gitopsv1alpha1.Pipeline) bool { return p.Namespace == f.namespace })
+			if f.output == formatJSON {
+				return printJSON(e.Out, items)
+			}
+			tw := table(e.Out)
+			_, _ = fmt.Fprintln(tw, "NAME\tPROJECT\tSTAGES")
+			for _, p := range items {
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", p.Name, p.Spec.Project, stagesLine(&p))
+			}
+			return tw.Flush()
+		},
+	}
+
+	get := &cobra.Command{
+		Use:   "get NAME",
+		Short: "Show the stages of a pipeline",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			p, err := c.Pipeline(cmd.Context(), f.namespace, args[0])
+			if err != nil {
+				return err
+			}
+			if f.output == formatJSON {
+				return printJSON(e.Out, p)
+			}
+			tw := table(e.Out)
+			_, _ = fmt.Fprintln(tw, "STAGE\tENVIRONMENT\tPHASE\tREVISION\tPROPOSAL\tMESSAGE")
+			for _, st := range p.Spec.Stages {
+				s := stageStatus(p, st.Name)
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", st.Name, st.Environment,
+					dash(s.Phase), short(s.Revision), dash(s.Proposal), s.Message)
+			}
+			return tw.Flush()
+		},
+	}
+
+	var proposal string
+	var yes bool
+	approve := &cobra.Command{
+		Use:   "approve NAME STAGE",
+		Short: "Approve the pending change of a stage",
+		Long: "Approve the change that is waiting to be promoted into STAGE.\n" +
+			"The approval is for one exact change: pass its --proposal id, or confirm the one shown.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			name, stage := args[0], args[1]
+			if proposal == "" {
+				p, err := c.Pipeline(cmd.Context(), f.namespace, name)
+				if err != nil {
+					return err
+				}
+				s := stageStatus(p, stage)
+				if s.Proposal == "" {
+					return fmt.Errorf("stage %q has nothing waiting for approval", stage)
+				}
+				_, _ = fmt.Fprintf(e.Out, "Pending change %s for stage %q:\n  %s\n", s.Proposal, stage, s.Message)
+				if !yes && !confirm(e, "Approve it?") {
+					return errors.New("not approved")
+				}
+				proposal = s.Proposal
+			}
+			if err := c.Approve(cmd.Context(), f.namespace, name, stage, proposal); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "Approved %s for stage %s of %s\n", proposal, stage, name)
+			return nil
+		},
+	}
+	approve.Flags().StringVar(&proposal, "proposal", "", "Id of the change to approve (default: the pending one, after asking)")
+	approve.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
+
+	pl.AddCommand(list, get, approve)
+	return pl
+}
+
+func clusterCmd(e *Env, f *flags) *cobra.Command {
+	cl := &cobra.Command{Use: "cluster", Short: "Work with clusters"}
+	cl.AddCommand(&cobra.Command{
+		Use:   cmdList,
+		Short: "List clusters and whether their agents are connected",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			items, err := c.Clusters(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if f.output == formatJSON {
+				return printJSON(e.Out, items)
+			}
+			tw := table(e.Out)
+			_, _ = fmt.Fprintln(tw, "NAMESPACE\tNAME\tCONNECTED\tKUBERNETES\tAGENT")
+			for _, cl := range items {
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%v\t%s\t%s\n", cl.Namespace, cl.Name, cl.Status.Connected,
+					dash(cl.Status.KubernetesVersion), dash(cl.Status.AgentVersion))
+			}
+			return tw.Flush()
+		},
+	})
+	return cl
+}
+
+func stageStatus(p *gitopsv1alpha1.Pipeline, name string) gitopsv1alpha1.StageStatus {
+	for _, s := range p.Status.Stages {
+		if s.Name == name {
+			return s
+		}
+	}
+	return gitopsv1alpha1.StageStatus{Name: name}
+}
+
+func stagesLine(p *gitopsv1alpha1.Pipeline) string {
+	parts := make([]string, 0, len(p.Spec.Stages))
+	for _, st := range p.Spec.Stages {
+		parts = append(parts, fmt.Sprintf("%s(%s)", st.Name, dash(stageStatus(p, st.Name).Phase)))
+	}
+	return strings.Join(parts, " > ")
+}
+
+func confirm(e *Env, question string) bool {
+	_, _ = fmt.Fprintf(e.Out, "%s [y/N] ", question)
+	line, _ := bufio.NewReader(e.In).ReadString('\n')
+	line = strings.ToLower(strings.TrimSpace(line))
+	return line == "y" || line == "yes"
+}
+
+func filter[T any](in []T, keep func(T) bool) []T {
+	out := make([]T, 0, len(in))
+	for _, v := range in {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func table(w io.Writer) *tabwriter.Writer { return tabwriter.NewWriter(w, 0, 8, 2, ' ', 0) }
+
+func printJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func short(s string) string {
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return dash(s)
+}

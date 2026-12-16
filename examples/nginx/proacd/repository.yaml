@@ -1,0 +1,12 @@
+# Replace the URL with your GitLab project, then create the token Secret:
+#   kubectl create secret generic nginx-gitlab \
+#     --from-literal=username=oauth2 --from-literal=token=<access token with the api scope>
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Repository
+metadata:
+  name: nginx-config
+spec:
+  url: https://gitlab.com/CHANGE-ME/nginx-config.git
+  provider: gitlab
+  secretRef:
+    name: nginx-gitlab

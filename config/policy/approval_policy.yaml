@@ -1,0 +1,50 @@
+# Only the hub may grant an approval.
+#
+# A promotion that needs approval proceeds when the Pipeline carries the annotation
+# approve.gitops.proacd.io/<stage>=<proposal>. The hub's API only sets it for people in the groups
+# that may approve, but without this policy anyone who can edit a Pipeline could set it directly.
+# This policy rejects any request that adds or changes these annotations unless it comes from the
+# hub's own service account (the API runs inside the hub). Removing one is always allowed, so an
+# approval can be revoked with kubectl.
+#
+# It uses a ValidatingAdmissionPolicy (Kubernetes 1.30+), which needs no webhook server or certificates.
+# The service account name below is the one this kustomization creates (namespace proacd-system,
+# prefix proacd-). If you install the hub under another name, change it here.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: pipeline-approvals
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["gitops.proacd.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pipelines"]
+  variables:
+  - name: hub
+    expression: "'system:serviceaccount:proacd-system:proacd-controller-manager'"
+  - name: before
+    expression: "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+  - name: after
+    expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  - name: granted
+    expression: >-
+      variables.after.filter(k,
+        (k.startsWith('approve.gitops.proacd.io/') || k.startsWith('approver.gitops.proacd.io/')) &&
+        (!(k in variables.before) || variables.before[k] != variables.after[k]))
+  validations:
+  - expression: "request.userInfo.username == variables.hub || size(variables.granted) == 0"
+    reason: Forbidden
+    messageExpression: >-
+      'Approvals are granted through the ProaCD API (proa pipeline approve), which checks who may approve; setting ' +
+      variables.granted.join(', ') + ' directly is not allowed'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: pipeline-approvals
+spec:
+  policyName: pipeline-approvals
+  validationActions: ["Deny"]

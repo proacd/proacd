@@ -1,0 +1,213 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
+// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
+
+// ApplicationSpec defines the desired state of Application
+type ApplicationSpec struct {
+	// project is the name of the Project this application belongs to.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Project string `json:"project"`
+
+	// source describes where the manifests come from.
+	// +required
+	Source ApplicationSource `json:"source"`
+
+	// destination describes where the manifests are deployed.
+	// +required
+	Destination ApplicationDestination `json:"destination"`
+
+	// syncPolicy controls how and when the application is synced.
+	// +optional
+	SyncPolicy *SyncPolicy `json:"syncPolicy,omitempty"`
+}
+
+// ApplicationSource points to a path inside a Repository.
+type ApplicationSource struct {
+	// repository is the name of the Repository resource.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Repository string `json:"repository"`
+
+	// path is the directory inside the repository.
+	// +kubebuilder:default="."
+	// +optional
+	Path string `json:"path,omitempty"`
+
+	// targetRevision is a branch, tag or commit SHA.
+	// +kubebuilder:default="HEAD"
+	// +optional
+	TargetRevision string `json:"targetRevision,omitempty"`
+
+	// type forces the renderer. When empty it is detected from the path contents.
+	// +kubebuilder:validation:Enum=Directory;Helm;Kustomize
+	// +optional
+	Type string `json:"type,omitempty"`
+
+	// helm holds Helm specific options.
+	// +optional
+	Helm *HelmSource `json:"helm,omitempty"`
+}
+
+// HelmSource holds Helm specific options.
+type HelmSource struct {
+	// releaseName overrides the Helm release name.
+	// +optional
+	ReleaseName string `json:"releaseName,omitempty"`
+
+	// valueFiles are value files relative to the source path.
+	// +optional
+	ValueFiles []string `json:"valueFiles,omitempty"`
+}
+
+// ApplicationDestination selects a cluster and namespace.
+type ApplicationDestination struct {
+	// cluster is the name of the Cluster resource.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Cluster string `json:"cluster"`
+
+	// namespace is the default target namespace.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+}
+
+// SyncPolicy controls automated syncing.
+type SyncPolicy struct {
+	// automated enables syncing without manual action.
+	// +optional
+	Automated *AutomatedSync `json:"automated,omitempty"`
+}
+
+// AutomatedSync configures automated sync behaviour.
+type AutomatedSync struct {
+	// prune deletes resources that are no longer in Git.
+	// +optional
+	Prune bool `json:"prune,omitempty"`
+
+	// selfHeal reverts manual changes in the cluster.
+	// +optional
+	SelfHeal bool `json:"selfHeal,omitempty"`
+}
+
+// ResourceRef identifies a Kubernetes object managed by an Application.
+type ResourceRef struct {
+	// group is the API group. Empty for the core group.
+	// +optional
+	Group string `json:"group,omitempty"`
+
+	// version is the API version.
+	// +required
+	Version string `json:"version"`
+
+	// kind is the object kind.
+	// +required
+	Kind string `json:"kind"`
+
+	// namespace is empty for cluster scoped objects.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+
+	// name is the object name.
+	// +required
+	Name string `json:"name"`
+}
+
+// ApplicationStatus defines the observed state of Application.
+type ApplicationStatus struct {
+	// syncStatus is Synced, OutOfSync or Unknown.
+	// +kubebuilder:validation:Enum=Synced;OutOfSync;Unknown
+	// +optional
+	SyncStatus string `json:"syncStatus,omitempty"`
+
+	// healthStatus is Healthy, Progressing, Degraded, Missing or Unknown.
+	// +optional
+	HealthStatus string `json:"healthStatus,omitempty"`
+
+	// revision is the last revision that was synced.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	// sourceRevision is the revision currently at the tip of the source in Git.
+	// +optional
+	SourceRevision string `json:"sourceRevision,omitempty"`
+
+	// lastSyncedAt is the last time a sync finished successfully.
+	// +optional
+	LastSyncedAt *metav1.Time `json:"lastSyncedAt,omitempty"`
+
+	// outOfSyncReason explains in plain words why the application is OutOfSync.
+	// +optional
+	OutOfSyncReason string `json:"outOfSyncReason,omitempty"`
+
+	// resources is the inventory of objects applied by the last sync. It is used for pruning.
+	// +optional
+	Resources []ResourceRef `json:"resources,omitempty"`
+
+	// conditions represent the current state of the resource.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// +kubebuilder:printcolumn:name="Sync",type=string,JSONPath=`.status.syncStatus`
+// +kubebuilder:printcolumn:name="Health",type=string,JSONPath=`.status.healthStatus`
+// +kubebuilder:printcolumn:name="Revision",type=string,JSONPath=`.status.revision`
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+
+// Application is the Schema for the applications API
+type Application struct {
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is a standard object metadata
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitzero"`
+
+	// spec defines the desired state of Application
+	// +required
+	Spec ApplicationSpec `json:"spec"`
+
+	// status defines the observed state of Application
+	// +optional
+	Status ApplicationStatus `json:"status,omitzero"`
+}
+
+// +kubebuilder:object:root=true
+
+// ApplicationList contains a list of Application
+type ApplicationList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitzero"`
+	Items           []Application `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(func(s *runtime.Scheme) error {
+		s.AddKnownTypes(SchemeGroupVersion, &Application{}, &ApplicationList{})
+		return nil
+	})
+}

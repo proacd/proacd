@@ -1,0 +1,437 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/api"
+	"github.com/proacd/proacd/internal/auth"
+)
+
+type staticVerifier map[string]auth.Identity
+
+func (v staticVerifier) Verify(_ context.Context, raw string) (auth.Identity, error) {
+	if id, ok := v[raw]; ok {
+		return id, nil
+	}
+	return auth.Identity{}, auth.ErrUnauthenticated
+}
+
+// hub starts the real API handler on a fake Kubernetes client.
+func hub(t *testing.T) *httptest.Server {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := gitopsv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "default"} }
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&gitopsv1alpha1.Project{ObjectMeta: meta("shop"), Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
+			{Name: "all", Groups: []string{"team"}, Permissions: []string{"sync", "approve"}},
+		}}},
+		&gitopsv1alpha1.Application{ObjectMeta: meta("web"), Spec: gitopsv1alpha1.ApplicationSpec{
+			Project: "shop", Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "dev", Namespace: "shop"},
+		}, Status: gitopsv1alpha1.ApplicationStatus{
+			SyncStatus: "OutOfSync", HealthStatus: "Healthy", Revision: "0123456789abcdef",
+			OutOfSyncReason: "Deployment shop/web: spec.replicas is 2, want 3",
+		}},
+		&gitopsv1alpha1.Pipeline{ObjectMeta: meta("shop"), Spec: gitopsv1alpha1.PipelineSpec{Project: "shop", Stages: []gitopsv1alpha1.Stage{
+			{Name: "dev", Environment: "dev"},
+			{Name: "prod", Environment: "prod", Approval: &gitopsv1alpha1.Approval{Required: true}},
+		}}, Status: gitopsv1alpha1.PipelineStatus{Stages: []gitopsv1alpha1.StageStatus{
+			{Name: "prod", Phase: "WaitingApproval", Proposal: "abc123", Message: "1 file(s) differ"},
+		}}},
+		&gitopsv1alpha1.Cluster{ObjectMeta: meta("dev"), Status: gitopsv1alpha1.ClusterStatus{Connected: true, KubernetesVersion: "v1.36.0"}},
+	).WithStatusSubresource(&gitopsv1alpha1.Application{}, &gitopsv1alpha1.Pipeline{}, &gitopsv1alpha1.Cluster{}).Build()
+
+	srv := httptest.NewServer((&api.Server{
+		Client:     c,
+		Verifier:   staticVerifier{"tok": {Subject: "1", Email: "ana@example.com", Groups: []string{"team"}}},
+		Authorizer: auth.Authorizer{},
+	}).Handler())
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func run(t *testing.T, srv *httptest.Server, token, stdin string, args ...string) (string, error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	e := &Env{
+		Store: &Store{Path: filepath.Join(t.TempDir(), "s.json")},
+		In:    strings.NewReader(stdin), Out: &out, Err: &errOut,
+	}
+	e.Client = func(context.Context) (*Client, error) {
+		return &Client{Server: srv.URL, Token: func(context.Context) (string, error) { return token, nil }}, nil
+	}
+	cmd := NewRootCommand(e, "test")
+	cmd.SetArgs(args)
+	err := cmd.ExecuteContext(context.Background())
+	return out.String(), err
+}
+
+func TestCommands(t *testing.T) {
+	srv := hub(t)
+
+	out, err := run(t, srv, "tok", "", "whoami")
+	if err != nil || !strings.Contains(out, "ana@example.com") || !strings.Contains(out, "default/shop") {
+		t.Errorf("whoami: %v\n%s", err, out)
+	}
+
+	out, err = run(t, srv, "tok", "", "app", "list")
+	if err != nil || !strings.Contains(out, "web") || !strings.Contains(out, "OutOfSync") || !strings.Contains(out, "0123456") ||
+		strings.Contains(out, "0123456789") {
+		t.Errorf("app list: %v\n%s", err, out)
+	}
+	if out, _ = run(t, srv, "tok", "", "app", "list", "-n", "other"); strings.Contains(out, "web") {
+		t.Errorf("namespace filter: %s", out)
+	}
+
+	out, err = run(t, srv, "tok", "", "app", "get", "web")
+	if err != nil || !strings.Contains(out, "spec.replicas is 2, want 3") {
+		t.Errorf("app get must show why it is out of sync: %v\n%s", err, out)
+	}
+
+	out, err = run(t, srv, "tok", "", "app", "list", "-o", "json")
+	var apps []gitopsv1alpha1.Application
+	if err != nil || json.Unmarshal([]byte(out), &apps) != nil || len(apps) != 1 {
+		t.Errorf("json output: %v\n%s", err, out)
+	}
+
+	if out, err = run(t, srv, "tok", "", "app", "sync", "web"); err != nil || !strings.Contains(out, "Sync requested") {
+		t.Errorf("sync: %v\n%s", err, out)
+	}
+	if _, err = run(t, srv, "tok", "", "app", "get", "ghost"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Errorf("missing app: %v", err)
+	}
+
+	out, err = run(t, srv, "tok", "", "pipeline", "get", "shop")
+	if err != nil || !strings.Contains(out, "WaitingApproval") || !strings.Contains(out, "abc123") {
+		t.Errorf("pipeline get: %v\n%s", err, out)
+	}
+	if out, err = run(t, srv, "tok", "", "pipeline", "list"); err != nil || !strings.Contains(out, "prod(WaitingApproval)") {
+		t.Errorf("pipeline list: %v\n%s", err, out)
+	}
+	if out, err = run(t, srv, "tok", "", "cluster", "list"); err != nil || !strings.Contains(out, "true") || !strings.Contains(out, "v1.36.0") {
+		t.Errorf("cluster list: %v\n%s", err, out)
+	}
+}
+
+func TestApprove(t *testing.T) {
+	t.Run("asks before approving the pending change", func(t *testing.T) {
+		srv := hub(t)
+		out, err := run(t, srv, "tok", "y\n", "pipeline", "approve", "shop", "prod")
+		if err != nil || !strings.Contains(out, "abc123") || !strings.Contains(out, "Approved abc123") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+	t.Run("an answer other than yes stops", func(t *testing.T) {
+		srv := hub(t)
+		if _, err := run(t, srv, "tok", "n\n", "pipeline", "approve", "shop", "prod"); err == nil {
+			t.Error("must not approve")
+		}
+		if _, err := run(t, srv, "tok", "", "pipeline", "approve", "shop", "prod"); err == nil {
+			t.Error("no answer must not approve")
+		}
+	})
+	t.Run("an explicit proposal needs no question", func(t *testing.T) {
+		srv := hub(t)
+		if _, err := run(t, srv, "tok", "", "pipeline", "approve", "shop", "prod", "--proposal", "abc123"); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("a proposal that is not the pending one is refused", func(t *testing.T) {
+		srv := hub(t)
+		if _, err := run(t, srv, "tok", "", "pipeline", "approve", "shop", "prod", "--proposal", "zzz"); err == nil ||
+			!strings.Contains(err.Error(), "409") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a stage with nothing waiting", func(t *testing.T) {
+		srv := hub(t)
+		if _, err := run(t, srv, "tok", "", "pipeline", "approve", "shop", "dev", "-y"); err == nil {
+			t.Error("nothing to approve")
+		}
+	})
+}
+
+func TestUnauthorized(t *testing.T) {
+	srv := hub(t)
+	_, err := run(t, srv, "bad", "", "whoami")
+	var apiErr *APIError
+	if err == nil || !strings.Contains(err.Error(), "proa login") {
+		t.Errorf("err = %v %v", err, apiErr)
+	}
+}
+
+func TestStore(t *testing.T) {
+	s := &Store{Path: filepath.Join(t.TempDir(), "dir", "session.json")}
+	if _, err := s.Load(); err != ErrNotLoggedIn {
+		t.Errorf("err = %v", err)
+	}
+	if err := s.Save(&Session{Server: "https://x", IDToken: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load()
+	if err != nil || got.IDToken != "t" {
+		t.Errorf("%+v %v", got, err)
+	}
+	if err := s.Delete(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(); err != nil {
+		t.Errorf("deleting twice must not fail: %v", err)
+	}
+}
+
+// fakeIDP implements enough of an OIDC provider for the authorization code flow.
+type fakeIDP struct {
+	srv      *httptest.Server
+	key      *rsa.PrivateKey
+	refreshs atomic.Int32
+	lifetime time.Duration
+}
+
+func newFakeIDP(t *testing.T) *fakeIDP {
+	t.Helper()
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	p := &fakeIDP{key: key, lifetime: time.Hour}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": p.srv.URL, "jwks_uri": p.srv.URL + "/keys",
+			"authorization_endpoint": p.srv.URL + "/auth", "token_endpoint": p.srv.URL + "/token",
+			"id_token_signing_alg_values_supported": []string{"RS256"},
+		})
+	})
+	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k", Algorithm: "RS256", Use: "sig"}}})
+	})
+	mux.HandleFunc("/auth", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
+			http.Error(w, "PKCE is required", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, q.Get("redirect_uri")+"?code=the-code&state="+q.Get("state"), http.StatusFound)
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch r.Form.Get("grant_type") {
+		case "authorization_code":
+			if r.Form.Get("code") != "the-code" || r.Form.Get("code_verifier") == "" {
+				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+				return
+			}
+		case "refresh_token":
+			if r.Form.Get("refresh_token") != "refresh-1" {
+				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+				return
+			}
+			p.refreshs.Add(1)
+		}
+		signer, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+			(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "k"))
+		raw, _ := jwt.Signed(signer).Claims(map[string]any{
+			"iss": p.srv.URL, "sub": "u1", "aud": "proacd", "email": "ana@example.com",
+			"exp": time.Now().Add(p.lifetime).Unix(), "iat": time.Now().Unix(),
+		}).Serialize()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "access", "token_type": "Bearer", "refresh_token": "refresh-1",
+			"expires_in": 3600, "id_token": raw,
+		})
+	})
+	p.srv = httptest.NewServer(mux)
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+func TestLoginAndRefresh(t *testing.T) {
+	idp := newFakeIDP(t)
+	hubSrv := httptest.NewServer((&api.Server{OIDCIssuer: idp.srv.URL, OIDCClientID: "proacd"}).Handler())
+	defer hubSrv.Close()
+
+	store := &Store{Path: filepath.Join(t.TempDir(), "s.json")}
+	var out bytes.Buffer
+	sess, err := Login(context.Background(), store, LoginOptions{
+		Server: hubSrv.URL, Out: &out, Timeout: 10 * time.Second,
+		// The "browser" follows the redirect to the local callback, like a user would.
+		Open: func(u string) error {
+			go func() {
+				resp, err := http.Get(u)
+				if err == nil {
+					_ = resp.Body.Close()
+				}
+			}()
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.IDToken == "" || sess.RefreshToken != "refresh-1" || sess.Server != hubSrv.URL {
+		t.Errorf("session = %+v", sess)
+	}
+	if !strings.Contains(out.String(), idp.srv.URL+"/auth") {
+		t.Errorf("the sign in address must be shown: %s", out.String())
+	}
+	if saved, err := store.Load(); err != nil || saved.IDToken != sess.IDToken {
+		t.Errorf("session not saved: %v", err)
+	}
+
+	t.Run("a fresh token is reused", func(t *testing.T) {
+		got, err := Token(context.Background(), store)
+		if err != nil || got.IDToken != sess.IDToken || idp.refreshs.Load() != 0 {
+			t.Errorf("err=%v refreshes=%d", err, idp.refreshs.Load())
+		}
+	})
+
+	t.Run("an expiring token is refreshed and saved", func(t *testing.T) {
+		old := *sess
+		old.Expiry = time.Now().Add(10 * time.Second)
+		if err := store.Save(&old); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Token(context.Background(), store)
+		if err != nil || idp.refreshs.Load() != 1 || time.Until(got.Expiry) < 30*time.Minute {
+			t.Fatalf("err=%v refreshes=%d expiry=%v", err, idp.refreshs.Load(), got)
+		}
+		if saved, _ := store.Load(); saved.RefreshToken != "refresh-1" {
+			t.Errorf("the refresh token must be kept: %+v", saved)
+		}
+	})
+
+	t.Run("a session that cannot be refreshed asks to sign in again", func(t *testing.T) {
+		bad := *sess
+		bad.Expiry = time.Now().Add(-time.Hour)
+		bad.RefreshToken = "revoked"
+		_ = store.Save(&bad)
+		if _, err := Token(context.Background(), store); err == nil || !strings.Contains(err.Error(), "proa login") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestLoginErrors(t *testing.T) {
+	store := &Store{Path: filepath.Join(t.TempDir(), "s.json")}
+	hubNoOIDC := httptest.NewServer((&api.Server{}).Handler())
+	defer hubNoOIDC.Close()
+	if _, err := Login(context.Background(), store, LoginOptions{Server: hubNoOIDC.URL}); err == nil ||
+		!strings.Contains(err.Error(), "no OIDC provider") {
+		t.Errorf("err = %v", err)
+	}
+
+	idp := newFakeIDP(t)
+	hubSrv := httptest.NewServer((&api.Server{OIDCIssuer: idp.srv.URL, OIDCClientID: "proacd"}).Handler())
+	defer hubSrv.Close()
+	_, err := Login(context.Background(), store, LoginOptions{
+		Server: hubSrv.URL, Timeout: 300 * time.Millisecond, Open: func(string) error { return nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := store.Load(); err != ErrNotLoggedIn {
+		t.Error("a failed login must not save a session")
+	}
+
+	var _ client.Object = &gitopsv1alpha1.Cluster{}
+}
+
+const argoApp = `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: web, namespace: argocd}
+spec:
+  project: shop
+  source: {repoURL: "https://github.com/acme/cfg.git", path: apps/web, targetRevision: main}
+  destination: {server: "https://kubernetes.default.svc", namespace: shop}
+  syncPolicy:
+    syncOptions: [ServerSideApply=true]
+`
+
+func runImport(t *testing.T, stdin string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	e := &Env{Store: &Store{Path: filepath.Join(t.TempDir(), "s.json")}, In: strings.NewReader(stdin), Out: &out, Err: &errOut}
+	cmd := NewRootCommand(e, "test")
+	cmd.SetArgs(append([]string{"import", "argocd"}, args...))
+	err = cmd.ExecuteContext(context.Background())
+	return out.String(), errOut.String(), err
+}
+
+func TestImportArgoCD(t *testing.T) {
+	t.Run("from the standard input, without being signed in", func(t *testing.T) {
+		out, errOut, err := runImport(t, argoApp, "-f", "-", "-n", "gitops")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"kind: Application", "kind: Repository", "namespace: gitops", "cluster: in-cluster", "repository: github-com-acme-cfg"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("stdout lacks %q:\n%s", want, out)
+			}
+		}
+		if !strings.Contains(errOut, "ServerSideApply=true") || !strings.Contains(errOut, "Project/shop") {
+			t.Errorf("stderr must list what was not carried over:\n%s", errOut)
+		}
+	})
+
+	t.Run("from files", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "apps.yaml")
+		if err := os.WriteFile(path, []byte(argoApp), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := runImport(t, "", "-f", path)
+		if err != nil || !strings.Contains(out, "name: web") {
+			t.Errorf("%v\n%s", err, out)
+		}
+	})
+
+	t.Run("strict fails on findings", func(t *testing.T) {
+		if _, _, err := runImport(t, argoApp, "-f", "-", "--strict"); err == nil {
+			t.Error("--strict must fail when something was not carried over")
+		}
+	})
+
+	t.Run("skipped resources make the command fail but still print the rest", func(t *testing.T) {
+		out, _, err := runImport(t, argoApp+"\n---\napiVersion: argoproj.io/v1alpha1\nkind: ApplicationSet\nmetadata: {name: fleet}\nspec: {}\n", "-f", "-")
+		if err == nil || !strings.Contains(out, "name: web") {
+			t.Errorf("err=%v\n%s", err, out)
+		}
+	})
+
+	t.Run("input is required", func(t *testing.T) {
+		if _, _, err := runImport(t, ""); err == nil {
+			t.Error("a file is required")
+		}
+	})
+
+	t.Run("cluster names", func(t *testing.T) {
+		in := strings.Replace(argoApp, "https://kubernetes.default.svc", "https://10.0.0.5:6443", 1)
+		out, _, err := runImport(t, in, "-f", "-", "--cluster", "https://10.0.0.5:6443=eu-west")
+		if err != nil || !strings.Contains(out, "cluster: eu-west") {
+			t.Errorf("%v\n%s", err, out)
+		}
+		if _, _, err := runImport(t, in, "-f", "-", "--cluster", "nonsense"); err == nil {
+			t.Error("a malformed --cluster must fail")
+		}
+	})
+}

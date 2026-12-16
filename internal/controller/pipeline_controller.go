@@ -1,0 +1,535 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/engine"
+	"github.com/proacd/proacd/internal/forge"
+	"github.com/proacd/proacd/internal/git"
+	"github.com/proacd/proacd/internal/promotion"
+)
+
+// Stage phases reported in Pipeline status.
+const (
+	PhaseIdle            = "Idle"
+	PhaseWaitingApproval = "WaitingApproval"
+	PhasePromoting       = "Promoting"
+	PhaseHealthy         = "Healthy"
+	PhaseFailed          = "Failed"
+)
+
+// ApprovalAnnotationPrefix starts the annotation that approves a promotion into a stage.
+// The full key is approve.gitops.proacd.io/<stage> and the value is the proposal shown in the stage status.
+const ApprovalAnnotationPrefix = "approve.gitops.proacd.io/"
+
+// ApproverAnnotationPrefix starts the annotation that records who approved a promotion
+// into a stage. It is written by the API together with the approval and is only informative.
+const ApproverAnnotationPrefix = "approver.gitops.proacd.io/"
+
+const pipelineResyncInterval = time.Minute
+
+// GitPromoter is the Git access a Pipeline needs: read a branch and write a promotion.
+type GitPromoter interface {
+	SourceFetcher
+	BranchExists(ctx context.Context, o git.Options, branch string) (bool, error)
+	CommitAndPush(ctx context.Context, o git.Options, co git.CommitOptions, edit func(workdir string) error) (string, error)
+}
+
+// PipelineReconciler reconciles a Pipeline object
+type PipelineReconciler struct {
+	client.Client
+	Scheme *runtime.Scheme
+
+	// Git reads and writes the repository. Defaults to a real Git client.
+	Git GitPromoter
+
+	// Forge opens pull requests. Defaults to forge.NewClient.
+	Forge func(forge.Options) (forge.Client, error)
+}
+
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/finalizers,verbs=update
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments;applications;repositories,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+
+// stageState summarizes the applications that deploy to one environment.
+type stageState struct {
+	apps     int
+	allSync  bool
+	health   string
+	revision string
+}
+
+func (s stageState) ready(requireHealthy bool) bool {
+	return s.apps > 0 && s.allSync && (s.health == engine.Healthy || !requireHealthy)
+}
+
+// phase is the phase of a stage when no promotion is under way.
+func (s stageState) phase() string {
+	switch {
+	case s.apps == 0:
+		return PhaseIdle
+	case s.health == engine.Degraded:
+		return PhaseFailed
+	case s.ready(true):
+		return PhaseHealthy
+	}
+	return PhasePromoting
+}
+
+func summarize(apps []gitopsv1alpha1.Application) stageState {
+	s := stageState{apps: len(apps), allSync: true}
+	healths := make([]string, 0, len(apps))
+	for i, a := range apps {
+		if a.Status.SyncStatus != "Synced" {
+			s.allSync = false
+		}
+		switch h := a.Status.HealthStatus; h {
+		case engine.Healthy, engine.Progressing, engine.Degraded, engine.Missing:
+			healths = append(healths, h)
+		default:
+			healths = append(healths, engine.Progressing) // Unknown or not computed yet
+		}
+		switch {
+		case i == 0:
+			s.revision = a.Status.Revision
+		case s.revision != a.Status.Revision:
+			s.revision = ""
+		}
+	}
+	s.health = engine.Aggregate(healths)
+	return s
+}
+
+// checkout is a lazily cloned copy of the repository branch.
+type checkout struct {
+	fetch func() (dir, sha string, err error)
+	dir   string
+	sha   string
+	err   error
+	done  bool
+}
+
+func (c *checkout) get() (string, string, error) {
+	if !c.done {
+		c.dir, c.sha, c.err = c.fetch()
+		c.done = true
+	}
+	return c.dir, c.sha, c.err
+}
+
+// Reconcile promotes changes from each stage to the next one when the previous
+// stage is healthy and, if required, the change has been approved.
+func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	log := logf.FromContext(ctx)
+
+	var p gitopsv1alpha1.Pipeline
+	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if !p.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
+
+	var consumed []string
+	stages, rerr := r.reconcilePipeline(ctx, &p, &consumed)
+
+	cond := metav1.Condition{Type: ConditionReady, ObservedGeneration: p.Generation}
+	switch {
+	case rerr != nil:
+		cond.Status = metav1.ConditionFalse
+		cond.Reason = rerr.Reason
+		cond.Message = rerr.Error()
+		log.Info("Pipeline reconcile failed", "pipeline", req.NamespacedName, "reason", rerr.Reason, "error", rerr.Error())
+	default:
+		p.Status.Stages = stages
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "Reconciled"
+		cond.Message = "All stages evaluated"
+		for _, s := range stages {
+			if s.Phase == PhaseFailed {
+				cond.Status = metav1.ConditionFalse
+				cond.Reason = "StageFailed"
+				cond.Message = fmt.Sprintf("Stage %q failed: %s", s.Name, s.Message)
+				break
+			}
+		}
+	}
+	meta.SetStatusCondition(&p.Status.Conditions, cond)
+
+	if err := r.Status().Update(ctx, &p); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	// Approvals are consumed only after the status is saved, so a failed update retries the promotion.
+	if len(consumed) > 0 {
+		orig := p.DeepCopy()
+		for _, k := range consumed {
+			delete(p.Annotations, k)
+		}
+		if err := r.Patch(ctx, &p, client.MergeFrom(orig)); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	return ctrl.Result{RequeueAfter: pipelineResyncInterval}, nil
+}
+
+const (
+	forgeTimeout        = time.Minute
+	strategyPullRequest = "PullRequest"
+)
+
+// pipelineRun holds what one reconciliation of a pipeline needs.
+type pipelineRun struct {
+	ctx      context.Context
+	p        *gitopsv1alpha1.Pipeline
+	gp       GitPromoter
+	gitOpts  git.Options
+	branch   string
+	envs     []gitopsv1alpha1.Environment
+	states   []stageState
+	co       *checkout
+	consumed *[]string
+
+	repo     gitopsv1alpha1.Repository
+	newForge func(forge.Options) (forge.Client, error)
+}
+
+func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1alpha1.Pipeline, consumed *[]string) ([]gitopsv1alpha1.StageStatus, *reasonError) {
+	spec := p.Spec
+
+	if err := promotion.ValidatePatterns(spec.Files); err != nil {
+		return nil, fail("InvalidSpec", "%v", err)
+	}
+
+	var repo gitopsv1alpha1.Repository
+	if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: spec.Repository}, &repo); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, fail("RepositoryNotFound", "repository %q not found", spec.Repository)
+		}
+		return nil, fail("RepositoryError", "reading repository: %v", err)
+	}
+	if repo.Spec.Type != "" && repo.Spec.Type != repoTypeGit {
+		return nil, fail("UnsupportedRepository", "repository type %q is not supported yet", repo.Spec.Type)
+	}
+	auth, err := LoadGitAuth(ctx, r.Client, &repo)
+	if err != nil {
+		return nil, fail("RepositoryError", "%v", err)
+	}
+
+	envs := make([]gitopsv1alpha1.Environment, len(spec.Stages))
+	for i, st := range spec.Stages {
+		if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: st.Environment}, &envs[i]); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, fail("EnvironmentNotFound", "environment %q of stage %q not found", st.Environment, st.Name)
+			}
+			return nil, fail("EnvironmentError", "reading environment %q: %v", st.Environment, err)
+		}
+	}
+
+	var apps gitopsv1alpha1.ApplicationList
+	if err := r.List(ctx, &apps, client.InNamespace(p.Namespace)); err != nil {
+		return nil, fail("ApplicationsError", "listing applications: %v", err)
+	}
+	states := make([]stageState, len(spec.Stages))
+	for i := range spec.Stages {
+		states[i] = summarize(applicationsFor(apps.Items, envs[i]))
+	}
+
+	run := &pipelineRun{
+		ctx: ctx, p: p, gp: r.Git, envs: envs, states: states, consumed: consumed,
+		gitOpts: git.Options{URL: repo.Spec.URL, Auth: auth, InsecureSkipTLSVerify: repo.Spec.InsecureSkipTLSVerify},
+		branch:  spec.Branch,
+		repo:    repo, newForge: r.Forge,
+	}
+	if run.newForge == nil {
+		run.newForge = forge.NewClient
+	}
+	if run.gp == nil {
+		run.gp = &git.Client{}
+	}
+	if run.branch == "" {
+		run.branch = "main"
+	}
+
+	var tmp string
+	defer func() {
+		if tmp != "" {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
+	run.co = &checkout{fetch: func() (string, string, error) {
+		dir, err := os.MkdirTemp("", "proacd-pipeline-")
+		if err != nil {
+			return "", "", err
+		}
+		tmp = dir
+		fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+		defer cancel()
+		src := filepath.Join(dir, "src")
+		sha, err := run.gp.Fetch(fetchCtx, run.gitOpts, run.branch, src)
+		return src, sha, err
+	}}
+
+	statuses := make([]gitopsv1alpha1.StageStatus, len(spec.Stages))
+	for i, stage := range spec.Stages {
+		st := &statuses[i]
+		st.Name = stage.Name
+		st.Revision = states[i].revision
+		st.Phase = states[i].phase()
+		if states[i].apps == 0 {
+			st.Message = "No application deploys to this environment"
+		}
+		if i > 0 {
+			run.promote(i, st)
+		}
+	}
+	return statuses, nil
+}
+
+// promote decides what happens to stage i and records it in st: it waits, asks
+// for approval, or writes the change of the previous stage to Git.
+func (run *pipelineRun) promote(i int, st *gitopsv1alpha1.StageStatus) {
+	stage, prev := run.p.Spec.Stages[i], run.p.Spec.Stages[i-1]
+	if !run.states[i-1].ready(prev.RequireHealthy) {
+		st.Message = fmt.Sprintf("Waiting for stage %q to be healthy", prev.Name)
+		return
+	}
+	if run.envs[i-1].Spec.Path == "" || run.envs[i].Spec.Path == "" {
+		st.Phase, st.Message = PhaseFailed, "Environments need a path to take part in a promotion"
+		return
+	}
+
+	dir, sha, err := run.co.get()
+	if err != nil {
+		st.Phase, st.Message = PhaseFailed, fmt.Sprintf("Reading %s: %v", run.branch, err)
+		return
+	}
+	if run.states[i-1].revision != sha {
+		st.Message = fmt.Sprintf("Waiting for stage %q to deploy %s", prev.Name, short(sha))
+		return
+	}
+
+	plan, err := promotion.Compute(envDir(dir, run.envs[i-1]), envDir(dir, run.envs[i]), run.p.Spec.Files)
+	if err != nil {
+		st.Phase, st.Message = PhaseFailed, fmt.Sprintf("Comparing %q with %q: %v", prev.Name, stage.Name, err)
+		return
+	}
+	if plan.Empty() {
+		st.Message = fmt.Sprintf("Up to date with stage %q", prev.Name)
+		return
+	}
+	st.Proposal = plan.ID
+
+	files := strings.Join(plan.Paths(), ", ")
+	pushBranch := run.branch
+	if run.p.Spec.Strategy == strategyPullRequest {
+		// The branch is named after the change. If it exists, this exact change was approved
+		// and pushed already, so it is followed instead of being asked about again.
+		pushBranch = fmt.Sprintf("proacd/%s/%s-%s", run.p.Name, stage.Name, plan.ID)
+		exists, err := run.gp.BranchExists(run.ctx, run.gitOpts, pushBranch)
+		if err != nil {
+			st.Phase, st.Message = PhaseFailed, fmt.Sprintf("Checking branch %s: %v", pushBranch, err)
+			return
+		}
+		if exists {
+			run.followPullRequest(st, prev.Name, stage.Name, pushBranch, plan, files)
+			return
+		}
+	}
+
+	key := ApprovalAnnotationPrefix + stage.Name
+	needsApproval := stage.Approval != nil && stage.Approval.Required
+	if needsApproval && run.p.Annotations[key] != plan.ID {
+		st.Phase = PhaseWaitingApproval
+		st.Message = fmt.Sprintf("%d file(s) differ from stage %q (%s). Approve it with: proa pipeline approve %s %s (proposal %s)",
+			len(plan.Changes), prev.Name, files, run.p.Name, stage.Name, plan.ID)
+		return
+	}
+
+	commit, err := run.gp.CommitAndPush(run.ctx, run.gitOpts, gitCommit(run.p, prev.Name, stage.Name, plan, run.branch, pushBranch, run.p.Annotations[ApproverAnnotationPrefix+stage.Name]),
+		func(workdir string) error {
+			_, err := promotion.Apply(envDir(workdir, run.envs[i-1]), envDir(workdir, run.envs[i]), run.p.Spec.Files, plan.ID)
+			return err
+		})
+	switch {
+	case errors.Is(err, promotion.ErrStale):
+		st.Phase, st.Message = PhasePromoting, "The source environment changed while promoting; it will be planned again"
+	case err != nil:
+		st.Phase, st.Message = PhaseFailed, fmt.Sprintf("Promoting from %q: %v", prev.Name, err)
+	case commit == "":
+		st.Message = fmt.Sprintf("Up to date with stage %q", prev.Name)
+	default:
+		st.Phase = PhasePromoting
+		st.Message = fmt.Sprintf("Promoted %s from stage %q in commit %s", files, prev.Name, short(commit))
+		if pushBranch != run.branch {
+			run.followPullRequest(st, prev.Name, stage.Name, pushBranch, plan, files)
+		}
+		if needsApproval {
+			*run.consumed = append(*run.consumed, key, ApproverAnnotationPrefix+stage.Name)
+		}
+	}
+}
+
+func gitCommit(p *gitopsv1alpha1.Pipeline, from, to string, plan promotion.Plan, base, push, approver string) git.CommitOptions {
+	msg := fmt.Sprintf("Promote %s from %s to %s\n\nPipeline: %s\nProposal: %s\nFiles: %s",
+		p.Name, from, to, p.Name, plan.ID, strings.Join(plan.Paths(), ", "))
+	if approver != "" {
+		msg += "\nApproved-by: " + approver
+	}
+	return git.CommitOptions{BaseBranch: base, PushBranch: push, Message: msg}
+}
+
+// envDir is the directory of an environment inside a checkout. The leading
+// slash makes ".." harmless: the path can never leave the checkout.
+func envDir(root string, env gitopsv1alpha1.Environment) string {
+	return filepath.Join(root, filepath.Clean("/"+env.Spec.Path))
+}
+
+// applicationsFor returns the applications that deploy to an environment.
+func applicationsFor(apps []gitopsv1alpha1.Application, env gitopsv1alpha1.Environment) []gitopsv1alpha1.Application {
+	var out []gitopsv1alpha1.Application
+	for _, a := range apps {
+		if a.Spec.Project == env.Spec.Project &&
+			a.Spec.Destination.Cluster == env.Spec.Cluster &&
+			a.Spec.Destination.Namespace == env.Spec.Namespace {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+// pipelinesForApplication wakes the pipelines of the same project when an application changes.
+func (r *PipelineReconciler) pipelinesForApplication(ctx context.Context, obj client.Object) []reconcile.Request {
+	app, ok := obj.(*gitopsv1alpha1.Application)
+	if !ok {
+		return nil
+	}
+	var list gitopsv1alpha1.PipelineList
+	if err := r.List(ctx, &list, client.InNamespace(app.Namespace)); err != nil {
+		return nil
+	}
+	var reqs []reconcile.Request
+	for _, p := range list.Items {
+		if p.Spec.Project == app.Spec.Project {
+			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: p.Namespace, Name: p.Name}})
+		}
+	}
+	return reqs
+}
+
+// SetupWithManager sets up the controller with the Manager.
+func (r *PipelineReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		// Status updates must not wake the controller; spec and annotation (approval) changes must.
+		For(&gitopsv1alpha1.Pipeline{}, builder.WithPredicates(
+			predicate.Or(predicate.GenerationChangedPredicate{}, predicate.AnnotationChangedPredicate{}))).
+		Watches(&gitopsv1alpha1.Application{}, handler.EnqueueRequestsFromMapFunc(r.pipelinesForApplication)).
+		Named("pipeline").
+		Complete(r)
+}
+
+// followPullRequest makes sure a pull request exists for the promotion branch
+// and reports where it stands. The branch is already pushed.
+func (run *pipelineRun) followPullRequest(st *gitopsv1alpha1.StageStatus, from, to, branch string, plan promotion.Plan, files string) {
+	st.Phase, st.Branch = PhasePromoting, branch
+	manual := fmt.Sprintf("Pushed %s to branch %s; open a pull request into %s", files, branch, run.branch)
+
+	token := ""
+	if a := run.gitOpts.Auth; a != nil {
+		if token = a.Token; token == "" {
+			token = a.Password
+		}
+	}
+	fc, err := run.newForge(forge.Options{
+		RepoURL: run.repo.Spec.URL, Provider: run.repo.Spec.Provider, APIURL: run.repo.Spec.APIURL,
+		Token: token, InsecureSkipTLSVerify: run.repo.Spec.InsecureSkipTLSVerify,
+	})
+	if errors.Is(err, forge.ErrNoProvider) {
+		st.Message = manual + " (set provider on the Repository to open it automatically)"
+		return
+	}
+	if err != nil {
+		st.Phase, st.Message = PhaseFailed, fmt.Sprintf("%s; cannot open it automatically: %v", manual, err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(run.ctx, forgeTimeout)
+	defer cancel()
+	pr, err := fc.Find(ctx, branch)
+	if err == nil && pr == nil {
+		pr, err = fc.Create(ctx, forge.New{
+			Title: fmt.Sprintf("Promote %s from %s to %s", run.p.Name, from, to),
+			Head:  branch, Base: run.branch,
+			Description: pullRequestBody(run.p, from, to, plan, files, run.p.Annotations[ApproverAnnotationPrefix+to]),
+		})
+	}
+	if err != nil {
+		st.Phase, st.Message = PhaseFailed, fmt.Sprintf("%s; cannot open it automatically: %v", manual, err)
+		return
+	}
+
+	st.PullRequest = pr.URL
+	switch pr.State {
+	case forge.StateClosed:
+		st.Phase = PhaseFailed
+		st.Message = fmt.Sprintf("%s was closed without merging. Delete the branch %s to propose the change again", pr.URL, branch)
+	default:
+		st.Message = fmt.Sprintf("%s is waiting to be merged into %s", pr.URL, run.branch)
+	}
+}
+
+func pullRequestBody(p *gitopsv1alpha1.Pipeline, from, to string, plan promotion.Plan, files, approver string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Promotion proposed by ProaCD.\n\n- Pipeline: `%s`\n- From: `%s`\n- To: `%s`\n- Files: %s\n- Proposal: `%s`\n",
+		p.Name, from, to, files, plan.ID)
+	if approver != "" {
+		fmt.Fprintf(&b, "- Approved by: %s\n", approver)
+	}
+	b.WriteString("\nMerge this request to promote the change. Closing it without merging stops this promotion.\n")
+	return b.String()
+}

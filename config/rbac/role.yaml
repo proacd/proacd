@@ -1,0 +1,65 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - '*'
+  resources:
+  - '*'
+  verbs:
+  - '*'
+- apiGroups:
+  - gitops.proacd.io
+  resources:
+  - applications
+  - clusters
+  - pipelines
+  - repositories
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - gitops.proacd.io
+  resources:
+  - applications/finalizers
+  - clusters/finalizers
+  - pipelines/finalizers
+  - repositories/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - gitops.proacd.io
+  resources:
+  - applications/status
+  - clusters/status
+  - pipelines/status
+  - repositories/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gitops.proacd.io
+  resources:
+  - environments
+  - projects
+  verbs:
+  - get
+  - list
+  - watch

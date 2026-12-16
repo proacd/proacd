@@ -1,0 +1,182 @@
+# ProaCD
+
+GitOps with environment promotion built in.
+
+ProaCD is a GitOps engine for Kubernetes: a hub (control plane) reads Git, renders manifests and decides what each cluster should run, while a lightweight agent in every cluster pulls and applies that state. The hub never stores cluster credentials.
+
+> Status: early development (pre-MVP). APIs are `v1alpha1` and will change.
+
+## MVP scope
+
+- Declarative sync from Git (plain YAML, Helm, Kustomize) with prune and self-heal
+- Linear environment promotion (dev, stg, prod) with approvals and health gates
+- Explain why an application is OutOfSync
+- User, group and role management with OIDC and RBAC per project and environment
+- Web UI, CLI (`proa`) and a gRPC/REST API
+- Importer for ArgoCD `Application` resources
+
+## Resource model
+
+All resources live in the `gitops.proacd.io/v1alpha1` API group.
+
+| Kind | Purpose |
+| --- | --- |
+| `Project` | Tenant boundary: allowed repositories, destinations and roles |
+| `Repository` | A Git, OCI or Helm source and its credentials |
+| `Cluster` | A target cluster and its agent registration |
+| `Environment` | A named place to deploy (cluster, namespace, path) |
+| `Pipeline` | Ordered stages of environments with approvals and gates |
+| `Application` | What to deploy (source) and where (destination) |
+
+Examples are in [`config/samples`](config/samples).
+
+## Web UI
+
+The hub serves the UI at the same address as the API (port 8082 by default) when it was built with it. Sign in uses your identity provider: register `https://<hub>/callback` as a redirect URI of a public OIDC client (authorization code with PKCE, no secret) whose ID is the one given to `--oidc-client-id`.
+
+The UI lists applications (with why one is out of sync and a Sync button), shows pipelines stage by stage with an Approve button, and lists clusters and their agents. It is available in English, Portuguese (Brazil) and Spanish and follows the browser language.
+
+```bash
+make ui                                   # builds web/ into the hub binary
+cd web && yarn install && yarn dev        # development server, proxies /api to http://localhost:8082
+```
+
+## Command line
+
+`proa` signs in through the browser (authorization code with PKCE on a random local port, so the provider must allow loopback redirects such as `http://127.0.0.1:<port>/callback`) and keeps the session in your user config directory, readable only by you. It refreshes the token on its own.
+
+```bash
+go build -o proa ./cmd/proa
+proa login --server https://proacd.example.com
+proa whoami
+proa app list                       # -A for every namespace, -o json for scripts
+proa app get web                    # includes why it is out of sync
+proa app sync web
+proa pipeline get shop
+proa pipeline approve shop prod     # shows the pending change and asks first
+proa cluster list
+```
+
+`proa pipeline approve` approves one exact change: pass `--proposal <id>` to approve a change you already reviewed, or `-y` to skip the question.
+
+## Importing from ArgoCD
+
+`proa import argocd` converts ArgoCD manifests into ProaCD resources. It works on files, needs no login and touches no cluster. Export from the ArgoCD cluster, convert, review, then apply to the hub:
+
+```bash
+kubectl -n argocd get applications.argoproj.io,appprojects.argoproj.io -o yaml > argocd.yaml
+kubectl -n argocd get secrets -l 'argocd.argoproj.io/secret-type in (repository,cluster)' -o yaml >> argocd.yaml
+
+proa import argocd -f argocd.yaml -n default > proacd.yaml   # findings go to the standard error
+kubectl apply -f proacd.yaml
+```
+
+| ArgoCD | ProaCD |
+| --- | --- |
+| `AppProject` | `Project`: repositories, destinations, cluster resources and roles (`get` becomes `view`, `sync` becomes `sync`, `*` becomes `admin`) |
+| `Application` | `Application`: source (Git, Helm, Kustomize, directory), destination, `automated` prune and self-heal |
+| repository `Secret` | `Repository` pointing at a Secret you create yourself |
+| cluster `Secret` | `Cluster` that you connect with an agent |
+
+Credentials are never copied: the output has no tokens, passwords or keys, and the report says which Secrets to create. Everything ProaCD cannot express is listed instead of being dropped silently: `ApplicationSet`, applications with several sources or with a chart from a Helm repository (skipped, as errors), SSH repository URLs (rewritten to HTTPS), Helm parameters and inline values, Kustomize options, `ignoreDifferences`, sync options and retries, sync windows, per-application policies and deny policies. The command exits with an error if something was skipped, or on any finding with `--strict`.
+
+Name a destination server with `--cluster https://10.0.0.5:6443=prod`. Environments and pipelines have no ArgoCD counterpart, so you create those by hand.
+
+## Connecting a cluster
+
+The hub never holds credentials for a workload cluster. An agent in that cluster dials the hub, so the cluster only needs outbound access. The hub then sends the Kubernetes API calls it needs over that connection, and the agent runs them with its own service account.
+
+1. In the hub, create a `Cluster`. The controller creates the Secret `<name>-agent-token` with a random token (or use `spec.agentTokenSecretRef` to bring your own).
+
+   ```bash
+   kubectl apply -f config/samples/gitops_v1alpha1_cluster.yaml
+   kubectl get secret dev-agent-token -o jsonpath='{.data.token}' | base64 -d
+   ```
+
+2. In the workload cluster, create the token Secret and install the agent from [`config/agent/agent.yaml`](config/agent/agent.yaml), setting `--hub-url`, `--namespace` and `--cluster`.
+
+   ```bash
+   kubectl create namespace proacd-agent
+   kubectl -n proacd-agent create secret generic proacd-agent-token --from-literal=token=<token>
+   kubectl apply -f config/agent/agent.yaml
+   ```
+
+3. `kubectl get cluster` shows `Connected` once the agent is up. Applications can then use that cluster in `spec.destination.cluster`.
+
+The hub serves agents on `--agent-bind-address` (default `:8090`, path `/connect`). Serve it over TLS, either with `--agent-cert-file` and `--agent-key-file` or behind a TLS-terminating ingress: the token travels in a header.
+
+The agent only forwards ordinary resource and discovery calls. It refuses `exec`, `attach`, `portforward`, `proxy`, `log` and watch requests, and it never forwards identity headers.
+
+The cluster named `in-cluster` is always the cluster the hub runs in and needs no agent.
+
+## Promotion by merge request
+
+With `strategy: PullRequest`, a promotion is pushed to the branch `proacd/<pipeline>/<stage>-<proposal>` and ProaCD opens a merge request (GitLab) or pull request (GitHub) from it, then follows it: it shows the address in `status.stages[].pullRequest`, never opens a second one for the same change, and reports one that was closed without merging. Merging it makes the target stage deploy the change.
+
+The host is detected from the repository URL (`github.com`, or a host with `gitlab` in its name); set `spec.provider` on the `Repository` otherwise, and `spec.apiURL` when the API is not at the same address. The Secret of the repository needs a `token` (or `password`) that can push branches and open merge requests: for GitLab a project access token with the `api` scope, for GitHub a token with `repo` access. A complete example you can run on kind is in [`examples/nginx`](examples/nginx).
+
+## Users and permissions
+
+ProaCD does not store users. An OIDC provider proves who a person is and which groups they belong to, and each `Project` maps groups to roles:
+
+```yaml
+roles:
+  - name: developer
+    groups: [shop-devs]
+    permissions: [view, sync, promote]
+    environments: [dev, stg]      # empty means every environment
+  - name: release-manager
+    groups: [shop-release]
+    permissions: [approve]
+    environments: [prod]
+```
+
+Permissions are `view`, `sync`, `promote`, `approve` and `admin`. `admin` includes the others, and any permission also lets the user view. Groups named in `--admin-groups` hold every permission in every project.
+
+Enable the REST API by giving the hub an OIDC provider:
+
+```
+--oidc-issuer=https://idp.example.com
+--oidc-client-id=proacd
+--oidc-groups-claim=groups        # default
+--admin-groups=platform-admins
+--api-bind-address=:8082          # default
+```
+
+Callers send an ID token as `Authorization: Bearer <token>`. The token must be issued for the client ID, by the issuer, and unexpired.
+
+| Call | Needs |
+| --- | --- |
+| `GET /api/v1/me` | any valid token; lists the caller's permissions per project |
+| `POST /api/v1/namespaces/{ns}/applications/{name}/sync` | `sync` on one of the environments the application deploys to |
+| `POST /api/v1/namespaces/{ns}/pipelines/{name}/stages/{stage}/approve` with `{"proposal": "<id>"}` | `approve` on the stage's environment, and a group listed in the stage's `approval.groups` when it has any |
+
+An approval names the exact proposal that was reviewed, so it stops being valid if the files change. The approver is written to the commit message (`Approved-by:`).
+
+Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines` and `/clusters`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/config` is public and only tells clients which identity provider to use.
+
+Serve the API over TLS (an ingress is enough): the token travels in a header.
+
+**Approvals cannot be forged with `kubectl`.** The default install includes an admission policy ([`config/policy`](config/policy/approval_policy.yaml), a `ValidatingAdmissionPolicy`, Kubernetes 1.30+, no webhook server or certificates) that rejects any request that adds or changes the `approve.gitops.proacd.io/*` and `approver.gitops.proacd.io/*` annotations of a `Pipeline` unless it comes from the hub's own service account. Because the API runs inside the hub, approvals made through it, and only those, go through, after the group check above. Cluster administrators are rejected too; removing an approval is allowed, so anyone who can edit a Pipeline can revoke one. The policy names the service account `proacd-system/proacd-controller-manager`: if you install the hub under another namespace or prefix, edit it. To break the glass, delete the `ValidatingAdmissionPolicyBinding`.
+
+The sync annotation of an `Application` is not covered by that policy: anyone who can edit Applications directly can still trigger a sync by hand, so keep Kubernetes RBAC on the hub cluster limited to administrators.
+
+## Development
+
+Requirements: Go 1.27, Docker, kubectl and [kind](https://kind.sigs.k8s.io/).
+
+```bash
+make manifests generate   # regenerate CRDs and deepcopy code
+make test                 # unit and envtest suite
+make run                  # run the controller against your current kubeconfig
+```
+
+The repository is scaffolded with [Kubebuilder](https://book.kubebuilder.io/). See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks that CI runs and how releases are made: pushing a `vX.Y.Z` tag publishes the container images, the `proa` CLI binaries and the install manifest.
+
+## Documentation
+
+Documentation is written in English, with translations to Brazilian Portuguese and Spanish. The UI is internationalized; the CLI is English only.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nginx-prod
+resources:
+  - namespace.yaml
+  - ../../base
+patches:
+  # image.yaml is the only file ProaCD promotes from one environment to the next.
+  - path: image.yaml
+  # replicas.yaml belongs to this environment and is never copied.
+  - path: replicas.yaml

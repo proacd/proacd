@@ -1,0 +1,26 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: shop-api
+spec:
+  project: shop
+  repository: shop-config
+  branch: main
+  # Files copied from one stage to the next, relative to each environment path.
+  # Everything else in an environment directory (replicas, hostnames) stays as it is.
+  files:
+    - image.yaml
+  strategy: Commit
+  stages:
+    - name: dev
+      environment: dev
+      requireHealthy: true
+    - name: stg
+      environment: stg
+      requireHealthy: true
+    - name: prod
+      environment: prod
+      requireHealthy: true
+      approval:
+        required: true
+        groups: [shop-release]

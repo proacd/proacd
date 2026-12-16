@@ -1,0 +1,21 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Application
+metadata:
+  name: nginx-dev
+spec:
+  project: nginx
+  source: {repository: nginx-config, path: envs/dev, targetRevision: main}
+  destination: {cluster: in-cluster, namespace: nginx-dev}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+---
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Application
+metadata:
+  name: nginx-prod
+spec:
+  project: nginx
+  source: {repository: nginx-config, path: envs/prod, targetRevision: main}
+  destination: {cluster: in-cluster, namespace: nginx-prod}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}

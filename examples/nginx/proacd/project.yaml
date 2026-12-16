@@ -1,0 +1,20 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Project
+metadata:
+  name: nginx
+spec:
+  description: A plain nginx, promoted from dev to prod
+  sourceRepositories: [nginx-config]
+  destinations:
+    - cluster: in-cluster
+      namespace: nginx-dev
+    - cluster: in-cluster
+      namespace: nginx-prod
+  roles:
+    - name: developer
+      groups: [nginx-devs]
+      permissions: [view, sync]
+    - name: release-manager
+      groups: [nginx-release]
+      permissions: [view, approve]
+      environments: [prod]

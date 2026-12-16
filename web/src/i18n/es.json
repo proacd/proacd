@@ -1,0 +1,69 @@
+{
+  "app": { "name": "ProaCD", "tagline": "GitOps con promoción integrada" },
+  "nav": { "applications": "Aplicaciones", "pipelines": "Pipelines", "clusters": "Clústeres" },
+  "common": {
+    "loading": "Cargando…",
+    "error": "Algo salió mal: {{message}}",
+    "retry": "Reintentar",
+    "none": "Todavía no hay nada aquí.",
+    "cancel": "Cancelar",
+    "back": "Volver",
+    "search": "Buscar",
+    "language": "Idioma",
+    "signOut": "Cerrar sesión",
+    "signingIn": "Iniciando sesión…",
+    "signInFailed": "Error al iniciar sesión: {{message}}",
+    "notConfigured": "El servidor no tiene un proveedor de inicio de sesión configurado.",
+    "namespace": "Namespace",
+    "name": "Nombre",
+    "project": "Proyecto",
+    "cluster": "Clúster",
+    "kind": "Tipo",
+    "revision": "Revisión"
+  },
+  "apps": {
+    "title": "Aplicaciones",
+    "sync": "Sincronizar",
+    "syncStatus": "Sync",
+    "health": "Salud",
+    "syncRequested": "Sincronización solicitada.",
+    "outOfSync": "Por qué está desincronizada",
+    "resources": "Recursos",
+    "source": "Origen",
+    "destination": "Destino",
+    "lastSynced": "Última sincronización",
+    "notFound": "Aplicación no encontrada."
+  },
+  "pipelines": {
+    "title": "Pipelines",
+    "approve": "Aprobar",
+    "approveTitle": "¿Aprobar este cambio?",
+    "approveText": "Esto aprueba exactamente el cambio de abajo. Si los archivos cambian antes de aplicarlo, tendrás que aprobar de nuevo.",
+    "proposal": "Cambio",
+    "approved": "Aprobado.",
+    "environment": "Entorno",
+    "approvalRequired": "Requiere aprobación",
+    "notFound": "Pipeline no encontrado."
+  },
+  "clusters": {
+    "title": "Clústeres",
+    "connected": "Conectado",
+    "disconnected": "Desconectado",
+    "kubernetes": "Kubernetes",
+    "agent": "Agente",
+    "lastSeen": "Visto por última vez"
+  },
+  "status": {
+    "Synced": "Sincronizado",
+    "OutOfSync": "Desincronizado",
+    "Unknown": "Desconocido",
+    "Healthy": "Saludable",
+    "Progressing": "En progreso",
+    "Degraded": "Degradado",
+    "Missing": "Ausente",
+    "Idle": "Inactivo",
+    "WaitingApproval": "Esperando aprobación",
+    "Promoting": "Promoviendo",
+    "Failed": "Falló"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "app": { "name": "ProaCD", "tagline": "GitOps with promotion built in" },
+  "nav": { "applications": "Applications", "pipelines": "Pipelines", "clusters": "Clusters" },
+  "common": {
+    "loading": "Loading…",
+    "error": "Something went wrong: {{message}}",
+    "retry": "Try again",
+    "none": "Nothing here yet.",
+    "cancel": "Cancel",
+    "back": "Back",
+    "search": "Search",
+    "language": "Language",
+    "signOut": "Sign out",
+    "signingIn": "Signing you in…",
+    "signInFailed": "Sign in failed: {{message}}",
+    "notConfigured": "The server has no sign in provider configured.",
+    "namespace": "Namespace",
+    "name": "Name",
+    "project": "Project",
+    "cluster": "Cluster",
+    "kind": "Kind",
+    "revision": "Revision"
+  },
+  "apps": {
+    "title": "Applications",
+    "sync": "Sync",
+    "syncStatus": "Sync",
+    "health": "Health",
+    "syncRequested": "Sync requested.",
+    "outOfSync": "Why it is out of sync",
+    "resources": "Resources",
+    "source": "Source",
+    "destination": "Destination",
+    "lastSynced": "Last synced",
+    "notFound": "Application not found."
+  },
+  "pipelines": {
+    "title": "Pipelines",
+    "approve": "Approve",
+    "approveTitle": "Approve this change?",
+    "approveText": "This approves exactly the change below. If the files change before it is applied, you will be asked again.",
+    "proposal": "Change",
+    "approved": "Approved.",
+    "environment": "Environment",
+    "approvalRequired": "Needs approval",
+    "notFound": "Pipeline not found."
+  },
+  "clusters": {
+    "title": "Clusters",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "kubernetes": "Kubernetes",
+    "agent": "Agent",
+    "lastSeen": "Last seen"
+  },
+  "status": {
+    "Synced": "Synced",
+    "OutOfSync": "Out of sync",
+    "Unknown": "Unknown",
+    "Healthy": "Healthy",
+    "Progressing": "Progressing",
+    "Degraded": "Degraded",
+    "Missing": "Missing",
+    "Idle": "Idle",
+    "WaitingApproval": "Waiting for approval",
+    "Promoting": "Promoting",
+    "Failed": "Failed"
+  }
+}

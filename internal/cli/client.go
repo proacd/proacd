@@ -1,0 +1,155 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+)
+
+// Client calls the REST API of the hub.
+type Client struct {
+	Server string
+	// Token returns the ID token to send. It is called for every request, so it can refresh.
+	Token func(ctx context.Context) (string, error)
+	HTTP  *http.Client
+}
+
+// APIError is an error answer of the hub.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Message, e.Status) }
+
+func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.Server, "/")+path, body)
+	if err != nil {
+		return err
+	}
+	token, err := c.Token(ctx)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		msg := strings.TrimSpace(string(data))
+		if json.Unmarshal(data, &e) == nil && e.Error != "" {
+			msg = e.Error
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			msg += " (run `proa login` again)"
+		}
+		return &APIError{Status: resp.StatusCode, Message: msg}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+// Me is the answer of GET /api/v1/me.
+type Me struct {
+	Identity struct {
+		Subject string   `json:"subject"`
+		Email   string   `json:"email"`
+		Name    string   `json:"name"`
+		Groups  []string `json:"groups"`
+	} `json:"identity"`
+	Admin    bool `json:"admin"`
+	Projects []struct {
+		Namespace   string   `json:"namespace"`
+		Name        string   `json:"name"`
+		Permissions []string `json:"permissions"`
+	} `json:"projects"`
+}
+
+// Me describes the signed in user.
+func (c *Client) Me(ctx context.Context) (*Me, error) {
+	var out Me
+	return &out, c.do(ctx, http.MethodGet, "/api/v1/me", nil, &out)
+}
+
+// Applications lists the applications the user may see.
+func (c *Client) Applications(ctx context.Context) ([]gitopsv1alpha1.Application, error) {
+	var out struct {
+		Items []gitopsv1alpha1.Application `json:"items"`
+	}
+	return out.Items, c.do(ctx, http.MethodGet, "/api/v1/applications", nil, &out)
+}
+
+// Application reads one application.
+func (c *Client) Application(ctx context.Context, namespace, name string) (*gitopsv1alpha1.Application, error) {
+	var out gitopsv1alpha1.Application
+	return &out, c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/namespaces/%s/applications/%s", esc(namespace), esc(name)), nil, &out)
+}
+
+// Sync asks for one sync of an application.
+func (c *Client) Sync(ctx context.Context, namespace, name string) error {
+	return c.do(ctx, http.MethodPost, fmt.Sprintf("/api/v1/namespaces/%s/applications/%s/sync", esc(namespace), esc(name)), nil, nil)
+}
+
+// Pipelines lists the pipelines the user may see.
+func (c *Client) Pipelines(ctx context.Context) ([]gitopsv1alpha1.Pipeline, error) {
+	var out struct {
+		Items []gitopsv1alpha1.Pipeline `json:"items"`
+	}
+	return out.Items, c.do(ctx, http.MethodGet, "/api/v1/pipelines", nil, &out)
+}
+
+// Pipeline reads one pipeline.
+func (c *Client) Pipeline(ctx context.Context, namespace, name string) (*gitopsv1alpha1.Pipeline, error) {
+	var out gitopsv1alpha1.Pipeline
+	return &out, c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/namespaces/%s/pipelines/%s", esc(namespace), esc(name)), nil, &out)
+}
+
+// Approve approves the pending change of a stage.
+func (c *Client) Approve(ctx context.Context, namespace, name, stage, proposal string) error {
+	path := fmt.Sprintf("/api/v1/namespaces/%s/pipelines/%s/stages/%s/approve", esc(namespace), esc(name), esc(stage))
+	return c.do(ctx, http.MethodPost, path, map[string]string{"proposal": proposal}, nil)
+}
+
+// Clusters lists the registered clusters.
+func (c *Client) Clusters(ctx context.Context) ([]gitopsv1alpha1.Cluster, error) {
+	var out struct {
+		Items []gitopsv1alpha1.Cluster `json:"items"`
+	}
+	return out.Items, c.do(ctx, http.MethodGet, "/api/v1/clusters", nil, &out)
+}
+
+func esc(s string) string { return url.PathEscape(s) }

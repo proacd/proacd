@@ -1,0 +1,23 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Project
+metadata:
+  name: shop
+spec:
+  description: Online shop platform
+  sourceRepositories:
+    - shop-config
+  destinations:
+    - cluster: dev
+      namespace: "*"
+    - cluster: stg
+      namespace: "*"
+    - cluster: prod
+      namespace: "*"
+  roles:
+    - name: developer
+      groups: [shop-devs]
+      permissions: [view, sync, promote]
+      environments: [dev, stg]
+    - name: release-manager
+      groups: [shop-release]
+      permissions: [view, promote, approve]

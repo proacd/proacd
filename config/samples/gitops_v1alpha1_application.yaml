@@ -1,0 +1,17 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-api-dev
+spec:
+  project: shop
+  source:
+    repository: shop-config
+    path: apps/api/overlays/dev
+    targetRevision: main
+  destination:
+    cluster: dev
+    namespace: shop
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

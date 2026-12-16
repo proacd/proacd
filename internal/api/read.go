@@ -1,0 +1,183 @@
+package api
+
+import (
+	"net/http"
+	"slices"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/auth"
+)
+
+const keyItems = "items"
+
+// clean drops what a UI never needs and a user should not have to see.
+func clean(m *metav1.ObjectMeta) {
+	m.ManagedFields = nil
+	delete(m.Annotations, "kubectl.kubernetes.io/last-applied-configuration")
+}
+
+// projectsByKey loads every project once, by namespace and name.
+func (s *Server) projectsByKey(r *http.Request) (map[client.ObjectKey]*gitopsv1alpha1.Project, error) {
+	var list gitopsv1alpha1.ProjectList
+	if err := s.Client.List(r.Context(), &list); err != nil {
+		return nil, err
+	}
+	out := make(map[client.ObjectKey]*gitopsv1alpha1.Project, len(list.Items))
+	for i := range list.Items {
+		out[client.ObjectKeyFromObject(&list.Items[i])] = &list.Items[i]
+	}
+	return out, nil
+}
+
+// canView says whether the caller may see an application.
+func (s *Server) canView(id auth.Identity, project *gitopsv1alpha1.Project, app *gitopsv1alpha1.Application, envs []gitopsv1alpha1.Environment) bool {
+	var names []string
+	for _, e := range envs {
+		if e.Namespace == app.Namespace && e.Spec.Project == app.Spec.Project &&
+			e.Spec.Cluster == app.Spec.Destination.Cluster && e.Spec.Namespace == app.Spec.Destination.Namespace {
+			names = append(names, e.Name)
+		}
+	}
+	return s.Authorizer.Allowed(id, project, auth.PermView, names...)
+}
+
+func (s *Server) listApplications(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	ctx := r.Context()
+	projects, err := s.projectsByKey(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list projects")
+		return
+	}
+	var apps gitopsv1alpha1.ApplicationList
+	var envs gitopsv1alpha1.EnvironmentList
+	if err := s.Client.List(ctx, &apps); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list applications")
+		return
+	}
+	if err := s.Client.List(ctx, &envs); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list environments")
+		return
+	}
+	items := []gitopsv1alpha1.Application{}
+	for i := range apps.Items {
+		app := &apps.Items[i]
+		project := projects[client.ObjectKey{Namespace: app.Namespace, Name: app.Spec.Project}]
+		if !s.canView(id, project, app, envs.Items) {
+			continue
+		}
+		clean(&app.ObjectMeta)
+		items = append(items, *app)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+}
+
+func (s *Server) getApplication(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	ctx := r.Context()
+	var app gitopsv1alpha1.Application
+	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}, &app); err != nil {
+		notFoundOrFail(w, err)
+		return
+	}
+	project, err := s.getProject(ctx, app.Namespace, app.Spec.Project)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the project")
+		return
+	}
+	var envs gitopsv1alpha1.EnvironmentList
+	if err := s.Client.List(ctx, &envs, client.InNamespace(app.Namespace)); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the environments")
+		return
+	}
+	if !s.canView(id, project, &app, envs.Items) {
+		// The same answer as a missing application, so names are not revealed.
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	clean(&app.ObjectMeta)
+	writeJSON(w, http.StatusOK, app)
+}
+
+func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	projects, err := s.projectsByKey(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list projects")
+		return
+	}
+	var list gitopsv1alpha1.PipelineList
+	if err := s.Client.List(r.Context(), &list); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list pipelines")
+		return
+	}
+	items := []gitopsv1alpha1.Pipeline{}
+	for i := range list.Items {
+		p := &list.Items[i]
+		if !s.holdsSomewhere(id, projects[client.ObjectKey{Namespace: p.Namespace, Name: p.Spec.Project}], auth.PermView) {
+			continue
+		}
+		clean(&p.ObjectMeta)
+		items = append(items, *p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+}
+
+func (s *Server) getPipeline(w http.ResponseWriter, r *http.Request) {
+	var p gitopsv1alpha1.Pipeline
+	if err := s.Client.Get(r.Context(), client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}, &p); err != nil {
+		notFoundOrFail(w, err)
+		return
+	}
+	project, err := s.getProject(r.Context(), p.Namespace, p.Spec.Project)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the project")
+		return
+	}
+	if !s.holdsSomewhere(identity(r), project, auth.PermView) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	clean(&p.ObjectMeta)
+	writeJSON(w, http.StatusOK, p)
+}
+
+// listClusters shows the registered clusters to anyone who can see a project.
+// Cluster specs hold only names, never credentials.
+func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	if !s.Authorizer.IsAdmin(id) {
+		projects, err := s.projectsByKey(r)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not list projects")
+			return
+		}
+		seen := false
+		for _, p := range projects {
+			if s.holdsSomewhere(id, p, auth.PermView) {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			writeJSON(w, http.StatusOK, map[string]any{keyItems: []any{}})
+			return
+		}
+	}
+	var list gitopsv1alpha1.ClusterList
+	if err := s.Client.List(r.Context(), &list); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list clusters")
+		return
+	}
+	items := slices.Clone(list.Items)
+	for i := range items {
+		clean(&items[i].ObjectMeta)
+	}
+	if items == nil {
+		items = []gitopsv1alpha1.Cluster{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+}

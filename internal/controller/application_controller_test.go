@@ -1,0 +1,340 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/git"
+)
+
+// fakeFetcher writes files instead of cloning a repository.
+type fakeFetcher struct {
+	files map[string]string
+	sha   string
+}
+
+func (f *fakeFetcher) Fetch(_ context.Context, _ git.Options, _ string, dest string) (string, error) {
+	for name, content := range f.files {
+		p := filepath.Join(dest, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			return "", err
+		}
+	}
+	return f.sha, nil
+}
+
+func configMap(name, value string) string {
+	return fmt.Sprintf("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: %s\ndata:\n  key: %s\n", name, value)
+}
+
+var _ = Describe("Application Controller", func() {
+	ctx := context.Background()
+	counter := 0
+
+	type env struct {
+		id      string
+		fetcher *fakeFetcher
+		app     types.NamespacedName
+	}
+
+	// setup creates a Project, a Repository and the fetcher for one test.
+	setup := func(project gitopsv1alpha1.ProjectSpec) *env {
+		counter++
+		e := &env{id: fmt.Sprintf("app%d", counter), fetcher: &fakeFetcher{sha: "sha-1"}}
+
+		create := func(obj client.Object) {
+			Expect(k8sClient.Create(ctx, obj)).To(Succeed())
+			DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
+		}
+		create(&gitopsv1alpha1.Project{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec:       project,
+		})
+		create(&gitopsv1alpha1.Repository{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec:       gitopsv1alpha1.RepositorySpec{URL: "https://example.com/r.git"},
+		})
+		return e
+	}
+
+	openProject := func(_ string) gitopsv1alpha1.ProjectSpec {
+		return gitopsv1alpha1.ProjectSpec{
+			SourceRepositories: []string{"*"},
+			Destinations:       []gitopsv1alpha1.ProjectDestination{{Cluster: InClusterName, Namespace: "default"}},
+		}
+	}
+
+	createApp := func(e *env, policy *gitopsv1alpha1.SyncPolicy) {
+		app := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project:     e.id,
+				Source:      gitopsv1alpha1.ApplicationSource{Repository: e.id},
+				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: InClusterName, Namespace: "default"},
+				SyncPolicy:  policy,
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
+	}
+
+	reconcileApp := func(e *env) *gitopsv1alpha1.Application {
+		resolver, err := NewInClusterResolver(cfg, k8sClient.RESTMapper())
+		Expect(err).NotTo(HaveOccurred())
+		r := &ApplicationReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Fetcher: e.fetcher, Clusters: resolver}
+		_, err = r.Reconcile(ctx, ctrl.Request{NamespacedName: e.app})
+		Expect(err).NotTo(HaveOccurred())
+		got := &gitopsv1alpha1.Application{}
+		Expect(k8sClient.Get(ctx, e.app, got)).To(Succeed())
+		return got
+	}
+
+	getCM := func(name string) (*corev1.ConfigMap, error) {
+		cm := &corev1.ConfigMap{}
+		err := k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: "default"}, cm)
+		return cm, err
+	}
+
+	cleanCM := func(names ...string) {
+		DeferCleanup(func() {
+			for _, n := range names {
+				_ = k8sClient.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: "default"}})
+			}
+		})
+	}
+
+	automated := func(prune, selfHeal bool) *gitopsv1alpha1.SyncPolicy {
+		return &gitopsv1alpha1.SyncPolicy{Automated: &gitopsv1alpha1.AutomatedSync{Prune: prune, SelfHeal: selfHeal}}
+	}
+
+	readyCondition := func(app *gitopsv1alpha1.Application) *metav1.Condition {
+		return meta.FindStatusCondition(app.Status.Conditions, ConditionReady)
+	}
+
+	It("reports OutOfSync without syncing when the policy is manual, then syncs on request", func() {
+		e := setup(openProject(""))
+		cm := e.id + "-cm"
+		cleanCM(cm)
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "one")}
+		createApp(e, nil)
+
+		app := reconcileApp(e)
+		Expect(app.Status.SyncStatus).To(Equal("OutOfSync"))
+		Expect(app.Status.OutOfSyncReason).To(ContainSubstring("ConfigMap/default/" + cm + ": does not exist in the cluster"))
+		Expect(app.Status.HealthStatus).To(Equal("Missing"))
+		_, err := getCM(cm)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+
+		// Ask for a sync.
+		Expect(k8sClient.Get(ctx, e.app, app)).To(Succeed())
+		app.Annotations = map[string]string{AnnotationSync: "now"}
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+
+		app = reconcileApp(e)
+		Expect(app.Status.SyncStatus).To(Equal("Synced"))
+		Expect(app.Status.HealthStatus).To(Equal("Healthy"))
+		Expect(app.Annotations).NotTo(HaveKey(AnnotationSync))
+		Expect(app.Status.Revision).To(Equal("sha-1"))
+		got, err := getCM(cm)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Data["key"]).To(Equal("one"))
+		Expect(got.Labels).To(HaveKeyWithValue(LabelApplication, e.id))
+	})
+
+	It("syncs automatically and records the inventory", func() {
+		e := setup(openProject(""))
+		cm := e.id + "-cm"
+		cleanCM(cm)
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "one")}
+		createApp(e, automated(false, false))
+
+		app := reconcileApp(e)
+		Expect(app.Status.SyncStatus).To(Equal("Synced"))
+		Expect(app.Status.SourceRevision).To(Equal("sha-1"))
+		Expect(app.Status.LastSyncedAt).NotTo(BeNil())
+		Expect(app.Status.Resources).To(HaveLen(1))
+		Expect(readyCondition(app).Status).To(Equal(metav1.ConditionTrue))
+	})
+
+	It("reverts drift only when selfHeal is on", func() {
+		drift := func(cm string) {
+			got, err := getCM(cm)
+			Expect(err).NotTo(HaveOccurred())
+			got.Data["key"] = "changed"
+			Expect(k8sClient.Update(ctx, got)).To(Succeed())
+		}
+
+		healing := setup(openProject(""))
+		cmA := healing.id + "-cm"
+		cleanCM(cmA)
+		healing.fetcher.files = map[string]string{"cm.yaml": configMap(cmA, "one")}
+		createApp(healing, automated(false, true))
+		reconcileApp(healing)
+		drift(cmA)
+		app := reconcileApp(healing)
+		Expect(app.Status.SyncStatus).To(Equal("Synced"))
+		got, _ := getCM(cmA)
+		Expect(got.Data["key"]).To(Equal("one"))
+
+		passive := setup(openProject(""))
+		cmB := passive.id + "-cm"
+		cleanCM(cmB)
+		passive.fetcher.files = map[string]string{"cm.yaml": configMap(cmB, "one")}
+		createApp(passive, automated(false, false))
+		reconcileApp(passive)
+		drift(cmB)
+		app = reconcileApp(passive)
+		Expect(app.Status.SyncStatus).To(Equal("OutOfSync"))
+		Expect(app.Status.OutOfSyncReason).To(ContainSubstring("data.key: want one, cluster has changed"))
+		got, _ = getCM(cmB)
+		Expect(got.Data["key"]).To(Equal("changed"))
+	})
+
+	It("syncs a new revision even without selfHeal", func() {
+		e := setup(openProject(""))
+		cm := e.id + "-cm"
+		cleanCM(cm)
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "one")}
+		createApp(e, automated(false, false))
+		reconcileApp(e)
+
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "two")}
+		e.fetcher.sha = "sha-2"
+		app := reconcileApp(e)
+		Expect(app.Status.SyncStatus).To(Equal("Synced"))
+		Expect(app.Status.Revision).To(Equal("sha-2"))
+		got, _ := getCM(cm)
+		Expect(got.Data["key"]).To(Equal("two"))
+	})
+
+	It("prunes objects that left Git only when prune is on", func() {
+		for _, prune := range []bool{true, false} {
+			e := setup(openProject(""))
+			keep, drop := e.id+"-keep", e.id+"-drop"
+			cleanCM(keep, drop)
+			e.fetcher.files = map[string]string{"a.yaml": configMap(keep, "x"), "b.yaml": configMap(drop, "x")}
+			createApp(e, automated(prune, false))
+			app := reconcileApp(e)
+			Expect(app.Status.Resources).To(HaveLen(2))
+
+			e.fetcher.files = map[string]string{"a.yaml": configMap(keep, "x")}
+			e.fetcher.sha = "sha-2"
+			// The fake writes files into a fresh directory every time, so b.yaml is gone.
+			app = reconcileApp(e)
+
+			_, err := getCM(drop)
+			if prune {
+				Expect(apierrors.IsNotFound(err)).To(BeTrue())
+				Expect(app.Status.SyncStatus).To(Equal("Synced"))
+				Expect(app.Status.Resources).To(HaveLen(1))
+			} else {
+				Expect(err).NotTo(HaveOccurred())
+				Expect(app.Status.SyncStatus).To(Equal("OutOfSync"))
+				Expect(app.Status.OutOfSyncReason).To(ContainSubstring("no longer in Git"))
+			}
+		}
+	})
+
+	It("denies repositories and namespaces the project does not allow", func() {
+		noRepo := setup(gitopsv1alpha1.ProjectSpec{
+			Destinations: []gitopsv1alpha1.ProjectDestination{{Cluster: InClusterName, Namespace: "*"}},
+		})
+		noRepo.fetcher.files = map[string]string{"cm.yaml": configMap(noRepo.id, "x")}
+		createApp(noRepo, automated(false, false))
+		app := reconcileApp(noRepo)
+		Expect(readyCondition(app).Status).To(Equal(metav1.ConditionFalse))
+		Expect(readyCondition(app).Reason).To(Equal("ProjectDenied"))
+
+		otherNS := setup(openProject(""))
+		otherNS.fetcher.files = map[string]string{"cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: kube-system\n"}
+		createApp(otherNS, automated(false, false))
+		app = reconcileApp(otherNS)
+		Expect(readyCondition(app).Reason).To(Equal("ProjectDenied"))
+		Expect(readyCondition(app).Message).To(ContainSubstring("kube-system"))
+	})
+
+	It("denies cluster scoped kinds unless the project lists them", func() {
+		manifest := "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: %s\nrules: []\n"
+
+		denied := setup(openProject(""))
+		denied.fetcher.files = map[string]string{"cr.yaml": fmt.Sprintf(manifest, denied.id)}
+		createApp(denied, automated(false, false))
+		app := reconcileApp(denied)
+		Expect(readyCondition(app).Reason).To(Equal("ProjectDenied"))
+		Expect(readyCondition(app).Message).To(ContainSubstring("ClusterRole"))
+
+		spec := openProject("")
+		spec.ClusterResources = []string{"ClusterRole"}
+		allowed := setup(spec)
+		DeferCleanup(func() {
+			_ = k8sClient.Delete(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: allowed.id}})
+		})
+		allowed.fetcher.files = map[string]string{"cr.yaml": fmt.Sprintf(manifest, allowed.id)}
+		createApp(allowed, automated(false, false))
+		app = reconcileApp(allowed)
+		Expect(readyCondition(app).Status).To(Equal(metav1.ConditionTrue))
+		Expect(app.Status.SyncStatus).To(Equal("Synced"))
+	})
+
+	It("fails clearly for unknown clusters and missing repositories", func() {
+		e := setup(gitopsv1alpha1.ProjectSpec{
+			SourceRepositories: []string{"*"},
+			Destinations:       []gitopsv1alpha1.ProjectDestination{{Cluster: "*", Namespace: "*"}},
+		})
+		app := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project:     e.id,
+				Source:      gitopsv1alpha1.ApplicationSource{Repository: e.id},
+				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "far-away", Namespace: "default"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
+		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+
+		got := reconcileApp(e)
+		Expect(readyCondition(got).Reason).To(Equal("ClusterUnavailable"))
+		Expect(got.Status.SyncStatus).To(Equal("Unknown"))
+
+		Expect(k8sClient.Get(ctx, e.app, got)).To(Succeed())
+		got.Spec.Source.Repository = "does-not-exist"
+		Expect(k8sClient.Update(ctx, got)).To(Succeed())
+		got = reconcileApp(e)
+		Expect(readyCondition(got).Reason).To(Equal("RepositoryNotFound"))
+	})
+})

@@ -1,0 +1,6 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Cluster
+metadata:
+  name: dev
+spec:
+  displayName: Development

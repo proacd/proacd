@@ -1,0 +1,253 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: applications.gitops.proacd.io
+spec:
+  group: gitops.proacd.io
+  names:
+    kind: Application
+    listKind: ApplicationList
+    plural: applications
+    singular: application
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.syncStatus
+      name: Sync
+      type: string
+    - jsonPath: .status.healthStatus
+      name: Health
+      type: string
+    - jsonPath: .status.revision
+      name: Revision
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Application is the Schema for the applications API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Application
+            properties:
+              destination:
+                description: destination describes where the manifests are deployed.
+                properties:
+                  cluster:
+                    description: cluster is the name of the Cluster resource.
+                    minLength: 1
+                    type: string
+                  namespace:
+                    description: namespace is the default target namespace.
+                    type: string
+                required:
+                - cluster
+                type: object
+              project:
+                description: project is the name of the Project this application belongs
+                  to.
+                minLength: 1
+                type: string
+              source:
+                description: source describes where the manifests come from.
+                properties:
+                  helm:
+                    description: helm holds Helm specific options.
+                    properties:
+                      releaseName:
+                        description: releaseName overrides the Helm release name.
+                        type: string
+                      valueFiles:
+                        description: valueFiles are value files relative to the source
+                          path.
+                        items:
+                          type: string
+                        type: array
+                    type: object
+                  path:
+                    default: .
+                    description: path is the directory inside the repository.
+                    type: string
+                  repository:
+                    description: repository is the name of the Repository resource.
+                    minLength: 1
+                    type: string
+                  targetRevision:
+                    default: HEAD
+                    description: targetRevision is a branch, tag or commit SHA.
+                    type: string
+                  type:
+                    description: type forces the renderer. When empty it is detected
+                      from the path contents.
+                    enum:
+                    - Directory
+                    - Helm
+                    - Kustomize
+                    type: string
+                required:
+                - repository
+                type: object
+              syncPolicy:
+                description: syncPolicy controls how and when the application is synced.
+                properties:
+                  automated:
+                    description: automated enables syncing without manual action.
+                    properties:
+                      prune:
+                        description: prune deletes resources that are no longer in
+                          Git.
+                        type: boolean
+                      selfHeal:
+                        description: selfHeal reverts manual changes in the cluster.
+                        type: boolean
+                    type: object
+                type: object
+            required:
+            - destination
+            - project
+            - source
+            type: object
+          status:
+            description: status defines the observed state of Application
+            properties:
+              conditions:
+                description: conditions represent the current state of the resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              healthStatus:
+                description: healthStatus is Healthy, Progressing, Degraded, Missing
+                  or Unknown.
+                type: string
+              lastSyncedAt:
+                description: lastSyncedAt is the last time a sync finished successfully.
+                format: date-time
+                type: string
+              outOfSyncReason:
+                description: outOfSyncReason explains in plain words why the application
+                  is OutOfSync.
+                type: string
+              resources:
+                description: resources is the inventory of objects applied by the
+                  last sync. It is used for pruning.
+                items:
+                  description: ResourceRef identifies a Kubernetes object managed
+                    by an Application.
+                  properties:
+                    group:
+                      description: group is the API group. Empty for the core group.
+                      type: string
+                    kind:
+                      description: kind is the object kind.
+                      type: string
+                    name:
+                      description: name is the object name.
+                      type: string
+                    namespace:
+                      description: namespace is empty for cluster scoped objects.
+                      type: string
+                    version:
+                      description: version is the API version.
+                      type: string
+                  required:
+                  - kind
+                  - name
+                  - version
+                  type: object
+                type: array
+              revision:
+                description: revision is the last revision that was synced.
+                type: string
+              sourceRevision:
+                description: sourceRevision is the revision currently at the tip of
+                  the source in Git.
+                type: string
+              syncStatus:
+                description: syncStatus is Synced, OutOfSync or Unknown.
+                enum:
+                - Synced
+                - OutOfSync
+                - Unknown
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

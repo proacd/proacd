@@ -1,0 +1,179 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
+// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
+
+// PipelineSpec defines the desired state of Pipeline
+type PipelineSpec struct {
+	// project is the name of the Project this pipeline belongs to.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Project string `json:"project"`
+
+	// repository is the Repository where promotions are written.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Repository string `json:"repository"`
+
+	// branch is the branch of the repository that applications track and that promotions change.
+	// +kubebuilder:default=main
+	// +optional
+	Branch string `json:"branch,omitempty"`
+
+	// files lists the files, relative to each environment path, that are copied from a
+	// stage to the next one. Patterns follow path.Match, for example "image.yaml" or "values/*.yaml".
+	// Anything else in an environment directory stays as it is, so each environment keeps its own settings.
+	// +kubebuilder:validation:MinItems=1
+	// +required
+	Files []string `json:"files"`
+
+	// strategy defines how a promotion reaches Git. Commit pushes straight to the branch.
+	// PullRequest pushes a promotion branch that has to be merged.
+	// +kubebuilder:validation:Enum=PullRequest;Commit
+	// +kubebuilder:default=Commit
+	// +optional
+	Strategy string `json:"strategy,omitempty"`
+
+	// stages are the ordered environments, for example dev, stg and prod.
+	// +kubebuilder:validation:MinItems=1
+	// +listType=map
+	// +listMapKey=name
+	// +required
+	Stages []Stage `json:"stages"`
+}
+
+// Stage is one step of a Pipeline.
+type Stage struct {
+	// name identifies the stage inside the pipeline.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Name string `json:"name"`
+
+	// environment is the name of the Environment resource.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Environment string `json:"environment"`
+
+	// approval configures manual approval before promoting into this stage.
+	// +optional
+	Approval *Approval `json:"approval,omitempty"`
+
+	// requireHealthy blocks promotion to the next stage until the applications are healthy.
+	// +kubebuilder:default=true
+	// +optional
+	RequireHealthy bool `json:"requireHealthy,omitempty"`
+}
+
+// Approval configures manual approval.
+type Approval struct {
+	// required turns the approval gate on.
+	// +optional
+	Required bool `json:"required,omitempty"`
+
+	// groups are the user groups allowed to approve.
+	// +optional
+	Groups []string `json:"groups,omitempty"`
+}
+
+// PipelineStatus defines the observed state of Pipeline.
+type PipelineStatus struct {
+	// stages reports the revision and phase of each stage.
+	// +listType=map
+	// +listMapKey=name
+	// +optional
+	Stages []StageStatus `json:"stages,omitempty"`
+
+	// conditions represent the current state of the resource.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// StageStatus is the observed state of one stage.
+type StageStatus struct {
+	// name is the stage name.
+	Name string `json:"name"`
+
+	// revision is the revision currently deployed in this stage.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	// phase is Idle, WaitingApproval, Promoting, Healthy or Failed.
+	// +optional
+	Phase string `json:"phase,omitempty"`
+
+	// message explains the phase in plain words.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// proposal identifies the pending change that needs approval. Approving it sets the
+	// annotation approve.gitops.proacd.io/<stage>=<proposal>, which only the hub may do.
+	// +optional
+	Proposal string `json:"proposal,omitempty"`
+
+	// branch is the promotion branch waiting to be merged, when the strategy is PullRequest.
+	// +optional
+	Branch string `json:"branch,omitempty"`
+
+	// pullRequest is the address of the pull request or merge request that proposes the change.
+	// +optional
+	PullRequest string `json:"pullRequest,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+
+// Pipeline is the Schema for the pipelines API
+type Pipeline struct {
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is a standard object metadata
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitzero"`
+
+	// spec defines the desired state of Pipeline
+	// +required
+	Spec PipelineSpec `json:"spec"`
+
+	// status defines the observed state of Pipeline
+	// +optional
+	Status PipelineStatus `json:"status,omitzero"`
+}
+
+// +kubebuilder:object:root=true
+
+// PipelineList contains a list of Pipeline
+type PipelineList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitzero"`
+	Items           []Pipeline `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(func(s *runtime.Scheme) error {
+		s.AddKnownTypes(SchemeGroupVersion, &Pipeline{}, &PipelineList{})
+		return nil
+	})
+}

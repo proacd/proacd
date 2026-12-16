@@ -1,0 +1,18 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: nginx
+spec:
+  project: nginx
+  repository: nginx-config
+  branch: main
+  files: [image.yaml]
+  strategy: PullRequest   # opens a merge request; use Commit to push straight to main
+  stages:
+    - name: dev
+      environment: nginx-dev
+    - name: prod
+      environment: nginx-prod
+      approval:
+        required: true
+        groups: [nginx-release]

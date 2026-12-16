@@ -1,0 +1,7 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Repository
+metadata:
+  name: shop-config
+spec:
+  url: https://github.com/example/shop-config.git
+  type: git
