@@ -61,7 +61,7 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (s: Sort) => voi
       <button
         className={`icon-tab${value !== 'status' ? ' icon-tab--on' : ''}`}
         aria-haspopup="menu" aria-expanded={open}
-        aria-label={`${t('apps.sort')}: ${labels[value]}`} title={`${t('apps.sort')}: ${labels[value]}`}
+        aria-label={`${t('apps.sort')}: ${labels[value]}`} data-tip={`${t('apps.sort')}: ${labels[value]}`}
         onClick={() => setOpen(!open)}
       >
         <Icon name="sort" size={16} />
@@ -274,14 +274,17 @@ export function Applications() {
           ))}
         </div>
         <div className="views" role="group" aria-label={t('apps.view')}>
-          <button className="views__opt" aria-pressed={view === 'tiles'} aria-label={t('apps.viewTiles')} title={t('apps.viewTiles')} onClick={() => setView('tiles')}><Icon name="tiles" size={16} /></button>
-          <button className="views__opt" aria-pressed={view === 'list'} aria-label={t('apps.viewList')} title={t('apps.viewList')} onClick={() => setView('list')}><Icon name="list" size={16} /></button>
+          <button className="views__opt" aria-pressed={view === 'tiles'} aria-label={t('apps.viewTiles')} data-tip={t('apps.viewTiles')} onClick={() => setView('tiles')}><Icon name="tiles" size={16} /></button>
+          <button className="views__opt" aria-pressed={view === 'list'} aria-label={t('apps.viewList')} data-tip={t('apps.viewList')} onClick={() => setView('list')}><Icon name="list" size={16} /></button>
         </div>
-        <button className="tab" aria-pressed={group} onClick={() => setGroup(!group)}>
-          <Icon name="folder" size={15} />{t('apps.groupByProject')}
+        <button
+          className="icon-tab" aria-pressed={group} onClick={() => setGroup(!group)}
+          aria-label={t('apps.groupByProject')} data-tip={t('apps.groupByProject')}
+        >
+          <Icon name="folder" size={16} />
         </button>
         {group && order.length > 0 && (
-          <button className="icon-tab" onClick={() => setOrder([])} aria-label={t('apps.resetOrder')} title={t('apps.resetOrder')}>
+          <button className="icon-tab" onClick={() => setOrder([])} aria-label={t('apps.resetOrder')} data-tip={t('apps.resetOrder')}>
             <Icon name="reset" size={15} />
           </button>
         )}
@@ -322,7 +325,7 @@ export function Applications() {
                 ref={(el) => { if (el) handles.current.set(project, el); else handles.current.delete(project) }}
                 draggable
                 aria-label={t('apps.reorder', { project })}
-                title={t('apps.reorderHint')}
+                data-tip-align="start" data-tip={t('apps.reorderHint')}
                 onDragStart={(e) => {
                   setDragging(project)
                   e.dataTransfer.effectAllowed = 'move'
@@ -338,7 +341,7 @@ export function Applications() {
               >
                 <Icon name="grip" size={16} strokeWidth={3} />
               </button>
-              <button className="group__toggle" aria-expanded={open} onClick={() => toggle(project)} title={open ? t('apps.collapse') : t('apps.expand')}>
+              <button className="group__toggle" aria-expanded={open} onClick={() => toggle(project)} data-tip-align="start" data-tip={open ? t('apps.collapse') : t('apps.expand')}>
                 <Icon name="chevron" size={16} className={open ? 'group__chev group__chev--open' : 'group__chev'} />
                 <ProjectIcon name={project} size={26} />
                 <span className="group__name">{project}</span>

@@ -89,7 +89,7 @@ export function Layout() {
           <div className="rail__foot">
             <div className="theme" role="group" aria-label={t('common.theme')}>
               {themes.map((x) => (
-                <button key={x.id} className="theme__opt" aria-pressed={theme === x.id} aria-label={t(x.label)} title={t(x.label)} onClick={() => setTheme(x.id)}>
+                <button key={x.id} className="theme__opt" aria-pressed={theme === x.id} aria-label={t(x.label)} data-tip={t(x.label)} onClick={() => setTheme(x.id)}>
                   <Icon name={x.icon} size={15} />
                 </button>
               ))}
@@ -114,7 +114,7 @@ export function Layout() {
                 <div className="who__id">
                   <strong>{email}</strong>
                 </div>
-                <button className="icon-btn" onClick={auth.signOut} aria-label={t('common.signOut')} title={t('common.signOut')}>
+                <button className="icon-btn" onClick={auth.signOut} aria-label={t('common.signOut')} data-tip={t('common.signOut')}>
                   <Icon name="out" size={16} />
                 </button>
               </div>

@@ -562,3 +562,19 @@ button, select, input { font: inherit; color: inherit; }
 .menu__item:hover, .menu__item:focus-visible { background: var(--none-soft); outline: none; }
 .menu__item[aria-checked='true'] { font-weight: 600; }
 .menu__check { width: 1rem; display: inline-grid; place-items: center; color: var(--brand); }
+.icon-tab[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.icon-tab[aria-pressed='true']:hover { background: var(--brand-hover); color: var(--brand-ink); }
+
+/* An instant tooltip for icon buttons: native titles wait a second and never show on keyboard focus. */
+[data-tip] { position: relative; }
+[data-tip]::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%);
+  padding: 0.3rem 0.6rem; border-radius: 8px; background: var(--ink); color: var(--bg); font: 500 0.75rem/1.3 var(--font-body);
+  white-space: nowrap; pointer-events: none; opacity: 0; z-index: 60; box-shadow: var(--shadow-lg);
+  transition: opacity 0.12s 0.1s;
+}
+[data-tip][data-tip-align='start']::after { left: 0; transform: none; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; }
+[data-tip][aria-expanded='true']::after { display: none; }
+:root[data-theme='dark'] [data-tip]::after { background: #e9eaee; color: #111214; }
+@media (prefers-reduced-motion: reduce) { [data-tip]::after { transition: none; } }
