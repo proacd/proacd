@@ -67,7 +67,19 @@
     "targetRevision": "Target revision",
     "path": "Path",
     "details": "Details",
-    "groupByProject": "Group by project"
+    "groupByProject": "Group by project",
+    "showMore": "Show {{count}} more ({{left}} left)",
+    "sort": "Sort applications",
+    "sortStatus": "Unhealthy first",
+    "sortName": "Name (A–Z)",
+    "sortRecent": "Synced recently",
+    "sortOldest": "Synced longest ago",
+    "collapse": "Hide applications",
+    "expand": "Show applications",
+    "reorder": "Move {{project}}",
+    "reorderHint": "Drag to reorder, or use the arrow keys",
+    "moved": "{{project}} is now number {{position}} of {{total}}",
+    "resetOrder": "Reset order"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -80,7 +92,19 @@
     "approvalRequired": "Needs approval",
     "notFound": "Pipeline not found.",
     "noneYet": "No pipelines yet",
-    "noneYetHint": "A Pipeline promotes a change from one environment to the next, with approval where you need it."
+    "noneYetHint": "A Pipeline promotes a change from one environment to the next, with approval where you need it.",
+    "filter": "Filter pipelines",
+    "noMatch": "No pipeline matches",
+    "mergeRequest": "Merge request",
+    "summary": {
+      "gate": "Needs your approval",
+      "failed": "A stage failed",
+      "moving": "Promoting now",
+      "ahead": "Not started",
+      "done": "All healthy"
+    },
+    "tabGate": "Needs approval",
+    "progress": "{{done}} of {{total}} stages healthy"
   },
   "clusters": {
     "title": "Clusters",

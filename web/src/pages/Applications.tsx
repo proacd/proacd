@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
@@ -26,9 +26,69 @@ function overall(a: Application): { tone: 'good' | 'warn' | 'bad' | 'move' | 'mu
   return { tone: 'good', status: 'Healthy' }
 }
 
+const pageSize = 12
+const rank = { bad: 0, muted: 1, warn: 2, move: 3, good: 4 }
+
+function SortMenu({ value, onChange }: { value: Sort; onChange: (s: Sort) => void }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const options: Sort[] = ['status', 'name', 'recent', 'oldest']
+  const labels: Record<Sort, string> = {
+    status: t('apps.sortStatus'), name: t('apps.sortName'), recent: t('apps.sortRecent'), oldest: t('apps.sortOldest'),
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); root.current?.querySelector('button')?.focus() }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const items = [...root.current!.querySelectorAll<HTMLElement>('[role=menuitemradio]')]
+        const i = items.indexOf(document.activeElement as HTMLElement)
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+      }
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', key)
+    root.current?.querySelector<HTMLElement>('[aria-checked=true]')?.focus()
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key) }
+  }, [open])
+
+  return (
+    <div className="sortmenu" ref={root}>
+      <button
+        className={`icon-tab${value !== 'status' ? ' icon-tab--on' : ''}`}
+        aria-haspopup="menu" aria-expanded={open}
+        aria-label={`${t('apps.sort')}: ${labels[value]}`} title={`${t('apps.sort')}: ${labels[value]}`}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="sort" size={16} />
+      </button>
+      {open && (
+        <div className="menu" role="menu" aria-label={t('apps.sort')}>
+          <div className="menu__title">{t('apps.sort')}</div>
+          {options.map((o) => (
+            <button
+              key={o} role="menuitemradio" aria-checked={value === o} className="menu__item"
+              onClick={() => { onChange(o); setOpen(false); root.current?.querySelector('button')?.focus() }}
+            >
+              <span className="menu__check">{value === o && <Icon name="check" size={14} />}</span>
+              {labels[o]}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return <div className="tile__row"><dt>{label}</dt><dd>{children}</dd></div>
 }
+
+type Sort = 'status' | 'name' | 'recent' | 'oldest'
 
 type Filter = 'all' | 'outOfSync' | 'unhealthy' | 'progressing'
 
@@ -56,13 +116,56 @@ export function Applications() {
     { id: 'unhealthy', label: t('overview.unhealthy'), n: counts.unhealthy },
     { id: 'progressing', label: t('status.Progressing'), n: counts.progressing },
   ]
-  const [group, setGroupState] = useState(() => localStorage.getItem('proacd.apps.group') === '1')
+  const [group, setGroupState] = useState(() => localStorage.getItem('proacd.apps.group') !== '0')
   const setGroup = (g: boolean) => { localStorage.setItem('proacd.apps.group', g ? '1' : '0'); setGroupState(g) }
   const needle = text.trim().toLowerCase()
-  const items = all.filter((a) =>
-    matches[filter](a) &&
-    `${a.metadata.namespace}/${a.metadata.name} ${a.spec.project} ${a.spec.destination.cluster}`.toLowerCase().includes(needle),
-  )
+  // The default puts whatever is not healthy first, so a long list never hides a problem.
+  const [sort, setSort] = useState<Sort>('status')
+  const byName = (x: Application, y: Application) => x.metadata.name.localeCompare(y.metadata.name)
+  const synced = (a: Application) => new Date(a.status?.lastSyncedAt ?? 0).getTime()
+  const comparators: Record<Sort, (x: Application, y: Application) => number> = {
+    status: (x, y) => rank[overall(x).tone] - rank[overall(y).tone] || byName(x, y),
+    name: byName,
+    recent: (x, y) => synced(y) - synced(x) || byName(x, y),
+    oldest: (x, y) => synced(x) - synced(y) || byName(x, y),
+  }
+  const items = all
+    .filter((a) =>
+      matches[filter](a) &&
+      `${a.metadata.namespace}/${a.metadata.name} ${a.spec.project} ${a.spec.destination.cluster}`.toLowerCase().includes(needle),
+    )
+    .sort(comparators[sort])
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('proacd.apps.collapsed') ?? '[]') as string[] } catch { return [] }
+  })
+  const toggle = (project: string) => {
+    const next = collapsed.includes(project) ? collapsed.filter((x) => x !== project) : [...collapsed, project]
+    localStorage.setItem('proacd.apps.collapsed', JSON.stringify(next))
+    setCollapsed(next)
+  }
+  // The order of the projects is the user's own, kept in this browser.
+  const [order, setOrderState] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('proacd.apps.order') ?? '[]') as string[] } catch { return [] }
+  })
+  const setOrder = (next: string[]) => {
+    localStorage.setItem('proacd.apps.order', JSON.stringify(next))
+    setOrderState(next)
+  }
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [over, setOver] = useState<{ key: string; after: boolean } | null>(null)
+  const [announce, setAnnounce] = useState('')
+  const handles = useRef(new Map<string, HTMLButtonElement>())
+  const [limits, setLimits] = useState<Record<string, number>>({})
+  const visible = (key: string, rows: Application[]) => rows.slice(0, limits[key] ?? pageSize)
+  const more = (key: string, rows: Application[]) => {
+    const shown = Math.min(limits[key] ?? pageSize, rows.length)
+    if (shown >= rows.length) return null
+    return (
+      <button className="btn more" onClick={() => setLimits({ ...limits, [key]: shown + pageSize })}>
+        {t('apps.showMore', { count: Math.min(pageSize, rows.length - shown), left: rows.length - shown })}
+      </button>
+    )
+  }
 
   const body = (rows: Application[]) =>
     view === 'tiles' ? (
@@ -135,7 +238,30 @@ export function Applications() {
 
   const byProject = new Map<string, Application[]>()
   for (const a of items) byProject.set(a.spec.project, [...(byProject.get(a.spec.project) ?? []), a])
-  const groups = [...byProject.entries()].sort(([x], [y]) => x.localeCompare(y))
+  const position = (name: string) => { const i = order.indexOf(name); return i < 0 ? Infinity : i }
+  const groups = [...byProject.entries()].sort(([x], [y]) => {
+    const px = position(x), py = position(y)
+    return px === py ? x.localeCompare(y) : px < py ? -1 : 1
+  })
+  const names = groups.map(([name]) => name)
+  const place = (name: string, to: number) => {
+    const rest = names.filter((x) => x !== name)
+    rest.splice(Math.max(0, Math.min(to, rest.length)), 0, name)
+    setOrder([...rest, ...order.filter((x) => !rest.includes(x))])
+  }
+  const dropOn = (target: string, after: boolean) => {
+    if (!dragging || dragging === target) return
+    const rest = names.filter((x) => x !== dragging)
+    place(dragging, rest.indexOf(target) + (after ? 1 : 0))
+  }
+  const nudge = (name: string, by: number) => {
+    const from = names.indexOf(name)
+    const to = from + by
+    if (to < 0 || to >= names.length) return
+    place(name, to)
+    setAnnounce(t('apps.moved', { project: name, position: to + 1, total: names.length }))
+    requestAnimationFrame(() => handles.current.get(name)?.focus())
+  }
 
   return (
     <Page eyebrow={t('nav.fleet')} title={t('apps.title')}>
@@ -154,6 +280,12 @@ export function Applications() {
         <button className="tab" aria-pressed={group} onClick={() => setGroup(!group)}>
           <Icon name="folder" size={15} />{t('apps.groupByProject')}
         </button>
+        {group && order.length > 0 && (
+          <button className="icon-tab" onClick={() => setOrder([])} aria-label={t('apps.resetOrder')} title={t('apps.resetOrder')}>
+            <Icon name="reset" size={15} />
+          </button>
+        )}
+        <SortMenu value={sort} onChange={setSort} />
         <label className="search">
           <span className="sr-only">{t('apps.search')}</span>
           <Icon name="search" size={16} />
@@ -166,21 +298,61 @@ export function Applications() {
       {q.data && items.length === 0 && (
         <div className="panel"><Empty title={all.length === 0 ? t('apps.noneYet') : t('apps.noMatch')}>{all.length === 0 ? t('apps.noneYetHint') : undefined}</Empty></div>
       )}
-      {items.length > 0 && !group && body(items)}
-      {items.length > 0 && group && groups.map(([project, rows]) => (
-        <section key={project} className="group" aria-label={project}>
-          <h2 className="group__head">
-            <ProjectIcon name={project} size={26} />
-            <span className="group__name">{project}</span>
-            <span className="group__n">{rows.length}</span>
-            <span className="group__state">
-              {rows.some((r) => r.status?.healthStatus === 'Degraded' || r.status?.healthStatus === 'Missing') && <i className="tone-bad" />}
-              {rows.some((r) => r.status?.syncStatus === 'OutOfSync') && <i className="tone-warn" />}
-            </span>
-          </h2>
-          {body(rows)}
-        </section>
-      ))}
+      {items.length > 0 && !group && <>{body(visible('*', items))}{more('*', items)}</>}
+      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
+      {items.length > 0 && group && groups.map(([project, rows]) => {
+        const open = !collapsed.includes(project)
+        const c = countApps(rows)
+        return (
+          <section
+            key={project}
+            className={`group${dragging === project ? ' group--dragging' : ''}${over?.key === project ? (over.after ? ' group--after' : ' group--before') : ''}`}
+            aria-label={project}
+            onDragOver={(e) => {
+              if (!dragging || dragging === project) return
+              e.preventDefault()
+              const r = e.currentTarget.getBoundingClientRect()
+              setOver({ key: project, after: e.clientY > r.top + r.height / 2 })
+            }}
+            onDrop={(e) => { e.preventDefault(); dropOn(project, over?.after ?? false); setDragging(null); setOver(null) }}
+          >
+            <h2 className="group__head">
+              <button
+                className="group__grip"
+                ref={(el) => { if (el) handles.current.set(project, el); else handles.current.delete(project) }}
+                draggable
+                aria-label={t('apps.reorder', { project })}
+                title={t('apps.reorderHint')}
+                onDragStart={(e) => {
+                  setDragging(project)
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', project)
+                  const head = e.currentTarget.closest('h2')
+                  if (head) e.dataTransfer.setDragImage(head, 16, 16)
+                }}
+                onDragEnd={() => { setDragging(null); setOver(null) }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp') { e.preventDefault(); nudge(project, -1) }
+                  if (e.key === 'ArrowDown') { e.preventDefault(); nudge(project, 1) }
+                }}
+              >
+                <Icon name="grip" size={16} strokeWidth={3} />
+              </button>
+              <button className="group__toggle" aria-expanded={open} onClick={() => toggle(project)} title={open ? t('apps.collapse') : t('apps.expand')}>
+                <Icon name="chevron" size={16} className={open ? 'group__chev group__chev--open' : 'group__chev'} />
+                <ProjectIcon name={project} size={26} />
+                <span className="group__name">{project}</span>
+                <span className="group__n">{rows.length}</span>
+                <span className="group__state">
+                  {c.unhealthy > 0 && <span className="group__flag group__flag--bad"><i className="tone-bad" />{c.unhealthy}</span>}
+                  {c.outOfSync > 0 && <span className="group__flag group__flag--warn"><i className="tone-warn" />{c.outOfSync}</span>}
+                </span>
+              </button>
+            </h2>
+            {open && <>{body(visible(project, rows))}{more(project, rows)}</>}
+          </section>
+        )
+      })}
     </Page>
   )
 }

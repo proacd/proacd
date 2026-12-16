@@ -57,9 +57,6 @@
 :root[data-design='compact'] .chip { font-size: 0.75rem; padding: 0.08rem 0.5rem 0.08rem 0.4rem; }
 :root[data-design='compact'] .todo__item { padding: 0.5rem 0.6rem; }
 :root[data-design='compact'] .todo__icon { width: 1.8rem; height: 1.8rem; }
-:root[data-design='compact'] .route { padding: 1rem 1.25rem 1.2rem; }
-:root[data-design='compact'] .route__name { font: 650 1.1rem/1 var(--font-body); }
-:root[data-design='compact'] .port__stage { font: 650 0.9rem/1 var(--font-body); letter-spacing: 0.04em; }
 :root[data-design='compact'] .cluster__name,
 :root[data-design='compact'] .voyage__main { font: 650 1.1rem/1.2 var(--font-body); letter-spacing: 0; }
 :root[data-design='compact'] .cards { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
@@ -123,8 +120,6 @@
 :root[data-design='topbar'] .gauge__bar { height: 0.35rem; }
 :root[data-design='topbar'] .list td { padding: 0.6rem 1rem; }
 :root[data-design='topbar'] .btn { padding: 0.4rem 0.8rem; font-size: 0.85rem; }
-:root[data-design='topbar'] .route__name { font: 650 1.15rem/1 var(--font-body); }
-:root[data-design='topbar'] .port__stage { font: 650 0.95rem/1 var(--font-body); letter-spacing: 0.04em; }
 :root[data-design='topbar'] .cluster__name,
 :root[data-design='topbar'] .voyage__main { font: 650 1.15rem/1.2 var(--font-body); letter-spacing: 0; }
 :root[data-design='topbar'] .kind__name { font: 600 0.78rem/1 var(--font-body); letter-spacing: 0.05em; }
@@ -211,8 +206,6 @@
 :root[data-design='soft'] .todo__item,
 :root[data-design='soft'] .recent__item { border-radius: 14px; }
 :root[data-design='soft'] .todo__icon { border-radius: 12px; }
-:root[data-design='soft'] .route__name { font: 500 1.25rem/1 var(--font-body); letter-spacing: -0.015em; }
-:root[data-design='soft'] .port__stage { font: 550 0.95rem/1 var(--font-body); letter-spacing: 0.03em; }
 :root[data-design='soft'] .cluster__name,
 :root[data-design='soft'] .voyage__main { font: 500 1.2rem/1.2 var(--font-body); letter-spacing: -0.015em; }
 :root[data-design='soft'] .kind { border-radius: 14px; }
@@ -274,8 +267,6 @@
 :root[data-design='argo'] .views { border-radius: 6px; }
 :root[data-design='argo'] .chip { border-radius: 4px; font-size: 0.76rem; padding: 0.12rem 0.5rem 0.12rem 0.4rem; }
 :root[data-design='argo'] .tile { border-radius: 6px; }
-:root[data-design='argo'] .route__name { font: 600 1.15rem/1 var(--font-body); }
-:root[data-design='argo'] .port__stage { font: 650 0.92rem/1 var(--font-body); letter-spacing: 0.05em; }
 :root[data-design='argo'] .cluster__name,
 :root[data-design='argo'] .voyage__main { font: 600 1.15rem/1.2 var(--font-body); letter-spacing: 0; }
 :root[data-design='argo'] .kind__name { font: 600 0.78rem/1 var(--font-body); }
@@ -332,7 +323,6 @@
 :root[data-design='argo'] .todo__item,
 :root[data-design='argo'] .recent__item { border-radius: 12px; }
 :root[data-design='argo'] .todo__icon { border-radius: 10px; }
-:root[data-design='argo'] .route { padding: 1.4rem 1.6rem 1.7rem; }
 :root[data-design='argo'] .kind { border-radius: 12px; }
 :root[data-design='argo'] .dialog { border-radius: 18px; }
 :root[data-design='argo'] .overlay { backdrop-filter: blur(6px); }

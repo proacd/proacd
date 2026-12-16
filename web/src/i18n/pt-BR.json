@@ -67,7 +67,19 @@
     "targetRevision": "Revisão alvo",
     "path": "Caminho",
     "details": "Detalhes",
-    "groupByProject": "Agrupar por projeto"
+    "groupByProject": "Agrupar por projeto",
+    "showMore": "Mostrar mais {{count}} ({{left}} restantes)",
+    "sort": "Ordenar aplicações",
+    "sortStatus": "Não saudáveis primeiro",
+    "sortName": "Nome (A–Z)",
+    "sortRecent": "Sincronizadas há menos tempo",
+    "sortOldest": "Sincronizadas há mais tempo",
+    "collapse": "Ocultar aplicações",
+    "expand": "Mostrar aplicações",
+    "reorder": "Mover {{project}}",
+    "reorderHint": "Arraste para reordenar, ou use as setas do teclado",
+    "moved": "{{project}} agora é o número {{position}} de {{total}}",
+    "resetOrder": "Restaurar ordem"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -80,7 +92,19 @@
     "approvalRequired": "Exige aprovação",
     "notFound": "Pipeline não encontrado.",
     "noneYet": "Nenhum pipeline ainda",
-    "noneYetHint": "Um Pipeline promove uma mudança de um ambiente para o próximo, com aprovação onde for preciso."
+    "noneYetHint": "Um Pipeline promove uma mudança de um ambiente para o próximo, com aprovação onde for preciso.",
+    "filter": "Filtrar pipelines",
+    "noMatch": "Nenhum pipeline encontrado",
+    "mergeRequest": "Merge request",
+    "summary": {
+      "gate": "Precisa da sua aprovação",
+      "failed": "Um estágio falhou",
+      "moving": "Promovendo agora",
+      "ahead": "Não iniciado",
+      "done": "Tudo saudável"
+    },
+    "tabGate": "Precisam de aprovação",
+    "progress": "{{done}} de {{total}} estágios saudáveis"
   },
   "clusters": {
     "title": "Clusters",

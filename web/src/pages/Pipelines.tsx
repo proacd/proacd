@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
+import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { useToast } from '../components/Toast'
 import { shortRevision, stageMessage } from '../format'
@@ -16,27 +17,43 @@ interface Pending {
   status: StageStatus
 }
 
-type PortState = 'done' | 'moving' | 'gate' | 'failed' | 'ahead'
+type Urgency = 'gate' | 'failed' | 'moving' | 'done' | 'ahead'
 
-function portState(phase?: string): PortState {
+function urgency(phase?: string): Urgency {
   switch (phase) {
-    case 'Healthy': return 'done'
-    case 'Promoting': return 'moving'
     case 'WaitingApproval': return 'gate'
     case 'Failed': return 'failed'
+    case 'Promoting': return 'moving'
+    case 'Healthy': return 'done'
     default: return 'ahead'
   }
 }
 
-const buoyIcon: Record<PortState, 'check' | 'sync' | 'lock' | 'alert' | null> = {
-  done: 'check', moving: 'sync', gate: 'lock', failed: 'alert', ahead: null,
+const order: Urgency[] = ['gate', 'failed', 'moving', 'ahead', 'done']
+type Filter = 'all' | 'gate' | 'moving' | 'failed'
+
+function statusOf(p: Pipeline, stage: string): StageStatus {
+  return p.status?.stages?.find((x) => x.name === stage) ?? { name: stage }
 }
+
+/** The stage that most needs a person decides how the whole pipeline is shown. */
+function worst(p: Pipeline): Urgency {
+  const states = p.spec.stages.map((s) => urgency(statusOf(p, s.name).phase))
+  return order.find((u) => states.includes(u)) ?? 'ahead'
+}
+
+const stateIcon: Record<Urgency, 'check' | 'lock' | 'alert' | 'sync' | null> = { done: 'check', gate: 'lock', failed: 'alert', moving: 'sync', ahead: null }
+
+const summaryTone: Record<Urgency, string> = { gate: 'warn', failed: 'bad', moving: 'move', ahead: 'muted', done: 'good' }
+
+const link = /(https?:\/\/\S+)/
 
 export function Pipelines() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
   const [pending, setPending] = useState<Pending | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const approve = useMutation({
     mutationFn: (p: Pending) =>
@@ -48,34 +65,74 @@ export function Pipelines() {
     },
   })
 
+  const all = q.data ?? []
+  const has = (p: Pipeline, u: Urgency) => p.spec.stages.some((s) => urgency(statusOf(p, s.name).phase) === u)
+  const tabs: { id: Filter; label: string; n: number }[] = [
+    { id: 'all', label: t('apps.filterAll'), n: all.length },
+    { id: 'gate', label: t('pipelines.tabGate'), n: all.filter((p) => has(p, 'gate')).length },
+    { id: 'moving', label: t('status.Promoting'), n: all.filter((p) => has(p, 'moving')).length },
+    { id: 'failed', label: t('status.Failed'), n: all.filter((p) => has(p, 'failed')).length },
+  ]
+  const shown = all
+    .filter((p) => filter === 'all' || has(p, filter))
+    .sort((x, y) => order.indexOf(worst(x)) - order.indexOf(worst(y)) || x.metadata.name.localeCompare(y.metadata.name))
+
   return (
     <Page eyebrow={t('nav.fleet')} title={t('pipelines.title')}>
+      {all.length > 0 && (
+        <div className="filters">
+          <div className="tabs" role="group" aria-label={t('pipelines.filter')}>
+            {tabs.map((x) => (
+              <button key={x.id} className="tab" aria-pressed={filter === x.id} onClick={() => setFilter(x.id)}>
+                {x.label}<span className="tab__n">{x.n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {q.isLoading && <Loading />}
       {q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
       {q.data?.length === 0 && (
         <div className="panel"><Empty title={t('pipelines.noneYet')}>{t('pipelines.noneYetHint')}</Empty></div>
       )}
+      {q.data && all.length > 0 && shown.length === 0 && (
+        <div className="panel"><Empty title={t('pipelines.noMatch')} /></div>
+      )}
 
       <div className="stack">
-        {(q.data ?? []).map((p) => (
-          <article key={`${p.metadata.namespace}/${p.metadata.name}`} className="panel route">
-            <div className="route__head">
-              <h2 className="route__name">{p.metadata.name}</h2>
-              <span className="route__meta">{p.spec.project}</span>
-            </div>
-            <ol className="course">
-              {p.spec.stages.map((stage, i) => (
-                <Port
-                  key={stage.name}
-                  stage={stage}
-                  status={p.status?.stages?.find((x) => x.name === stage.name) ?? { name: stage.name }}
-                  first={i === 0}
-                  onApprove={(status) => setPending({ pipeline: p, stage: stage.name, status })}
-                />
-              ))}
-            </ol>
-          </article>
-        ))}
+        {shown.map((p) => {
+          const w = worst(p)
+          return (
+            <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}`}>
+              <header className="pipe__head">
+                <ProjectIcon name={p.spec.project} size={34} />
+                <div className="pipe__id">
+                  <h2 className="pipe__name">{p.metadata.name}</h2>
+                  <span className="muted">{p.spec.project}</span>
+                </div>
+                <span className="steps" role="img" aria-label={t('pipelines.progress', { done: p.spec.stages.filter((s) => urgency(statusOf(p, s.name).phase) === 'done').length, total: p.spec.stages.length })}>
+                  {p.spec.stages.map((s) => <i key={s.name} className={`steps__bar steps__bar--${urgency(statusOf(p, s.name).phase)}`} />)}
+                </span>
+                <span className={`chip chip--${summaryTone[w]}`}>
+                  <span className="chip__dot" aria-hidden="true" />
+                  {t(`pipelines.summary.${w}`)}
+                </span>
+              </header>
+              <ol className="flow">
+                {p.spec.stages.map((stage, i) => (
+                  <Fragment key={stage.name}>
+                    {i > 0 && <li className="flow__link" aria-hidden="true"><Icon name="arrow" size={14} /></li>}
+                    <StageCard
+                      stage={stage}
+                      status={statusOf(p, stage.name)}
+                      onApprove={(status) => setPending({ pipeline: p, stage: stage.name, status })}
+                    />
+                  </Fragment>
+                ))}
+              </ol>
+            </article>
+          )
+        })}
       </div>
 
       {pending && (
@@ -91,36 +148,53 @@ export function Pipelines() {
   )
 }
 
-function Port({ stage, status, first, onApprove }: {
+function Message({ text }: { text: string }) {
+  const { t } = useTranslation()
+  // A merge request address becomes a link, in the place where the controller wrote it.
+  return (
+    <p className="flow__msg">
+      {text.split(link).map((part, i) =>
+        link.test(part) ? (
+          <a key={i} href={part} target="_blank" rel="noreferrer noopener">{t('pipelines.mergeRequest')}</a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
+  )
+}
+
+function StageCard({ stage, status, onApprove }: {
   stage: Stage
   status: StageStatus
-  first: boolean
   onApprove: (s: StageStatus) => void
 }) {
   const { t } = useTranslation()
-  const state = portState(status.phase)
-  const icon = buoyIcon[state]
+  const state = urgency(status.phase)
   const message = stageMessage(status.message)
   return (
-    <li className="port" data-state={state}>
-      {!first && <span className="port__line" aria-hidden="true" />}
-      <span className="buoy" aria-hidden="true">{icon && <Icon name={icon} size={13} />}</span>
-      <div className="port__name">
-        <span className="port__stage">{stage.name}</span>
-        <span className="port__env" title={stage.environment}>{stage.environment}</span>
-      </div>
-      <div><Badge status={status.phase ?? 'Idle'} /></div>
-      {status.revision && <div><span className="pennant">{shortRevision(status.revision)}</span></div>}
-      {stage.approval?.required && state !== 'gate' && (
-        <div className="port__gate"><Icon name="lock" size={13} />{t('pipelines.approvalRequired')}</div>
-      )}
-      {message && <p className="port__msg">{message}</p>}
-      {status.phase === 'WaitingApproval' && status.proposal && (
-        <div className="port__approve">
-          <button className="btn btn--warn" onClick={() => onApprove(status)}>
-            <Icon name="check" size={16} />{t('pipelines.approve')}
-          </button>
+    <li className={`flow__stage flow__stage--${state}`}>
+      <div className="flow__top">
+        <span className="flow__icon" aria-hidden="true">
+          {stateIcon[state] ? <Icon name={stateIcon[state]!} size={16} className={state === 'moving' ? 'spin' : undefined} /> : <i className="flow__dot" />}
+        </span>
+        <div className="flow__who">
+          <span className="flow__name">{stage.name}</span>
+          <span className="flow__env" title={stage.environment}>{stage.environment}</span>
         </div>
+      </div>
+      <div className="flow__meta">
+        <Badge status={status.phase ?? 'Idle'} />
+        {status.revision && <span className="pennant">{shortRevision(status.revision)}</span>}
+      </div>
+      {stage.approval?.required && state !== 'gate' && (
+        <span className="flow__gate"><Icon name="lock" size={13} />{t('pipelines.approvalRequired')}</span>
+      )}
+      {message && <Message text={message} />}
+      {status.phase === 'WaitingApproval' && status.proposal && (
+        <button className="btn btn--warn flow__approve" onClick={() => onApprove(status)}>
+          <Icon name="check" size={16} />{t('pipelines.approve')}
+        </button>
       )}
     </li>
   )

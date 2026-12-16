@@ -52,6 +52,15 @@ const applications: Application[] = [
   }),
 ]
 
+// Many applications in one project, to show how a long list behaves.
+const manyApps = Array.from({ length: 22 }, (_, i) => {
+  const n = String(i + 1).padStart(2, '0')
+  const health = i === 17 ? 'Degraded' : i === 20 ? 'Progressing' : 'Healthy'
+  const sync = i === 19 ? 'OutOfSync' : 'Synced'
+  return app(`mesh-svc-${n}`, 'platform', i % 2 ? 'us-east' : 'eu-west', `mesh-${n}`, `mesh/svc-${n}`, sync, health, '19ac5f0', 600 + i * 90)
+})
+applications.push(...manyApps)
+
 const pipelines: Pipeline[] = [
   {
     metadata: meta('shop'),
