@@ -3,8 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Set theme and design before the first paint, so a dark page never flashes white.
+      const pref = localStorage.getItem('proacd.theme')
+      const dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      const design = new URLSearchParams(location.search).get('design') || localStorage.getItem('proacd.design') || 'argo'
+      localStorage.setItem('proacd.design', design)
+      if (design !== 'nautical') document.documentElement.dataset.design = design
+    </script>
     <title>ProaCD</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M9 22V10l14 6z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a2230'/%3E%3Cpath d='M9 6v21' stroke='%23eaf4f7' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M11 7.5 26 12l-15 4.5 3.2-4.5L11 7.5Z' fill='%23f26b3a'/%3E%3C/svg%3E" />
   </head>
   <body>
     <div id="root"></div>

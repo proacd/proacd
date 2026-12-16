@@ -1,5 +1,5 @@
 import { idToken } from './auth'
-import type { Application, Cluster, Me, Pipeline } from './types'
+import type { Project, Application, Cluster, Me, Pipeline } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -10,6 +10,14 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (import.meta.env.VITE_DEMO) {
+    const { demoCall } = await import('./demo')
+    try {
+      return (await demoCall(method, path)) as T
+    } catch (e) {
+      throw new ApiError((e as { status?: number }).status ?? 500, (e as Error).message)
+    }
+  }
   const res = await fetch(path, {
     method,
     headers: {
@@ -45,5 +53,6 @@ export const api = {
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/approve`, {
       proposal,
     }),
+  projects: async () => (await call<{ items: Project[] }>('GET', '/api/v1/projects')).items,
   clusters: async () => (await call<{ items: Cluster[] }>('GET', '/api/v1/clusters')).items,
 }

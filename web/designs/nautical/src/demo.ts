@@ -1,0 +1,144 @@
+// Sample data for designing and demonstrating the UI without a hub: `yarn dev --mode demo`.
+// The production build never includes this file (VITE_DEMO is only set in that mode).
+import type { Application, Cluster, Me, Pipeline } from './types'
+
+const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
+const meta = (name: string) => ({ name, namespace: 'default' })
+const sha = (s: string) => s.padEnd(40, '0')
+
+function app(
+  name: string, project: string, cluster: string, namespace: string, path: string,
+  sync: string, health: string, revision: string, syncedAgo: number,
+  extra: Partial<NonNullable<Application['status']>> = {},
+): Application {
+  const kinds = [
+    { group: 'apps', version: 'v1', kind: 'Deployment', namespace, name },
+    { version: 'v1', kind: 'Service', namespace, name },
+    { version: 'v1', kind: 'ConfigMap', namespace, name: `${name}-config` },
+    { version: 'v1', kind: 'ServiceAccount', namespace, name },
+  ]
+  return {
+    metadata: meta(name),
+    spec: {
+      project,
+      source: { repository: `${project}-config`, path, targetRevision: 'main' },
+      destination: { cluster, namespace },
+    },
+    status: {
+      syncStatus: sync, healthStatus: health, revision: sha(revision), lastSyncedAt: ago(syncedAgo),
+      resources: kinds, conditions: [{ type: 'Ready', status: 'True', reason: 'Reconciled' }], ...extra,
+    },
+  }
+}
+
+const applications: Application[] = [
+  app('shop-web', 'shop', 'in-cluster', 'shop-dev', 'apps/web/dev', 'Synced', 'Healthy', '4f6b63d', 240),
+  app('shop-web-stg', 'shop', 'eu-west', 'shop-stg', 'apps/web/stg', 'Synced', 'Healthy', '4f6b63d', 1260),
+  app('shop-web-prod', 'shop', 'eu-west', 'shop-prod', 'apps/web/prod', 'OutOfSync', 'Healthy', 'a91c0e2', 7200, {
+    outOfSyncReason: 'Deployment/shop-prod/shop-web-prod: spec.template.spec.containers[0].image: "ghcr.io/acme/web:2.14.1" (Git) != "ghcr.io/acme/web:2.13.4" (cluster)\nConfigMap/shop-prod/shop-web-prod-config: data.FEATURE_FLAGS: "checkout-v2" (Git) != "" (cluster)',
+  }),
+  app('shop-api', 'shop', 'eu-west', 'shop-prod', 'apps/api/prod', 'Synced', 'Progressing', '7be44d1', 95),
+  app('shop-worker', 'shop', 'eu-west', 'shop-prod', 'apps/worker/prod', 'Synced', 'Degraded', '7be44d1', 5400, {
+    conditions: [{ type: 'Ready', status: 'True', reason: 'Reconciled' }],
+  }),
+  app('payments-gateway', 'payments', 'us-east', 'payments', 'gateway', 'Synced', 'Healthy', 'c02d9aa', 3100),
+  app('payments-ledger', 'payments', 'us-east', 'payments', 'ledger', 'Synced', 'Healthy', 'c02d9aa', 3100),
+  app('search-indexer', 'platform', 'us-east', 'search', 'search/indexer', 'OutOfSync', 'Healthy', '19ac5f0', 86400, {
+    outOfSyncReason: 'StatefulSet/search/indexer: spec.replicas: 5 (Git) != 3 (cluster)',
+  }),
+  app('observability', 'platform', 'in-cluster', 'monitoring', 'observability', 'Synced', 'Healthy', '19ac5f0', 600),
+  app('edge-gateway', 'platform', 'edge-sp', 'edge', 'edge/gateway', 'Unknown', 'Unknown', '19ac5f0', 172800, {
+    conditions: [{ type: 'Ready', status: 'False', reason: 'ClusterUnavailable', message: 'the agent of cluster "edge-sp" is not connected' }],
+  }),
+]
+
+const pipelines: Pipeline[] = [
+  {
+    metadata: meta('shop'),
+    spec: {
+      project: 'shop',
+      stages: [
+        { name: 'dev', environment: 'shop-dev' },
+        { name: 'stg', environment: 'shop-stg' },
+        { name: 'prod', environment: 'shop-prod', approval: { required: true, groups: ['shop-release'] } },
+      ],
+    },
+    status: {
+      stages: [
+        { name: 'dev', phase: 'Healthy', revision: sha('4f6b63d') },
+        { name: 'stg', phase: 'Healthy', revision: sha('4f6b63d') },
+        {
+          name: 'prod', phase: 'WaitingApproval', revision: sha('a91c0e2'), proposal: '27cb2d14279a',
+          message: '2 file(s) differ from stage "stg" (image.yaml, flags.yaml). Approve it with: proa pipeline approve shop prod',
+        },
+      ],
+    },
+  },
+  {
+    metadata: meta('payments'),
+    spec: {
+      project: 'payments',
+      stages: [
+        { name: 'dev', environment: 'payments-dev' },
+        { name: 'prod', environment: 'payments', approval: { required: true } },
+      ],
+    },
+    status: {
+      stages: [
+        { name: 'dev', phase: 'Healthy', revision: sha('c02d9aa') },
+        {
+          name: 'prod', phase: 'Promoting', revision: sha('9d1e7b3'), branch: 'proacd/payments/prod-8e03c5a1f2b7',
+          message: 'https://gitlab.acme.dev/payments/config/-/merge_requests/41 is waiting to be merged into main',
+        },
+      ],
+    },
+  },
+  {
+    metadata: meta('nginx'),
+    spec: {
+      project: 'nginx',
+      stages: [{ name: 'dev', environment: 'nginx-dev' }, { name: 'prod', environment: 'nginx-prod' }],
+    },
+    status: {
+      stages: [
+        { name: 'dev', phase: 'Healthy', revision: sha('42f5c75') },
+        { name: 'prod', phase: 'Failed', revision: sha('f203562'), message: 'Promoting from "dev": the source environment changed while promoting' },
+      ],
+    },
+  },
+]
+
+const cluster = (name: string, displayName: string, connected: boolean, k8s: string, beat: number): Cluster => ({
+  metadata: meta(name),
+  spec: { displayName },
+  status: { connected, kubernetesVersion: k8s, agentVersion: '0.1.0', lastHeartbeat: ago(beat) },
+})
+
+const clusters: Cluster[] = [
+  cluster('in-cluster', 'Hub cluster', true, 'v1.33.2', 4),
+  cluster('eu-west', 'Europe West', true, 'v1.32.5', 7),
+  cluster('us-east', 'US East', true, 'v1.33.1', 3),
+  cluster('edge-sp', 'Edge São Paulo', false, 'v1.31.9', 9000),
+]
+
+const me: Me = {
+  identity: { subject: 'rita', email: 'rita@acme.dev', name: 'Rita Alves', groups: ['shop-release'] },
+  admin: false,
+  projects: [{ namespace: 'default', name: 'shop', permissions: ['view', 'approve'] }],
+}
+
+/** Answers an API call from the sample data. */
+export async function demoCall(method: string, path: string): Promise<unknown> {
+  await new Promise((r) => setTimeout(r, 120))
+  if (method === 'POST') return undefined
+  if (path === '/api/v1/me') return me
+  if (path === '/api/v1/applications') return { items: applications }
+  if (path === '/api/v1/pipelines') return { items: pipelines }
+  if (path === '/api/v1/clusters') return { items: clusters }
+  const m = /\/namespaces\/([^/]+)\/applications\/([^/]+)$/.exec(path)
+  if (m) {
+    const found = applications.find((a) => a.metadata.name === decodeURIComponent(m[2]))
+    if (found) return found
+  }
+  throw Object.assign(new Error('not found'), { status: 404 })
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import i18n, { normalizeLanguage } from './index'
 import en from './en.json'
 import es from './es.json'
 import ptBR from './pt-BR.json'
@@ -46,5 +47,27 @@ describe('translations', () => {
     for (const s of ['Synced', 'OutOfSync', 'Healthy', 'Progressing', 'Degraded', 'Missing', 'Idle', 'WaitingApproval', 'Promoting', 'Failed']) {
       expect(Object.keys(en.status)).toContain(s)
     }
+  })
+})
+
+describe('language switching', () => {
+  it.each([
+    ['pt-BR', 'Aplicações'],
+    ['es', 'Aplicaciones'],
+    ['en', 'Applications'],
+  ])('shows the %s translation once selected', async (code, applications) => {
+    await i18n.changeLanguage(code)
+    expect(i18n.language).toBe(code)
+    expect(i18n.t('nav.applications')).toBe(applications)
+  })
+
+  it.each([
+    ['pt', 'pt-BR'],
+    ['pt-PT', 'pt-BR'],
+    ['pt-BR', 'pt-BR'],
+    ['es-MX', 'es'],
+    ['en-GB', 'en'],
+  ])('maps the browser language %s to %s', (browser, expected) => {
+    expect(normalizeLanguage(browser)).toBe(expected)
   })
 })

@@ -1,36 +1,58 @@
+import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from './auth'
+import { Logo } from './components/Icon'
 import { Layout } from './components/Layout'
 import { Loading } from './components/State'
 import { ApplicationDetail } from './pages/ApplicationDetail'
 import { Applications } from './pages/Applications'
 import { Clusters } from './pages/Clusters'
+import { Overview } from './pages/Overview'
 import { Pipelines } from './pages/Pipelines'
+import { ProjectDetail } from './pages/ProjectDetail'
+import { Projects } from './pages/Projects'
+import { Users } from './pages/Users'
+
+/** The screen before the app: signing in, or why that did not work. */
+function Boot({ children }: { children: ReactNode }) {
+  return (
+    <div className="centered">
+      <div className="centered__box">
+        <Logo size={52} />
+        {children}
+      </div>
+    </div>
+  )
+}
 
 export function App() {
   const { t } = useTranslation()
   const auth = useAuth()
 
   if (auth.status === 'loading') {
-    return <div className="center"><Loading /></div>
+    return <Boot><Loading /></Boot>
   }
   if (auth.status === 'unconfigured') {
-    return <div className="center"><p className="error">{t('common.notConfigured')}</p></div>
+    return <Boot><div className="alert alert--warn"><p>{t('common.notConfigured')}</p></div></Boot>
   }
   if (auth.status === 'error') {
-    return <div className="center"><p className="error" role="alert">{t('common.signInFailed', { message: auth.message })}</p></div>
+    return <Boot><div className="alert alert--bad" role="alert"><p>{t('common.signInFailed', { message: auth.message })}</p></div></Boot>
   }
 
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Navigate to="/applications" replace />} />
+        <Route index element={<Navigate to="/overview" replace />} />
+        <Route path="overview" element={<Overview />} />
         <Route path="applications" element={<Applications />} />
         <Route path="applications/:namespace/:name" element={<ApplicationDetail />} />
+        <Route path="projects" element={<Projects />} />
+        <Route path="projects/:namespace/:name" element={<ProjectDetail />} />
         <Route path="pipelines" element={<Pipelines />} />
         <Route path="clusters" element={<Clusters />} />
-        <Route path="*" element={<Navigate to="/applications" replace />} />
+        <Route path="users" element={<Users />} />
+        <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>
   )

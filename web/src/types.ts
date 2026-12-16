@@ -75,3 +75,27 @@ export interface Me {
   admin: boolean
   projects: { namespace: string; name: string; permissions: string[] }[]
 }
+
+export interface ProjectDisplay {
+  icon?: string
+  iconURL?: string
+  color?: string
+}
+
+export interface ProjectRole {
+  name: string
+  groups?: string[]
+  permissions?: string[]
+  environments?: string[]
+}
+
+export interface Project {
+  metadata: Meta
+  spec: {
+    description?: string
+    sourceRepositories?: string[]
+    destinations?: { cluster: string; namespace?: string }[]
+    display?: ProjectDisplay
+    roles?: ProjectRole[]
+  }
+}

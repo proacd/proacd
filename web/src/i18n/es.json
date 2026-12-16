@@ -1,6 +1,20 @@
 {
-  "app": { "name": "ProaCD", "tagline": "GitOps con promoción integrada" },
-  "nav": { "applications": "Aplicaciones", "pipelines": "Pipelines", "clusters": "Clústeres" },
+  "app": {
+    "name": "ProaCD",
+    "tagline": "GitOps con promoción integrada"
+  },
+  "nav": {
+    "applications": "Aplicaciones",
+    "pipelines": "Pipelines",
+    "clusters": "Clústeres",
+    "overview": "Resumen",
+    "main": "Principal",
+    "fleet": "Flota",
+    "needAttention": "{{count}} requieren atención",
+    "projects": "Proyectos",
+    "users": "Usuarios",
+    "access": "Acceso"
+  },
   "common": {
     "loading": "Cargando…",
     "error": "Algo salió mal: {{message}}",
@@ -19,20 +33,41 @@
     "project": "Proyecto",
     "cluster": "Clúster",
     "kind": "Tipo",
-    "revision": "Revisión"
+    "revision": "Revisión",
+    "actions": "Acciones",
+    "theme": "Tema",
+    "themeLight": "Claro",
+    "themeSystem": "Sistema",
+    "themeDark": "Oscuro"
   },
   "apps": {
     "title": "Aplicaciones",
     "sync": "Sincronizar",
     "syncStatus": "Sync",
     "health": "Salud",
-    "syncRequested": "Sincronización solicitada.",
+    "syncRequested": "Sincronización de {{name}} solicitada",
     "outOfSync": "Por qué está desincronizada",
     "resources": "Recursos",
     "source": "Origen",
     "destination": "Destino",
     "lastSynced": "Última sincronización",
-    "notFound": "Aplicación no encontrada."
+    "notFound": "Aplicación no encontrada.",
+    "syncApp": "Sincronizar {{name}}",
+    "filterAll": "Todas",
+    "filter": "Filtrar aplicaciones",
+    "search": "Buscar por nombre, proyecto o clúster",
+    "noneYet": "Aún no hay aplicaciones",
+    "noneYetHint": "Crea un recurso Application o importa uno de Argo CD con proa import.",
+    "noMatch": "Ninguna aplicación coincide",
+    "route": "Origen y destino",
+    "view": "Vista",
+    "viewTiles": "Bloques",
+    "viewList": "Lista",
+    "repository": "Repositorio",
+    "targetRevision": "Revisión objetivo",
+    "path": "Ruta",
+    "details": "Detalles",
+    "groupByProject": "Agrupar por proyecto"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -40,10 +75,12 @@
     "approveTitle": "¿Aprobar este cambio?",
     "approveText": "Esto aprueba exactamente el cambio de abajo. Si los archivos cambian antes de aplicarlo, tendrás que aprobar de nuevo.",
     "proposal": "Cambio",
-    "approved": "Aprobado.",
+    "approved": "{{pipeline}} → {{stage}} aprobado",
     "environment": "Entorno",
     "approvalRequired": "Requiere aprobación",
-    "notFound": "Pipeline no encontrado."
+    "notFound": "Pipeline no encontrado.",
+    "noneYet": "Aún no hay pipelines",
+    "noneYetHint": "Un Pipeline promueve un cambio de un entorno al siguiente, con aprobación donde la necesites."
   },
   "clusters": {
     "title": "Clústeres",
@@ -51,7 +88,9 @@
     "disconnected": "Desconectado",
     "kubernetes": "Kubernetes",
     "agent": "Agente",
-    "lastSeen": "Visto por última vez"
+    "lastSeen": "Visto por última vez",
+    "noneYet": "Aún no hay clústeres",
+    "noneYetHint": "Instala el agente en un clúster para verlo aquí."
   },
   "status": {
     "Synced": "Sincronizado",
@@ -65,5 +104,51 @@
     "WaitingApproval": "Esperando aprobación",
     "Promoting": "Promoviendo",
     "Failed": "Falló"
+  },
+  "overview": {
+    "title": "Resumen",
+    "applications": "Aplicaciones",
+    "unhealthy": "Con problemas",
+    "needsYou": "Te necesita",
+    "allClear": "Todo en orden",
+    "allClearText": "Todas las aplicaciones están sincronizadas y nada espera aprobación.",
+    "recent": "Sincronizadas recientemente",
+    "why": {
+      "approval": "Esperando aprobación: {{what}}",
+      "outOfSync": "Git y el clúster difieren",
+      "disconnected": "Agente desconectado, visto por última vez {{when}}"
+    }
+  },
+  "projects": {
+    "title": "Proyectos",
+    "noneYet": "Aún no hay proyectos",
+    "noneYetHint": "Un Project agrupa aplicaciones y define quién puede hacer qué con ellas.",
+    "noDescription": "Sin descripción",
+    "attention": "Requieren atención",
+    "destinations": "Puede desplegar en",
+    "repositories": "Repositorios",
+    "notFound": "Proyecto no encontrado."
+  },
+  "users": {
+    "title": "Usuarios",
+    "you": "Tú",
+    "admin": "Administrador",
+    "groups": "Grupos",
+    "yourAccess": "Qué puedes hacer",
+    "noAccess": "Aún no tienes acceso a ningún proyecto.",
+    "rolesTitle": "Quién puede qué",
+    "groupCount": "{{count}} grupos",
+    "rolesHidden": "Los roles se muestran a los administradores del proyecto. Pide a uno de ellos, o a un administrador de ProaCD, que tiene acceso.",
+    "role": "Rol",
+    "permissions": "Permisos",
+    "environments": "Entornos",
+    "allEnvironments": "Todos los entornos",
+    "perm": {
+      "view": "Ver",
+      "sync": "Sincronizar",
+      "promote": "Promover",
+      "approve": "Aprobar",
+      "admin": "Administrar"
+    }
   }
 }

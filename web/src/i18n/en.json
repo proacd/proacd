@@ -1,6 +1,20 @@
 {
-  "app": { "name": "ProaCD", "tagline": "GitOps with promotion built in" },
-  "nav": { "applications": "Applications", "pipelines": "Pipelines", "clusters": "Clusters" },
+  "app": {
+    "name": "ProaCD",
+    "tagline": "GitOps with promotion built in"
+  },
+  "nav": {
+    "applications": "Applications",
+    "pipelines": "Pipelines",
+    "clusters": "Clusters",
+    "overview": "Overview",
+    "main": "Main",
+    "fleet": "Fleet",
+    "needAttention": "{{count}} need attention",
+    "projects": "Projects",
+    "users": "Users",
+    "access": "Access"
+  },
   "common": {
     "loading": "Loading…",
     "error": "Something went wrong: {{message}}",
@@ -19,20 +33,41 @@
     "project": "Project",
     "cluster": "Cluster",
     "kind": "Kind",
-    "revision": "Revision"
+    "revision": "Revision",
+    "actions": "Actions",
+    "theme": "Theme",
+    "themeLight": "Light",
+    "themeSystem": "System",
+    "themeDark": "Dark"
   },
   "apps": {
     "title": "Applications",
     "sync": "Sync",
     "syncStatus": "Sync",
     "health": "Health",
-    "syncRequested": "Sync requested.",
+    "syncRequested": "Sync requested for {{name}}",
     "outOfSync": "Why it is out of sync",
     "resources": "Resources",
     "source": "Source",
     "destination": "Destination",
     "lastSynced": "Last synced",
-    "notFound": "Application not found."
+    "notFound": "Application not found.",
+    "syncApp": "Sync {{name}}",
+    "filterAll": "All",
+    "filter": "Filter applications",
+    "search": "Search by name, project or cluster",
+    "noneYet": "No applications yet",
+    "noneYetHint": "Create an Application resource, or import one from Argo CD with proa import.",
+    "noMatch": "No application matches",
+    "route": "Source and destination",
+    "view": "View",
+    "viewTiles": "Tiles",
+    "viewList": "List",
+    "repository": "Repository",
+    "targetRevision": "Target revision",
+    "path": "Path",
+    "details": "Details",
+    "groupByProject": "Group by project"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -40,10 +75,12 @@
     "approveTitle": "Approve this change?",
     "approveText": "This approves exactly the change below. If the files change before it is applied, you will be asked again.",
     "proposal": "Change",
-    "approved": "Approved.",
+    "approved": "Approved {{pipeline}} → {{stage}}",
     "environment": "Environment",
     "approvalRequired": "Needs approval",
-    "notFound": "Pipeline not found."
+    "notFound": "Pipeline not found.",
+    "noneYet": "No pipelines yet",
+    "noneYetHint": "A Pipeline promotes a change from one environment to the next, with approval where you need it."
   },
   "clusters": {
     "title": "Clusters",
@@ -51,7 +88,9 @@
     "disconnected": "Disconnected",
     "kubernetes": "Kubernetes",
     "agent": "Agent",
-    "lastSeen": "Last seen"
+    "lastSeen": "Last seen",
+    "noneYet": "No clusters yet",
+    "noneYetHint": "Install the agent in a cluster to see it here."
   },
   "status": {
     "Synced": "Synced",
@@ -65,5 +104,51 @@
     "WaitingApproval": "Waiting for approval",
     "Promoting": "Promoting",
     "Failed": "Failed"
+  },
+  "overview": {
+    "title": "Overview",
+    "applications": "Applications",
+    "unhealthy": "Unhealthy",
+    "needsYou": "Needs you",
+    "allClear": "All clear",
+    "allClearText": "Every application is in sync and nothing waits for approval.",
+    "recent": "Recently synced",
+    "why": {
+      "approval": "Waiting for approval: {{what}}",
+      "outOfSync": "Git and the cluster differ",
+      "disconnected": "Agent not connected, last seen {{when}}"
+    }
+  },
+  "projects": {
+    "title": "Projects",
+    "noneYet": "No projects yet",
+    "noneYetHint": "A Project groups applications and says who can do what with them.",
+    "noDescription": "No description",
+    "attention": "Need attention",
+    "destinations": "Can deploy to",
+    "repositories": "Repositories",
+    "notFound": "Project not found."
+  },
+  "users": {
+    "title": "Users",
+    "you": "You",
+    "admin": "Administrator",
+    "groups": "Groups",
+    "yourAccess": "What you can do",
+    "noAccess": "You have no access to any project yet.",
+    "rolesTitle": "Who can do what",
+    "groupCount": "{{count}} groups",
+    "rolesHidden": "Roles are shown to project administrators. Ask one of them, or an administrator of ProaCD, who has access.",
+    "role": "Role",
+    "permissions": "Permissions",
+    "environments": "Environments",
+    "allEnvironments": "All environments",
+    "perm": {
+      "view": "View",
+      "sync": "Sync",
+      "promote": "Promote",
+      "approve": "Approve",
+      "admin": "Admin"
+    }
   }
 }

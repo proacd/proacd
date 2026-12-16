@@ -17,6 +17,16 @@ export const resources = {
   es: { translation: es },
 }
 
+// What a browser reports ("pt", "pt-PT", "es-MX", "en-GB") becomes one of the languages above.
+// supportedLngs cannot do this: with region codes in it, nonExplicitSupportedLngs makes i18next
+// reject "pt-BR" itself.
+export function normalizeLanguage(lng: string): string {
+  const base = lng.toLowerCase().split('-')[0]
+  if (base === 'pt') return 'pt-BR'
+  if (base === 'es') return 'es'
+  return base === 'en' ? 'en' : lng
+}
+
 void i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -24,10 +34,12 @@ void i18n
     resources,
     fallbackLng: 'en',
     supportedLngs: ['en', 'pt-BR', 'es'],
-    // "pt" and "pt-PT" browsers get the Brazilian translation, the only Portuguese one.
-    nonExplicitSupportedLngs: true,
     interpolation: { escapeValue: false },
-    detection: { caches: ['localStorage'], lookupLocalStorage: 'proacd.lang' },
+    detection: {
+      caches: ['localStorage'],
+      lookupLocalStorage: 'proacd.lang',
+      convertDetectedLanguage: normalizeLanguage,
+    },
   })
 
 export default i18n

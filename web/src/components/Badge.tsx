@@ -1,9 +1,16 @@
 import { useTranslation } from 'react-i18next'
 import { tone } from '../format'
 
-/** A colored label for a sync, health or promotion status. */
+/** A status as a dot and a word. The dot moves while something is under way. */
 export function Badge({ status }: { status?: string }) {
   const { t } = useTranslation()
   const label = status ? t(`status.${status}`, { defaultValue: status }) : '–'
-  return <span className={`badge badge-${tone(status)}`}>{label}</span>
+  const t1 = tone(status)
+  const moving = status === 'Progressing' || status === 'Promoting'
+  return (
+    <span className={`chip chip--${t1}`}>
+      <span className={moving ? 'chip__dot chip__dot--moving' : 'chip__dot'} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  )
 }

@@ -50,6 +50,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: 'loading' })
 
   useEffect(() => {
+    if (import.meta.env.VITE_DEMO) {
+      const user = { profile: { sub: 'rita', email: 'rita@acme.dev' } } as User
+      setState({ status: 'signedIn', user, signOut: () => undefined })
+      return
+    }
     let cancelled = false
     const set = (s: State) => !cancelled && setState(s)
 

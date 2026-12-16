@@ -1,0 +1,109 @@
+{
+  "app": {
+    "name": "ProaCD",
+    "tagline": "GitOps with promotion built in"
+  },
+  "nav": {
+    "applications": "Applications",
+    "pipelines": "Pipelines",
+    "clusters": "Clusters",
+    "overview": "Overview",
+    "main": "Main",
+    "fleet": "Fleet",
+    "needAttention": "{{count}} need attention"
+  },
+  "common": {
+    "loading": "Loading…",
+    "error": "Something went wrong: {{message}}",
+    "retry": "Try again",
+    "none": "Nothing here yet.",
+    "cancel": "Cancel",
+    "back": "Back",
+    "search": "Search",
+    "language": "Language",
+    "signOut": "Sign out",
+    "signingIn": "Signing you in…",
+    "signInFailed": "Sign in failed: {{message}}",
+    "notConfigured": "The server has no sign in provider configured.",
+    "namespace": "Namespace",
+    "name": "Name",
+    "project": "Project",
+    "cluster": "Cluster",
+    "kind": "Kind",
+    "revision": "Revision",
+    "lightTheme": "Switch to light theme",
+    "darkTheme": "Switch to dark theme",
+    "actions": "Actions"
+  },
+  "apps": {
+    "title": "Applications",
+    "sync": "Sync",
+    "syncStatus": "Sync",
+    "health": "Health",
+    "syncRequested": "Sync requested for {{name}}",
+    "outOfSync": "Why it is out of sync",
+    "resources": "Resources",
+    "source": "Source",
+    "destination": "Destination",
+    "lastSynced": "Last synced",
+    "notFound": "Application not found.",
+    "syncApp": "Sync {{name}}",
+    "filterAll": "All",
+    "filter": "Filter applications",
+    "search": "Search by name, project or cluster",
+    "noneYet": "No applications yet",
+    "noneYetHint": "Create an Application resource, or import one from Argo CD with proa import.",
+    "noMatch": "No application matches",
+    "route": "Source and destination"
+  },
+  "pipelines": {
+    "title": "Pipelines",
+    "approve": "Approve",
+    "approveTitle": "Approve this change?",
+    "approveText": "This approves exactly the change below. If the files change before it is applied, you will be asked again.",
+    "proposal": "Change",
+    "approved": "Approved {{pipeline}} → {{stage}}",
+    "environment": "Environment",
+    "approvalRequired": "Needs approval",
+    "notFound": "Pipeline not found.",
+    "noneYet": "No pipelines yet",
+    "noneYetHint": "A Pipeline promotes a change from one environment to the next, with approval where you need it."
+  },
+  "clusters": {
+    "title": "Clusters",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "kubernetes": "Kubernetes",
+    "agent": "Agent",
+    "lastSeen": "Last seen",
+    "noneYet": "No clusters yet",
+    "noneYetHint": "Install the agent in a cluster to see it here."
+  },
+  "status": {
+    "Synced": "Synced",
+    "OutOfSync": "Out of sync",
+    "Unknown": "Unknown",
+    "Healthy": "Healthy",
+    "Progressing": "Progressing",
+    "Degraded": "Degraded",
+    "Missing": "Missing",
+    "Idle": "Idle",
+    "WaitingApproval": "Waiting for approval",
+    "Promoting": "Promoting",
+    "Failed": "Failed"
+  },
+  "overview": {
+    "title": "Overview",
+    "applications": "Applications",
+    "unhealthy": "Unhealthy",
+    "needsYou": "Needs you",
+    "allClear": "All clear",
+    "allClearText": "Every application is in sync and nothing waits for approval.",
+    "recent": "Recently synced",
+    "why": {
+      "approval": "Waiting for approval: {{what}}",
+      "outOfSync": "Git and the cluster differ",
+      "disconnected": "Agent not connected, last seen {{when}}"
+    }
+  }
+}
