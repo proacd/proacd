@@ -272,6 +272,7 @@ func main() {
 			Client:     mgr.GetClient(),
 			Clusters:   clusters,
 			Authorizer: auth.Authorizer{AdminGroups: admins},
+			Namespace:  hubNamespace(usersNamespace),
 
 			OIDCIssuer:   oidcIssuer,
 			OIDCClientID: oidcClientID,

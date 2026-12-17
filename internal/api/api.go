@@ -42,7 +42,7 @@ type Server struct {
 	// OIDCIssuer and OIDCClientID are handed to the UI and the CLI so they can sign users in.
 	OIDCIssuer   string
 	OIDCClientID string
-	// Namespace is where the User resources of the hub live.
+	// Namespace is where the hub lives: its Users, and what the interface creates (projects, repositories).
 	Namespace string
 	// Clusters, when set, lets the API read the live resources of applications.
 	Clusters controller.ClusterResolver
@@ -226,7 +226,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"identity": id, fieldAdmin: s.Authorizer.IsAdmin(id), "projects": access,
+		"identity": id, fieldAdmin: s.Authorizer.IsAdmin(id), "projects": access, "hubNamespace": s.Namespace,
 	})
 }
 

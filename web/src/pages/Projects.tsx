@@ -62,7 +62,7 @@ export function Projects() {
           )
         })}
       </div>
-      {creating && <ProjectDialog hubAdmin onClose={() => setCreating(false)} />}
+      {creating && <ProjectDialog hubAdmin namespace={me.data?.hubNamespace} onClose={() => setCreating(false)} />}
     </Page>
   )
 }

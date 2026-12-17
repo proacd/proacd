@@ -72,7 +72,8 @@ func setup(t *testing.T) (*httptest.Server, client.Client) {
 	).Build()
 
 	s := &Server{
-		Client: c,
+		Client:    c,
+		Namespace: "proacd-system",
 		Verifier: tokens{
 			"ana":   {Subject: "1", Email: "ana@example.com", Groups: []string{"devs", "all"}},
 			"rita":  {Subject: "2", Email: "rita@example.com", Groups: []string{"release", "all"}},
@@ -129,6 +130,9 @@ func TestMe(t *testing.T) {
 	code, out := call(t, srv, "GET", "/api/v1/me", "ana", "")
 	if code != 200 {
 		t.Fatalf("status = %d", code)
+	}
+	if out["hubNamespace"] != "proacd-system" {
+		t.Errorf("hubNamespace = %v", out["hubNamespace"])
 	}
 	projects := out["projects"].([]any)
 	if len(projects) != 1 {

@@ -107,6 +107,8 @@ export interface Me {
   identity: { subject: string; email?: string; name?: string; groups?: string[] }
   admin: boolean
   projects: { namespace: string; name: string; permissions: string[] }[]
+  /** Where the hub lives: new projects and repositories are created there. */
+  hubNamespace?: string
 }
 
 export interface ProjectDisplay {

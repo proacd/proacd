@@ -24,13 +24,13 @@ const saved: RepositoryRef = {
   hasCredentials: true, managedCredentials: true, applications: 2, resourceVersion: '5',
 }
 
-async function setup(repository?: RepositoryRef) {
+async function setup(repository?: RepositoryRef, namespace?: string) {
   const instance = i18n.createInstance()
   await instance.init({ resources, lng: 'en', fallbackLng: 'en', interpolation: { escapeValue: false } })
   render(
     <I18nextProvider i18n={instance}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ToastProvider><RepositoryDialog repository={repository} onClose={() => undefined} /></ToastProvider>
+        <ToastProvider><RepositoryDialog repository={repository} namespace={namespace} onClose={() => undefined} /></ToastProvider>
       </QueryClientProvider>
     </I18nextProvider>,
   )
@@ -58,6 +58,16 @@ describe('RepositoryDialog', () => {
       name: 'billing', spec: { url: 'https://gitlab.com/acme/billing.git', provider: 'gitlab' },
       credentials: { username: 'oauth2', token: 'glpat-1234' },
     })
+  })
+
+  it('creates the repository in the namespace of the hub', async () => {
+    createRepository.mockResolvedValue({ ...saved })
+    const dialog = await setup(undefined, 'proacd-system')
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'billing')
+    await userEvent.type(within(dialog).getByLabelText(/^Address/), 'https://git.acme.dev/billing.git')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create repository' }))
+    await waitFor(() => expect(createRepository).toHaveBeenCalled())
+    expect(createRepository.mock.calls[0][0]).toBe('proacd-system')
   })
 
   it('asks for user name and password instead of a token when chosen', async () => {

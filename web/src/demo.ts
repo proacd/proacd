@@ -133,6 +133,7 @@ const clusters: Cluster[] = [
 const me: Me = {
   identity: { subject: 'rita', email: 'rita@acme.dev', name: 'Rita Alves', groups: ['shop-release', 'everyone'] },
   admin: true,
+  hubNamespace: 'proacd-system',
   projects: [{ namespace: 'default', name: 'shop', permissions: ['view', 'approve'] }],
 }
 

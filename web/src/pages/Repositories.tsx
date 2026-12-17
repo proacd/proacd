@@ -59,7 +59,7 @@ export function Repositories() {
           )
         })}
       </div>
-      {editing && <RepositoryDialog repository={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && <RepositoryDialog repository={editing === 'new' ? undefined : editing} namespace={me.data?.hubNamespace} onClose={() => setEditing(null)} />}
     </Page>
   )
 }
