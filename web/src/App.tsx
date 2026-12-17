@@ -11,7 +11,7 @@ import { Applications } from './pages/Applications'
 import { Clusters } from './pages/Clusters'
 import { Overview } from './pages/Overview'
 import { ProjectDetail, ProjectOverview } from './pages/ProjectDetail'
-import { ProjectEnvironments, ProjectPipelines, ProjectRepositories } from './pages/ProjectTabs'
+import { ProjectEnvironments, ProjectPipelines } from './pages/ProjectTabs'
 import { Projects } from './pages/Projects'
 import { Repositories } from './pages/Repositories'
 import { Groups } from './pages/Groups'
@@ -56,7 +56,6 @@ export function App() {
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:namespace/:name" element={<ProjectDetail />}>
           <Route index element={<ProjectOverview />} />
-          <Route path="repositories" element={<ProjectRepositories />} />
           <Route path="environments" element={<ProjectEnvironments />} />
           <Route path="pipelines" element={<ProjectPipelines />} />
         </Route>

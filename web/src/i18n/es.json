@@ -308,10 +308,6 @@
     "chooseCluster": "Elige un clúster",
     "chooseNamespace": "Elige o escribe un namespace",
     "tabOverview": "Resumen",
-    "reposHint": "Los repositorios que este proyecto puede usar. Los administradores del hub los crean y cambian en Repositorios.",
-    "reposManage": "Gestionar repositorios",
-    "reposNone": "Este proyecto aún no puede usar ningún repositorio.",
-    "reposAll": "Este proyecto puede usar todos los repositorios.",
     "tabsLabel": "Secciones del proyecto"
   },
   "users": {

@@ -67,7 +67,6 @@ export function Layout() {
   const at = (section: string) => `/projects/${open?.namespace}/${open?.name}/${section}`
   const sections: typeof nav = open
     ? [
-        { to: at('repositories'), icon: 'git', label: t('nav.repositories') },
         { to: at('environments'), icon: 'layers', label: t('nav.environments') },
         { to: at('pipelines'), icon: 'pipelines', label: t('nav.pipelines'), count: waitingIn(open.namespace, open.name) },
       ]

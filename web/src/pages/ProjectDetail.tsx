@@ -42,7 +42,6 @@ export function ProjectDetail() {
       {p.spec.description && <p className="lede">{p.spec.description}</p>}
       <nav className="ptabs" aria-label={t('projects.tabsLabel')}>
         <NavLink to={base} end className="ptab">{t('projects.tabOverview')}</NavLink>
-        <NavLink to={`${base}/repositories`} className="ptab">{t('nav.repositories')}</NavLink>
         <NavLink to={`${base}/environments`} className="ptab">{t('nav.environments')}</NavLink>
         <NavLink to={`${base}/pipelines`} className="ptab">{t('nav.pipelines')}{waiting > 0 && <span className="ptab__n" aria-label={t('nav.needAttention', { count: waiting })}>{waiting}</span>}</NavLink>
       </nav>
@@ -77,13 +76,20 @@ export function ProjectOverview() {
         </ul>
       </section>
 
-      <div>
+      <div className="split split--even">
         <section className="panel" aria-labelledby="pd-title">
           <div className="panel__head"><h2 className="panel__title" id="pd-title">{t('projects.destinations')}</h2></div>
           <div className="panel__body chips">
             {(p.spec.destinations ?? []).map((d) => <span key={`${d.cluster}/${d.namespace}`} className="tag">{d.cluster} / {d.namespace ?? '*'}</span>)}
             {(p.spec.destinations ?? []).length === 0 && <span className="muted">–</span>}
+            <section className="panel" aria-labelledby="pr-title">
+          <div className="panel__head"><h2 className="panel__title" id="pr-title">{t('projects.repositories')}</h2></div>
+          <div className="panel__body chips">
+            {(p.spec.sourceRepositories ?? []).map((r) => <span key={r} className="tag">{r}</span>)}
+            {(p.spec.sourceRepositories ?? []).length === 0 && <span className="muted">–</span>}
           </div>
+        </section>
+      </div>
         </section>
       </div>
 
