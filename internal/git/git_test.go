@@ -221,7 +221,11 @@ func TestAuthOnlyForHTTP(t *testing.T) {
 		"https://example.com/r.git": true, "HTTP://example.com/r.git": true,
 		"git://127.0.0.1/r.git": false, "/tmp/r.git": false, "file:///tmp/r.git": false,
 	} {
-		if got := (Options{URL: url, Auth: creds}).auth() != nil; got != want {
+		am, err := (Options{URL: url, Auth: creds}).auth()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := am != nil; got != want {
 			t.Errorf("auth for %q: %v, want %v", url, got, want)
 		}
 	}

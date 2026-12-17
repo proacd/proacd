@@ -5,6 +5,7 @@ package git
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -18,16 +19,59 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
+	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v5/storage/memory"
+	gossh "golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-// Auth holds credentials for HTTP(S) repositories.
+// Auth holds the credentials of a repository: a token or a user name and password for HTTP(S) addresses,
+// a private key for SSH ones.
 // A token is sent as the password; when Username is empty a placeholder user is used,
 // which is what GitHub, GitLab and Bitbucket accept for access tokens.
 type Auth struct {
 	Username string
 	Password string
 	Token    string
+
+	// SSHPrivateKey is a PEM private key, used for ssh:// and git@host:path addresses.
+	SSHPrivateKey string
+	// Passphrase unlocks SSHPrivateKey, when it is encrypted.
+	Passphrase string
+	// KnownHosts holds the lines of a known_hosts file that vouch for the server of this repository. When set it
+	// is the only thing trusted. When empty, HubKnownHosts and the keys of the public Git hosts are used.
+	KnownHosts string
+	// HubKnownHosts holds the host keys the administrators of the hub trust for all repositories.
+	HubKnownHosts string
+}
+
+// builtinKnownHosts holds the host keys of GitHub, GitLab.com and Bitbucket Cloud, so that repositories there
+// need only a private key.
+//
+//go:embed known_hosts
+var builtinKnownHosts string
+
+// BuiltinKnownHosts returns the host keys that come with ProaCD.
+func BuiltinKnownHosts() string { return builtinKnownHosts }
+
+// trustedHosts says which host keys vouch for the server of this repository.
+func (a *Auth) trustedHosts() string {
+	if strings.TrimSpace(a.KnownHosts) != "" {
+		return a.KnownHosts
+	}
+	return a.HubKnownHosts + "\n" + builtinKnownHosts
+}
+
+// explain says how to fix a refusal of the server's host key, in the words of the user.
+func explain(err error) error {
+	var unknown *knownhosts.KeyError
+	if errors.As(err, &unknown) {
+		if len(unknown.Want) == 0 {
+			return fmt.Errorf("the host key of the server is not trusted: add its known_hosts to the repository, or to the %s ConfigMap of the hub (%w)", KnownHostsConfigMap, err)
+		}
+		return fmt.Errorf("the host key of the server is not the one that is trusted: it may have changed, or someone is answering in its place (%w)", err)
+	}
+	return err
 }
 
 // Options configure how a repository is reached.
@@ -41,8 +85,13 @@ type Options struct {
 type Client struct{}
 
 const (
-	remoteName = "origin"
-	headRev    = "HEAD"
+	// KnownHostsConfigMap is the ConfigMap, in the namespace of the hub, whose key known_hosts holds the host keys
+	// trusted for every repository.
+	KnownHostsConfigMap = "proacd-ssh-known-hosts"
+	remoteName          = "origin"
+	// defaultSSHUser is the user Git hosts expect over SSH when the address names none.
+	defaultSSHUser = "git"
+	headRev        = "HEAD"
 )
 
 var shaPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
@@ -64,27 +113,135 @@ func (a *Auth) method() transport.AuthMethod {
 	return nil
 }
 
-// auth returns the credentials for the URL. They are HTTP credentials, so
-// other transports (git://, file paths) get none instead of an error.
-func (o Options) auth() transport.AuthMethod {
-	u := strings.ToLower(o.URL)
-	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+// scpLike matches git@host:path, the short form of an SSH address.
+var scpLike = regexp.MustCompile(`^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9.-]+):[^/\s][^\s]*$|^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):/[^\s]*$`)
+
+// IsSSH says whether the address is reached over SSH.
+func IsSSH(url string) bool {
+	u := strings.ToLower(url)
+	if strings.HasPrefix(u, "ssh://") {
+		return true
+	}
+	return !strings.Contains(u, "://") && strings.Contains(url, "@") && scpLike.MatchString(url)
+}
+
+// sshUser is the user the address names, or "git".
+func sshUser(url, fallback string) string {
+	rest := strings.TrimPrefix(strings.TrimPrefix(url, "ssh://"), "SSH://")
+	if i := strings.Index(rest, "@"); i > 0 && !strings.ContainsAny(rest[:i], "/:") {
+		return rest[:i]
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return defaultSSHUser
+}
+
+// ValidateKey checks that the private key can be read with the passphrase.
+func ValidateKey(key, passphrase string) error {
+	_, err := parseKey(key, passphrase)
+	return err
+}
+
+func parseKey(key, passphrase string) (gossh.Signer, error) {
+	var signer gossh.Signer
+	var err error
+	if passphrase != "" {
+		signer, err = gossh.ParsePrivateKeyWithPassphrase([]byte(key), []byte(passphrase))
+	} else {
+		signer, err = gossh.ParsePrivateKey([]byte(key))
+	}
+	var missing *gossh.PassphraseMissingError
+	switch {
+	case errors.As(err, &missing):
+		return nil, errors.New("the private key is protected by a passphrase: enter it")
+	case err != nil:
+		return nil, errors.New("the private key is not valid or the passphrase is wrong")
+	}
+	return signer, nil
+}
+
+// hostKeyCallback checks the server against the known_hosts lines. They are written to a file only because
+// the library reads them from one; it is gone as soon as they are loaded.
+func hostKeyCallback(knownHosts string) (gossh.HostKeyCallback, error) {
+	f, err := os.CreateTemp("", "proacd-known-hosts-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err := f.WriteString(knownHosts + "\n"); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	cb, err := knownhosts.New(f.Name())
+	if err != nil {
+		return nil, errors.New("the known_hosts text is not valid: " + err.Error())
+	}
+	return cb, nil
+}
+
+// ValidateKnownHosts checks that the text holds at least one host key.
+func ValidateKnownHosts(text string) error {
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if _, err := hostKeyCallback(line); err != nil {
+			return err
+		}
 		return nil
 	}
-	return o.Auth.method()
+	return errors.New("the known_hosts text has no host key")
+}
+
+// auth returns how to authenticate to the address: HTTP credentials for http(s), the key for SSH, and nothing
+// for other transports. An SSH address without a key is an error: the library would otherwise fall back to
+// whatever agent the process can reach. The server is always checked against known host keys.
+func (o Options) auth() (transport.AuthMethod, error) {
+	if IsSSH(o.URL) {
+		a := o.Auth
+		if a == nil || a.SSHPrivateKey == "" {
+			return nil, errors.New("this address is reached over SSH and needs a private key")
+		}
+		signer, err := parseKey(a.SSHPrivateKey, a.Passphrase)
+		if err != nil {
+			return nil, err
+		}
+		cb, err := hostKeyCallback(a.trustedHosts())
+		if err != nil {
+			return nil, err
+		}
+		return &gitssh.PublicKeys{
+			User: sshUser(o.URL, a.Username), Signer: signer,
+			HostKeyCallbackHelper: gitssh.HostKeyCallbackHelper{HostKeyCallback: cb},
+		}, nil
+	}
+	u := strings.ToLower(o.URL)
+	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return nil, nil
+	}
+	return o.Auth.method(), nil
 }
 
 func (o Options) list(ctx context.Context) ([]*plumbing.Reference, error) {
+	am, err := o.auth()
+	if err != nil {
+		return nil, err
+	}
 	remote := gogit.NewRemote(memory.NewStorage(), &config.RemoteConfig{
 		Name: remoteName,
 		URLs: []string{o.URL},
 	})
 	refs, err := remote.ListContext(ctx, &gogit.ListOptions{
-		Auth:            o.auth(),
+		Auth:            am,
 		InsecureSkipTLS: o.InsecureSkipTLSVerify,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("listing remote references of %s: %w", o.URL, err)
+		return nil, fmt.Errorf("listing remote references of %s: %w", o.URL, explain(err))
 	}
 	return refs, nil
 }
@@ -98,9 +255,13 @@ func (c *Client) Check(ctx context.Context, o Options) error {
 // Fetch downloads the given revision into dest and returns the resolved commit SHA.
 // The revision may be empty or HEAD (default branch), a branch, a tag or a commit SHA.
 func (c *Client) Fetch(ctx context.Context, o Options, revision, dest string) (string, error) {
+	am, err := o.auth()
+	if err != nil {
+		return "", err
+	}
 	cloneOpts := &gogit.CloneOptions{
 		URL:             o.URL,
-		Auth:            o.auth(),
+		Auth:            am,
 		InsecureSkipTLS: o.InsecureSkipTLSVerify,
 		Tags:            gogit.NoTags,
 	}
@@ -129,7 +290,7 @@ func (c *Client) Fetch(ctx context.Context, o Options, revision, dest string) (s
 
 	repo, err := gogit.PlainCloneContext(ctx, dest, false, cloneOpts)
 	if err != nil {
-		return "", fmt.Errorf("cloning %s: %w", o.URL, err)
+		return "", fmt.Errorf("cloning %s: %w", o.URL, explain(err))
 	}
 
 	if wantSHA != "" {
@@ -209,9 +370,13 @@ func (c *Client) CommitAndPush(ctx context.Context, o Options, co CommitOptions,
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
+	am, err := o.auth()
+	if err != nil {
+		return "", err
+	}
 	repo, err := gogit.PlainCloneContext(ctx, dir, false, &gogit.CloneOptions{
 		URL:             o.URL,
-		Auth:            o.auth(),
+		Auth:            am,
 		InsecureSkipTLS: o.InsecureSkipTLSVerify,
 		ReferenceName:   plumbing.NewBranchReferenceName(co.BaseBranch),
 		SingleBranch:    true,
@@ -219,7 +384,7 @@ func (c *Client) CommitAndPush(ctx context.Context, o Options, co CommitOptions,
 		Tags:            gogit.NoTags,
 	})
 	if err != nil {
-		return "", fmt.Errorf("cloning %s: %w", o.URL, err)
+		return "", fmt.Errorf("cloning %s: %w", o.URL, explain(err))
 	}
 	wt, err := repo.Worktree()
 	if err != nil {
@@ -264,11 +429,11 @@ func (c *Client) CommitAndPush(ctx context.Context, o Options, co CommitOptions,
 	err = repo.PushContext(ctx, &gogit.PushOptions{
 		RemoteName:      remoteName,
 		RefSpecs:        []config.RefSpec{config.RefSpec(ref + ":" + ref)},
-		Auth:            o.auth(),
+		Auth:            am,
 		InsecureSkipTLS: o.InsecureSkipTLSVerify,
 	})
 	if err != nil {
-		return "", fmt.Errorf("pushing to %s: %w", co.PushBranch, err)
+		return "", fmt.Errorf("pushing to %s: %w", co.PushBranch, explain(err))
 	}
 	return hash.String(), nil
 }

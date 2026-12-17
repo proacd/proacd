@@ -63,6 +63,7 @@ type RepositoryReconciler struct {
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=repositories/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=repositories/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch
 
 // Reconcile checks that the repository is reachable with its credentials and
 // reports the result in status.conditions.
@@ -142,25 +143,58 @@ func (r *RepositoryReconciler) credentials(ctx context.Context, repo *gitopsv1al
 
 // LoadGitAuth reads the credentials of a repository from its Secret, if any.
 // The Secret lives in the same namespace as the Repository and may hold the
-// keys "username", "password" and "token".
+// keys "username", "password" and "token" for HTTP(S), and "ssh-privatekey", "passphrase" and "known_hosts" for SSH.
 func LoadGitAuth(ctx context.Context, c client.Reader, repo *gitopsv1alpha1.Repository) (*git.Auth, error) {
-	ref := repo.Spec.SecretRef
-	if ref == nil {
+	auth := &git.Auth{}
+	if ref := repo.Spec.SecretRef; ref != nil {
+		var secret corev1.Secret
+		key := types.NamespacedName{Namespace: repo.Namespace, Name: ref.Name}
+		if err := c.Get(ctx, key, &secret); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("secret %q not found", ref.Name)
+			}
+			return nil, err
+		}
+		auth = &git.Auth{
+			Username: string(secret.Data["username"]),
+			Password: string(secret.Data["password"]),
+			Token:    string(secret.Data["token"]),
+
+			SSHPrivateKey: string(secret.Data["ssh-privatekey"]),
+			Passphrase:    string(secret.Data["passphrase"]),
+			KnownHosts:    string(secret.Data["known_hosts"]),
+		}
+	} else if !git.IsSSH(repo.Spec.URL) {
 		return nil, nil
 	}
-	var secret corev1.Secret
-	key := types.NamespacedName{Namespace: repo.Namespace, Name: ref.Name}
-	if err := c.Get(ctx, key, &secret); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf("secret %q not found", ref.Name)
+	if git.IsSSH(repo.Spec.URL) {
+		hub, err := hubKnownHosts(ctx, c, repo.Namespace)
+		if err != nil {
+			return nil, err
 		}
-		return nil, err
+		auth.HubKnownHosts = hub
 	}
-	return &git.Auth{
-		Username: string(secret.Data["username"]),
-		Password: string(secret.Data["password"]),
-		Token:    string(secret.Data["token"]),
-	}, nil
+	return auth, nil
+}
+
+// KnownHostsNamespace is where the hub looks for the ConfigMap of trusted host keys. When empty, it is the
+// namespace of the repository.
+var KnownHostsNamespace string
+
+// hubKnownHosts reads the host keys the administrators trust for every repository. A missing ConfigMap means none.
+func hubKnownHosts(ctx context.Context, c client.Reader, fallbackNamespace string) (string, error) {
+	ns := KnownHostsNamespace
+	if ns == "" {
+		ns = fallbackNamespace
+	}
+	var cm corev1.ConfigMap
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: git.KnownHostsConfigMap}, &cm); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("reading the ConfigMap %s: %w", git.KnownHostsConfigMap, err)
+	}
+	return cm.Data["known_hosts"], nil
 }
 
 // SetupWithManager sets up the controller with the Manager.

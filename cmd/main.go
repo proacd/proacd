@@ -117,6 +117,8 @@ func main() {
 	flag.DurationVar(&sessionTTL, "session-ttl", 12*time.Hour, "How long a signed in User stays signed in.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
+	// The host keys trusted for SSH repositories are kept next to the hub, like its users.
+	controller.KnownHostsNamespace = hubNamespace(usersNamespace)
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
