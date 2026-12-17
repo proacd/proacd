@@ -6,7 +6,7 @@ import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resources } from '../i18n'
-import type { Application, Cluster, Project } from '../types'
+import type { Application, Cluster, Environment, Project } from '../types'
 import { ApplicationDialog } from './ApplicationDialog'
 import { ToastProvider } from './Toast'
 
@@ -16,6 +16,7 @@ const project: Project = {
   spec: { sourceRepositories: ['shop-config'], destinations: [{ cluster: 'dev', namespace: '*' }] },
 }
 const cluster = (name: string): Cluster => ({ metadata: meta(name), spec: {} })
+let environments: Environment[] = []
 const createApplication = vi.fn()
 const updateApplication = vi.fn()
 vi.mock('../api', () => ({
@@ -27,6 +28,7 @@ vi.mock('../api', () => ({
       { namespace: 'default', name: 'other-config', url: 'https://example.com/other.git' },
     ]),
     clusters: () => Promise.resolve([cluster('dev'), cluster('prod')]),
+    environments: () => Promise.resolve(environments),
     createApplication: (...a: unknown[]) => createApplication(...a),
     updateApplication: (...a: unknown[]) => updateApplication(...a),
     deleteApplication: vi.fn(),
@@ -47,7 +49,47 @@ async function setup(application?: Application) {
 }
 
 describe('ApplicationDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => { vi.clearAllMocks(); environments = [] })
+
+  it('deploys to an environment of the project, which says the cluster and the namespace', async () => {
+    environments = [
+      { metadata: meta('shop-dev'), spec: { project: 'shop', cluster: 'dev', namespace: 'shop' } },
+      { metadata: meta('other-dev'), spec: { project: 'secret', cluster: 'prod', namespace: 'x' } },
+    ]
+    createApplication.mockResolvedValue({ metadata: meta('shop-api') })
+    const dialog = await setup()
+    await waitFor(() => expect(within(dialog).getByLabelText('Project')).toHaveValue('shop'))
+    await waitFor(() => expect(within(dialog).getByLabelText('Where to deploy')).toHaveValue('shop-dev'))
+    // Only the environments of the project are offered, and the cluster and namespace are not asked.
+    await userEvent.click(within(dialog).getByLabelText('Where to deploy'))
+    const names = within(within(dialog).getByRole('listbox', { name: 'Where to deploy' })).getAllByRole('option').map((o) => o.textContent)
+    await userEvent.keyboard('{Escape}')
+    expect(names).toEqual(['shop-dev', 'Other destination (cluster and namespace)'])
+    expect(within(dialog).queryByLabelText('Cluster')).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/Deploys to dev \/ shop/)).toBeInTheDocument()
+
+    await userEvent.type(within(dialog).getByLabelText(/^Name(?!space)/), 'shop-api')
+    await waitFor(async () => {
+      await userEvent.click(within(dialog).getByLabelText('Repository'))
+      expect(within(dialog).queryAllByRole('option').length).toBeGreaterThan(0)
+      await userEvent.keyboard('{Escape}')
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create application' }))
+    await waitFor(() => expect(createApplication).toHaveBeenCalled())
+    const spec = createApplication.mock.calls[0][2]
+    expect(spec.environment).toBe('shop-dev')
+    expect(spec.destination).toEqual({ cluster: 'dev', namespace: 'shop' })
+  })
+
+  it('lets the person choose the cluster and the namespace instead of an environment', async () => {
+    environments = [{ metadata: meta('shop-dev'), spec: { project: 'shop', cluster: 'dev', namespace: 'shop' } }]
+    const dialog = await setup()
+    await waitFor(() => expect(within(dialog).getByLabelText('Where to deploy')).toHaveValue('shop-dev'))
+    await userEvent.click(within(dialog).getByLabelText('Where to deploy'))
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'Other destination (cluster and namespace)' }))
+    expect(within(dialog).getByLabelText('Cluster')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(/^Namespace/)).toBeInTheDocument()
+  })
 
   it('offers only the repositories and clusters the project allows, and creates the application', async () => {
     createApplication.mockResolvedValue({ metadata: meta('shop-dev') })

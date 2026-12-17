@@ -25,6 +25,7 @@ import (
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
 // ApplicationSpec defines the desired state of Application
+// +kubebuilder:validation:XValidation:rule="has(self.environment) || (has(self.destination) && has(self.destination.cluster) && self.destination.cluster != ”)",message="destination.cluster is required unless environment is set"
 type ApplicationSpec struct {
 	// project is the name of the Project this application belongs to.
 	// +kubebuilder:validation:MinLength=1
@@ -35,9 +36,15 @@ type ApplicationSpec struct {
 	// +required
 	Source ApplicationSource `json:"source"`
 
-	// destination describes where the manifests are deployed.
-	// +required
-	Destination ApplicationDestination `json:"destination"`
+	// environment names the Environment of the project the application is deployed to. The cluster
+	// and the namespace are then the ones of the environment: the controller keeps destination in
+	// line with it, so it can be left out. Without an environment, destination says where to deploy.
+	// +optional
+	Environment string `json:"environment,omitempty"`
+
+	// destination describes where the manifests are deployed. It is required unless environment is set.
+	// +optional
+	Destination ApplicationDestination `json:"destination,omitempty"`
 
 	// deletionPolicy says what happens to the resources of the application when it is deleted:
 	// Orphan leaves them in the cluster, Delete removes the ones it deployed. A namespace made by
@@ -95,9 +102,8 @@ type HelmSource struct {
 // ApplicationDestination selects a cluster and namespace.
 type ApplicationDestination struct {
 	// cluster is the name of the Cluster resource.
-	// +kubebuilder:validation:MinLength=1
-	// +required
-	Cluster string `json:"cluster"`
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
 
 	// namespace is the default target namespace.
 	// +optional

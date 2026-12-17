@@ -63,17 +63,21 @@ spec:
                 type: string
               destination:
                 description: destination describes where the manifests are deployed.
+                  It is required unless environment is set.
                 properties:
                   cluster:
                     description: cluster is the name of the Cluster resource.
-                    minLength: 1
                     type: string
                   namespace:
                     description: namespace is the default target namespace.
                     type: string
-                required:
-                - cluster
                 type: object
+              environment:
+                description: |-
+                  environment names the Environment of the project the application is deployed to. The cluster
+                  and the namespace are then the ones of the environment: the controller keeps destination in
+                  line with it, so it can be left out. Without an environment, destination says where to deploy.
+                type: string
               project:
                 description: project is the name of the Project this application belongs
                   to.
@@ -139,10 +143,13 @@ spec:
                     type: boolean
                 type: object
             required:
-            - destination
             - project
             - source
             type: object
+            x-kubernetes-validations:
+            - message: destination.cluster is required unless environment is set
+              rule: has(self.environment) || (has(self.destination) && has(self.destination.cluster)
+                && self.destination.cluster != '')
           status:
             description: status defines the observed state of Application
             properties:

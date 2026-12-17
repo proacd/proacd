@@ -351,6 +351,39 @@ var _ = Describe("Application Controller", func() {
 		Expect(readyCondition(app).Message).To(ContainSubstring("kube-system"))
 	})
 
+	It("deploys to the cluster and namespace of its environment, and follows it", func() {
+		e := setup(openProject(""))
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(e.id, "x")}
+		cleanCM(e.id)
+		environment := &gitopsv1alpha1.Environment{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec:       gitopsv1alpha1.EnvironmentSpec{Project: e.id, Cluster: InClusterName, Namespace: "default"},
+		}
+		Expect(k8sClient.Create(ctx, environment)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, environment) })
+		app := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project: e.id, Environment: e.id, Source: gitopsv1alpha1.ApplicationSource{Repository: e.id},
+				SyncPolicy: automated(false, false),
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed(), "no destination is needed with an environment")
+		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
+
+		got := reconcileApp(e)
+		Expect(got.Spec.Destination).To(Equal(gitopsv1alpha1.ApplicationDestination{Cluster: InClusterName, Namespace: "default"}))
+		Expect(readyCondition(got).Status).To(Equal(metav1.ConditionTrue))
+
+		// The environment of another project is refused, and so is one that is gone.
+		environment.Spec.Project = "someone-else"
+		Expect(k8sClient.Update(ctx, environment)).To(Succeed())
+		Expect(readyCondition(reconcileApp(e)).Reason).To(Equal("EnvironmentDenied"))
+		Expect(k8sClient.Delete(ctx, environment)).To(Succeed())
+		Expect(readyCondition(reconcileApp(e)).Reason).To(Equal("EnvironmentNotFound"))
+	})
+
 	It("denies cluster scoped kinds unless the project lists them", func() {
 		manifest := "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: %s\nrules: []\n"
 

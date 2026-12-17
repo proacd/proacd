@@ -16,6 +16,8 @@ interface Props {
 }
 
 const IN_CLUSTER = 'in-cluster'
+/** The choice of "where to deploy" that is not an environment: a cluster and a namespace. */
+const OTHER = '\u0000other'
 
 const allows = (allowed: string[] | undefined, value: string) => (allowed ?? []).includes('*') || (allowed ?? []).includes(value)
 
@@ -35,12 +37,14 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
   const repositories = useQuery({ queryKey: ['repositories'], queryFn: api.repositories })
   const clusters = useQuery({ queryKey: ['clusters'], queryFn: api.clusters })
+  const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
 
   const [name, setName] = useState(application?.metadata.name ?? '')
   const [projectKey, setProjectKey] = useState(application ? `${application.metadata.namespace}/${spec?.project}` : '')
   const [repository, setRepository] = useState(spec?.source.repository ?? '')
   const [path, setPath] = useState(spec?.source.path ?? '')
   const [revision, setRevision] = useState(spec?.source.targetRevision ?? '')
+  const [target, setTarget] = useState(application ? (spec?.environment ?? OTHER) : '')
   const [cluster, setCluster] = useState(spec?.destination.cluster ?? '')
   const [namespace, setNamespace] = useState(spec?.destination.namespace ?? '')
   const [automated, setAutomated] = useState(Boolean(spec?.syncPolicy?.automated))
@@ -67,6 +71,14 @@ export function ApplicationDialog({ application, onClose }: Props) {
       .filter((c) => (project?.spec.destinations ?? []).some((d) => d.cluster === '*' || d.cluster === c)),
     spec?.destination.cluster,
   )
+  // Where to deploy: an environment of the project, which already says the cluster and the namespace.
+  const envOptions = withCurrent(
+    (environments.data ?? []).filter((e) => e.metadata.namespace === project?.metadata.namespace && e.spec.project === project?.metadata.name).map((e) => e.metadata.name),
+    spec?.environment,
+  )
+  const targetValue = target === OTHER || envOptions.includes(target) ? target : (envOptions[0] ?? OTHER)
+  const chosenEnv = (environments.data ?? []).find((e) => e.metadata.namespace === project?.metadata.namespace && e.metadata.name === targetValue)
+  const byEnvironment = targetValue !== OTHER
   const repoValue = repoOptions.includes(repository) ? repository : (repoOptions[0] ?? '')
   const clusterValue = clusterOptions.includes(cluster) ? cluster : (clusterOptions[0] ?? '')
 
@@ -75,7 +87,11 @@ export function ApplicationDialog({ application, onClose }: Props) {
     ...spec,
     project: project?.metadata.name ?? '',
     source: { ...spec?.source, repository: repoValue, path: path.trim() || undefined, targetRevision: revision.trim() || undefined },
-    destination: { cluster: clusterValue, namespace: namespace.trim() || undefined },
+    // The hub fills the destination from the environment, and keeps it in line when the environment changes.
+    environment: byEnvironment ? targetValue : undefined,
+    destination: byEnvironment
+      ? { cluster: chosenEnv?.spec.cluster ?? spec?.destination.cluster ?? '', namespace: chosenEnv?.spec.namespace || undefined }
+      : { cluster: clusterValue, namespace: namespace.trim() || undefined },
     deletionPolicy: deletion,
     syncPolicy: automated || createNamespace
       ? { automated: automated ? { prune, selfHeal } : undefined, createNamespace: createNamespace || undefined }
@@ -116,7 +132,7 @@ export function ApplicationDialog({ application, onClose }: Props) {
 
   const noProject = !editing && !project
   const noRepo = Boolean(project) && repoOptions.length === 0
-  const noCluster = Boolean(project) && clusterOptions.length === 0
+  const noCluster = Boolean(project) && !byEnvironment && clusterOptions.length === 0
 
   return (
     <Dialog
@@ -165,6 +181,20 @@ export function ApplicationDialog({ application, onClose }: Props) {
         <small className="muted">{t('apps.form.pathHint')}</small>
       </label>
 
+      <div className="field">
+        <span>{t('apps.form.target')}</span>
+        <SelectInput
+          label={t('apps.form.target')} value={targetValue} onChange={setTarget} required disabled={noProject}
+          options={[...envOptions.map((e) => ({ value: e, label: e })), { value: OTHER, label: t('apps.form.targetOther') }]}
+        />
+        <small className="muted">
+          {byEnvironment
+            ? t('apps.form.targetHint', { cluster: chosenEnv?.spec.cluster ?? spec?.destination.cluster ?? '–', namespace: chosenEnv?.spec.namespace || spec?.destination.namespace || t('apps.form.targetAllNamespaces') })
+            : t(envOptions.length === 0 && Boolean(project) ? 'apps.form.targetNone' : 'apps.form.targetOtherHint')}
+        </small>
+      </div>
+
+      {!byEnvironment && (
       <div className="fields fields--2">
         <div className="field">
           <span>{t('apps.form.cluster')}</span>
@@ -180,6 +210,7 @@ export function ApplicationDialog({ application, onClose }: Props) {
           <small className="muted">{t('apps.form.namespaceHint')}</small>
         </label>
       </div>
+      )}
 
       <fieldset className="field field--group">
         <legend>{t('apps.form.sync')}</legend>

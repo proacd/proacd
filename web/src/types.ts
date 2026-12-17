@@ -26,6 +26,8 @@ export interface Application {
   spec: {
     project: string
     source: { repository: string; path?: string; targetRevision?: string; type?: string }
+    /** The environment the application is deployed to; the destination is then the one of the environment. */
+    environment?: string
     destination: { cluster: string; namespace?: string }
     deletionPolicy?: 'Orphan' | 'Delete'
     syncPolicy?: { automated?: { prune?: boolean; selfHeal?: boolean }; createNamespace?: boolean }

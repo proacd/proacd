@@ -135,7 +135,13 @@
       "deleted": "Application {{name}} deleted",
       "deleteTitle": "Delete {{name}}?",
       "deleteTextKeep": "The application goes away, but what it deployed stays in the cluster.",
-      "deleteTextRemove": "The application goes away and what it deployed is removed from the cluster. A namespace it created stays."
+      "deleteTextRemove": "The application goes away and what it deployed is removed from the cluster. A namespace it created stays.",
+      "target": "Where to deploy",
+      "targetOther": "Other destination (cluster and namespace)",
+      "targetHint": "Deploys to {{cluster}} / {{namespace}}, as the environment says.",
+      "targetAllNamespaces": "the namespaces of the manifests",
+      "targetNone": "This project has no environments yet. Create one in the project, or choose the cluster and the namespace here.",
+      "targetOtherHint": "Choose the cluster and the namespace by hand, for an application that is not part of an environment."
     }
   },
   "pipelines": {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
@@ -59,6 +60,40 @@ func TestOthersDoNotCreateApplications(t *testing.T) {
 	}
 	if code, _ := h.do(t, "POST", shopApps, "", shopApp("x")); code != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", code)
+	}
+}
+
+func TestApplicationsTakeTheDestinationOfTheirEnvironment(t *testing.T) {
+	h := newHub(t)
+	pam := h.as(t, "pam")
+	envs := "/api/v1/namespaces/default/environments"
+	if code, out := h.do(t, "POST", envs, pam, map[string]any{"name": "shop-dev-env", "spec": envSpec("shop", "dev", "shop")}); code != http.StatusCreated {
+		t.Fatalf("environment: %d %v", code, out)
+	}
+	withEnv := func(name, env string) map[string]any {
+		body := shopApp(name)
+		spec := body["spec"].(map[string]any)
+		delete(spec, "destination")
+		spec["environment"] = env
+		return body
+	}
+	if code, out := h.do(t, "POST", shopApps, pam, withEnv("shop-env", "shop-dev-env")); code != http.StatusCreated {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	var app gitopsv1alpha1.Application
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-env"}, &app)
+	if app.Spec.Environment != "shop-dev-env" || app.Spec.Destination.Cluster != "dev" || app.Spec.Destination.Namespace != "shop" {
+		t.Fatalf("spec = %+v", app.Spec)
+	}
+	if code, out := h.do(t, "POST", shopApps, pam, withEnv("shop-ghost", "ghost")); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "environment ghost does not exist") {
+		t.Fatalf("a missing environment: %d %v", code, out)
+	}
+	foreign := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "foreign", Namespace: "default"}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret", Cluster: "dev"}}
+	if err := h.c.Create(t.Context(), foreign); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := h.do(t, "POST", shopApps, pam, withEnv("shop-foreign", "foreign")); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "another project") {
+		t.Fatalf("an environment of another project: %d %v", code, out)
 	}
 }
 

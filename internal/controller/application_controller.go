@@ -98,7 +98,7 @@ type ApplicationReconciler struct {
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=applications,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=applications/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=applications/finalizers,verbs=update
-// +kubebuilder:rbac:groups=gitops.proacd.io,resources=projects;repositories,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=projects;repositories;environments,verbs=get;list;watch
 // +kubebuilder:rbac:groups=*,resources=*,verbs=*
 
 // reasonError carries the machine readable reason of a failure.
@@ -241,7 +241,42 @@ type item struct {
 	namespaced bool
 }
 
+// followEnvironment keeps the destination of an application in line with its environment, so that
+// everything that reads the destination (the cluster to deploy to, the pipelines, the interface)
+// sees where the environment is now.
+func (r *ApplicationReconciler) followEnvironment(ctx context.Context, app *gitopsv1alpha1.Application) *reasonError {
+	if app.Spec.Environment == "" {
+		return nil
+	}
+	var env gitopsv1alpha1.Environment
+	if err := r.Get(ctx, types.NamespacedName{Namespace: app.Namespace, Name: app.Spec.Environment}, &env); err != nil {
+		if apierrors.IsNotFound(err) {
+			return fail("EnvironmentNotFound", "environment %q not found", app.Spec.Environment)
+		}
+		return fail("EnvironmentError", "reading environment: %v", err)
+	}
+	if env.Spec.Project != app.Spec.Project {
+		return fail("EnvironmentDenied", "environment %q belongs to project %q, not to %q", env.Name, env.Spec.Project, app.Spec.Project)
+	}
+	if env.Spec.Cluster == "" {
+		return fail("EnvironmentIncomplete", "environment %q has no cluster", env.Name)
+	}
+	want := gitopsv1alpha1.ApplicationDestination{Cluster: env.Spec.Cluster, Namespace: env.Spec.Namespace}
+	if app.Spec.Destination == want {
+		return nil
+	}
+	orig := app.DeepCopy()
+	app.Spec.Destination = want
+	if err := r.Patch(ctx, app, client.MergeFrom(orig)); err != nil {
+		return fail("EnvironmentError", "updating the destination: %v", err)
+	}
+	return nil
+}
+
 func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1alpha1.Application, manual bool) *reasonError {
+	if rerr := r.followEnvironment(ctx, app); rerr != nil {
+		return rerr
+	}
 	spec := app.Spec
 
 	// 1. Project rules.
@@ -598,8 +633,25 @@ func (r *ApplicationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// instead of at their next resync.
 		Watches(&gitopsv1alpha1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.applicationsOfCluster),
 			builder.WithPredicates(connectionChanged())).
+		// An environment that moves takes its applications with it.
+		Watches(&gitopsv1alpha1.Environment{}, handler.EnqueueRequestsFromMapFunc(r.applicationsOfEnvironment)).
 		Named("application").
 		Complete(r)
+}
+
+// applicationsOfEnvironment maps an Environment to the applications deployed to it.
+func (r *ApplicationReconciler) applicationsOfEnvironment(ctx context.Context, obj client.Object) []reconcile.Request {
+	var apps gitopsv1alpha1.ApplicationList
+	if err := r.List(ctx, &apps, client.InNamespace(obj.GetNamespace())); err != nil {
+		return nil
+	}
+	var out []reconcile.Request
+	for i := range apps.Items {
+		if apps.Items[i].Spec.Environment == obj.GetName() {
+			out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&apps.Items[i])})
+		}
+	}
+	return out
 }
 
 // connectionChanged lets through the events in which a Cluster connected or disconnected.

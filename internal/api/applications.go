@@ -52,10 +52,28 @@ func (s *Server) checkApplication(ctx context.Context, project *gitopsv1alpha1.P
 	spec.Source.Repository = strings.TrimSpace(spec.Source.Repository)
 	spec.Source.Path = strings.TrimSpace(spec.Source.Path)
 	spec.Source.TargetRevision = strings.TrimSpace(spec.Source.TargetRevision)
+	spec.Environment = strings.TrimSpace(spec.Environment)
+	if spec.Environment != "" {
+		// The environment says where to deploy: what came in the destination is not used.
+		var env gitopsv1alpha1.Environment
+		if err := s.Client.Get(ctx, types.NamespacedName{Namespace: project.Namespace, Name: spec.Environment}, &env); err != nil {
+			if apierrors.IsNotFound(err) {
+				return &fieldError{"the environment " + spec.Environment + " does not exist"}
+			}
+			return err
+		}
+		if env.Spec.Project != project.Name {
+			return &fieldError{"the environment " + spec.Environment + " belongs to another project"}
+		}
+		spec.Destination = gitopsv1alpha1.ApplicationDestination{Cluster: env.Spec.Cluster, Namespace: env.Spec.Namespace}
+	}
 	spec.Destination.Cluster = strings.TrimSpace(spec.Destination.Cluster)
 	spec.Destination.Namespace = strings.TrimSpace(spec.Destination.Namespace)
-	if spec.Source.Repository == "" || spec.Destination.Cluster == "" {
-		return &fieldError{"choose the repository and the cluster of the application"}
+	if spec.Source.Repository == "" || (spec.Destination.Cluster == "" && spec.Environment == "") {
+		return &fieldError{"choose the repository and the environment or the cluster of the application"}
+	}
+	if spec.Destination.Cluster == "" {
+		return &fieldError{"the environment " + spec.Environment + " has no cluster"}
 	}
 	if spec.Destination.Namespace != "" {
 		if errs := validation.IsDNS1123Label(spec.Destination.Namespace); len(errs) > 0 {

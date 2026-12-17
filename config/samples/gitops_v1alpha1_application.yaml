@@ -8,9 +8,9 @@ spec:
     repository: shop-config
     path: apps/api/overlays/dev
     targetRevision: main
-  destination:
-    cluster: dev
-    namespace: shop
+  # The cluster and the namespace come from the environment. For an application outside any
+  # environment, use destination: {cluster: dev, namespace: shop} instead.
+  environment: dev
   syncPolicy:
     automated:
       prune: true

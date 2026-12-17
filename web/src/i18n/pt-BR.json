@@ -135,7 +135,13 @@
       "deleted": "Aplicação {{name}} excluída",
       "deleteTitle": "Excluir {{name}}?",
       "deleteTextKeep": "A aplicação some, mas o que ela implantou continua no cluster.",
-      "deleteTextRemove": "A aplicação some e o que ela implantou é removido do cluster. Um namespace que ela criou continua."
+      "deleteTextRemove": "A aplicação some e o que ela implantou é removido do cluster. Um namespace que ela criou continua.",
+      "target": "Onde fazer o deploy",
+      "targetOther": "Outro destino (cluster e namespace)",
+      "targetHint": "Faz o deploy em {{cluster}} / {{namespace}}, como o ambiente define.",
+      "targetAllNamespaces": "os namespaces dos manifestos",
+      "targetNone": "Este projeto ainda não tem ambientes. Crie um no projeto, ou escolha o cluster e o namespace aqui.",
+      "targetOtherHint": "Escolha o cluster e o namespace manualmente, para uma aplicação que não faz parte de um ambiente."
     }
   },
   "pipelines": {

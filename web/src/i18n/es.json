@@ -135,7 +135,13 @@
       "deleted": "Aplicación {{name}} eliminada",
       "deleteTitle": "¿Eliminar {{name}}?",
       "deleteTextKeep": "La aplicación desaparece, pero lo que desplegó sigue en el clúster.",
-      "deleteTextRemove": "La aplicación desaparece y lo que desplegó se quita del clúster. Un namespace que creó se queda."
+      "deleteTextRemove": "La aplicación desaparece y lo que desplegó se quita del clúster. Un namespace que creó se queda.",
+      "target": "Dónde desplegar",
+      "targetOther": "Otro destino (clúster y namespace)",
+      "targetHint": "Despliega en {{cluster}} / {{namespace}}, como define el entorno.",
+      "targetAllNamespaces": "los namespaces de los manifiestos",
+      "targetNone": "Este proyecto aún no tiene entornos. Crea uno en el proyecto, o elige aquí el clúster y el namespace.",
+      "targetOtherHint": "Elige el clúster y el namespace a mano, para una aplicación que no forma parte de un entorno."
     }
   },
   "pipelines": {
