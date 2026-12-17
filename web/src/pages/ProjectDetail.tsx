@@ -42,8 +42,8 @@ export function ProjectDetail() {
       {p.spec.description && <p className="lede">{p.spec.description}</p>}
       <nav className="ptabs" aria-label={t('projects.tabsLabel')}>
         <NavLink to={base} end className="ptab">{t('projects.tabOverview')}</NavLink>
-        <NavLink to={`${base}/environments`} className="ptab">{t('nav.environments')}</NavLink>
-        <NavLink to={`${base}/pipelines`} className="ptab">{t('nav.pipelines')}{waiting > 0 && <span className="ptab__n" aria-label={t('nav.needAttention', { count: waiting })}>{waiting}</span>}</NavLink>
+        <NavLink to={`${base}/environments`} className="ptab"><Icon name="layers" size={15} />{t('nav.environments')}</NavLink>
+        <NavLink to={`${base}/pipelines`} className="ptab"><Icon name="pipelines" size={15} />{t('nav.pipelines')}{waiting > 0 && <span className="ptab__n" aria-label={t('nav.needAttention', { count: waiting })}>{waiting}</span>}</NavLink>
       </nav>
       <Outlet context={{ project: p, canEdit: Boolean(canEdit) } satisfies ProjectContext} />
       {editing && <ProjectDialog project={p} hubAdmin={me.data?.admin === true} onClose={() => setEditing(false)} />}
