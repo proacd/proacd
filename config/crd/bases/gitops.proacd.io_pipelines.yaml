@@ -73,6 +73,27 @@ spec:
                   to.
                 minLength: 1
                 type: string
+              pullRequest:
+                description: pullRequest says how the pull requests of the PullRequest
+                  strategy are opened.
+                properties:
+                  secretRef:
+                    description: |-
+                      secretRef names a Secret, in the namespace of the pipeline, whose key "token" is an access token of the Git
+                      host (GitHub or GitLab) allowed to open pull requests in the repository. Without it, the credentials of the
+                      Repository are used, which works when they are a token and fails when they are an SSH key.
+                    properties:
+                      key:
+                        description: key is the key inside the Secret.
+                        type: string
+                      name:
+                        description: name is the Secret name.
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                type: object
               repository:
                 description: repository is the Repository where promotions are written.
                 minLength: 1

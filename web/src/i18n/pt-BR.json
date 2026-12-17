@@ -242,7 +242,11 @@
       "waitHint": "Quanto tempo a mudança precisa estar saudável no estágio anterior antes. 0 promove na hora.",
       "waitUnitHours": "horas",
       "waitUnitDays": "dias",
-      "waitUnit": "Unidade da espera"
+      "waitUnit": "Unidade da espera",
+      "forgeToken": "Token do Git (GitHub/GitLab)",
+      "forgeTokenKept": "Há um token salvo. Digite para trocá-lo",
+      "forgeTokenHint": "Um token de acesso do GitHub ou do GitLab que possa abrir pull requests no repositório. Deixe vazio para usar o token do próprio repositório; é necessário quando o repositório usa chave SSH.",
+      "forgeTokenRemove": "Remover o token salvo"
     },
     "promoteNow": "Promover agora",
     "promoteIn": "Promove em {{time}}",

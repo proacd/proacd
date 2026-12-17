@@ -155,6 +155,51 @@ describe('PipelineDialog', () => {
     expect(body.spec.stages.map((s: { name: string; requireHealthy?: boolean }) => [s.name, s.requireHealthy])).toEqual([['stg', undefined], ['dev', false]])
   })
 
+  describe('the token of the Git host', () => {
+    const existing = (withToken: boolean): Pipeline => ({
+      metadata: { namespace: 'default', name: 'shop', resourceVersion: '7' },
+      spec: {
+        project: 'shop', repository: 'shop-config', branch: 'main', strategy: 'PullRequest', files: ['image.yaml'],
+        pullRequest: withToken ? { secretRef: { name: 'shop-pull-request' } } : undefined,
+        stages: [{ name: 'dev', environment: 'shop-dev', path: 'envs/dev' }, { name: 'stg', environment: 'shop-stg', path: 'envs/stg' }],
+      },
+    })
+
+    it('is asked for only with the PullRequest strategy, and sent when typed', async () => {
+      updatePipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })
+      const dialog = await setup(existing(false))
+      expect(within(dialog).getByLabelText('Token of the Git host')).toHaveAttribute('type', 'password')
+      await userEvent.type(within(dialog).getByLabelText('Token of the Git host'), 'glpat-abc')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(updatePipeline).toHaveBeenCalled())
+      const body = updatePipeline.mock.calls[0][2]
+      expect(body.pullRequestToken).toBe('glpat-abc')
+      expect(body.removePullRequestToken).toBeUndefined()
+    })
+
+    it('is hidden with the Commit strategy', async () => {
+      const pipeline = existing(false)
+      pipeline.spec.strategy = 'Commit'
+      const dialog = await setup(pipeline)
+      expect(within(dialog).queryByLabelText('Token of the Git host')).not.toBeInTheDocument()
+    })
+
+    it('says a token is saved, sends nothing when left alone, and can remove it', async () => {
+      updatePipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })
+      const dialog = await setup(existing(true))
+      expect(within(dialog).getByLabelText('Token of the Git host')).toHaveAttribute('placeholder', 'A token is saved. Type to replace it')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(updatePipeline).toHaveBeenCalledTimes(1))
+      expect(updatePipeline.mock.calls[0][2].pullRequestToken).toBeUndefined()
+      expect(updatePipeline.mock.calls[0][2].removePullRequestToken).toBeUndefined()
+
+      await userEvent.click(within(dialog).getByLabelText('Remove the saved token'))
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(updatePipeline).toHaveBeenCalledTimes(2))
+      expect(updatePipeline.mock.calls[1][2].removePullRequestToken).toBe(true)
+    })
+  })
+
   it('creates an environment from the form and uses it in a stage', async () => {
     createEnvironment.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop-qa' }, spec: { project: 'shop' } })
     const dialog = await setup()

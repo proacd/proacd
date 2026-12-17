@@ -104,6 +104,8 @@ export interface Pipeline {
     layout?: 'Directory' | 'File'
     files?: string[]
     strategy?: 'Commit' | 'PullRequest'
+    /** The Secret that holds the token of the Git host to open pull requests; the token itself is never sent. */
+    pullRequest?: { secretRef?: { name: string } }
     /** Frozen: nothing is promoted while it is true. */
     paused?: boolean
     stages: Stage[]
@@ -115,6 +117,9 @@ export interface PipelineInput {
   name?: string
   spec: Pipeline['spec']
   resourceVersion?: string
+  /** An access token of the Git host to open pull requests: only written, never read back. */
+  pullRequestToken?: string
+  removePullRequestToken?: boolean
 }
 
 export interface EnvironmentInput {

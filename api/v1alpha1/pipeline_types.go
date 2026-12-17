@@ -64,6 +64,10 @@ type PipelineSpec struct {
 	// +optional
 	Strategy string `json:"strategy,omitempty"`
 
+	// pullRequest says how the pull requests of the PullRequest strategy are opened.
+	// +optional
+	PullRequest *PullRequestSettings `json:"pullRequest,omitempty"`
+
 	// paused freezes the pipeline: nothing is promoted into any stage while it is true. Applications keep
 	// syncing; only promotions stop. Use it during an incident.
 	// +optional
@@ -75,6 +79,15 @@ type PipelineSpec struct {
 	// +listMapKey=name
 	// +required
 	Stages []Stage `json:"stages"`
+}
+
+// PullRequestSettings configures the opening of pull requests (GitHub) and merge requests (GitLab).
+type PullRequestSettings struct {
+	// secretRef names a Secret, in the namespace of the pipeline, whose key "token" is an access token of the Git
+	// host (GitHub or GitLab) allowed to open pull requests in the repository. Without it, the credentials of the
+	// Repository are used, which works when they are a token and fails when they are an SSH key.
+	// +optional
+	SecretRef *SecretReference `json:"secretRef,omitempty"`
 }
 
 // Stage is one step of a Pipeline.

@@ -65,6 +65,10 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const [repository, setRepository] = useState(spec?.repository ?? '')
   const [branch, setBranch] = useState(spec?.branch ?? 'main')
   const [strategy, setStrategy] = useState<'Commit' | 'PullRequest'>(spec?.strategy ?? 'Commit')
+  // The token of the Git host is never sent back: only whether the pipeline has one.
+  const hasToken = Boolean(spec?.pullRequest?.secretRef)
+  const [forgeToken, setForgeToken] = useState('')
+  const [removeToken, setRemoveToken] = useState(false)
   const [layout, setLayout] = useState<'Directory' | 'File'>(spec?.layout ?? 'Directory')
   const [files, setFiles] = useState<string[]>(spec?.files ?? ['image.yaml'])
   const [stages, setStages] = useState<StageForm[]>((spec?.stages ?? []).map(fromStage))
@@ -119,6 +123,8 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
       })),
     },
     resourceVersion: pipeline?.metadata.resourceVersion,
+    pullRequestToken: strategy === 'PullRequest' && forgeToken.trim() ? forgeToken.trim() : undefined,
+    removePullRequestToken: hasToken && removeToken && !forgeToken.trim() ? true : undefined,
   })
   const done = (message: string) => {
     void qc.invalidateQueries({ queryKey: ['pipelines'] })
@@ -202,6 +208,24 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
           />
           <small className="muted">{t(strategy === 'Commit' ? 'pipelines.form.strategyCommitHint' : 'pipelines.form.strategyPullRequestHint')}</small>
         </div>
+
+        {strategy === 'PullRequest' && (
+          <div className="field">
+            <label htmlFor="forge-token">{t('pipelines.form.forgeToken')}</label>
+            <input
+              id="forge-token" type="password" value={forgeToken} onChange={(e) => setForgeToken(e.target.value)}
+              autoComplete="new-password" spellCheck={false} maxLength={2048}
+              placeholder={hasToken && !removeToken ? t('pipelines.form.forgeTokenKept') : ''}
+            />
+            <small className="muted">{t('pipelines.form.forgeTokenHint')}</small>
+            {hasToken && (
+              <label className="check">
+                <input type="checkbox" checked={removeToken} onChange={(e) => setRemoveToken(e.target.checked)} />
+                <span>{t('pipelines.form.forgeTokenRemove')}</span>
+              </label>
+            )}
+          </div>
+        )}
 
         <div className="field">
           <span>{t('pipelines.form.layout')}</span>

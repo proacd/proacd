@@ -242,7 +242,11 @@
       "waitHint": "How long the change must be healthy in the previous stage first. 0 promotes at once.",
       "waitUnitHours": "hours",
       "waitUnitDays": "days",
-      "waitUnit": "Unit of the wait"
+      "waitUnit": "Unit of the wait",
+      "forgeToken": "Token of the Git host",
+      "forgeTokenKept": "A token is saved. Type to replace it",
+      "forgeTokenHint": "A GitHub or GitLab access token that may open pull requests in the repository. Leave it empty to use the repository's own token; it is needed when the repository uses an SSH key.",
+      "forgeTokenRemove": "Remove the saved token"
     },
     "promoteNow": "Promote now",
     "promoteIn": "Promotes in {{time}}",

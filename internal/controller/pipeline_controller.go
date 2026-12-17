@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -241,6 +242,8 @@ type pipelineRun struct {
 
 	repo     gitopsv1alpha1.Repository
 	newForge func(forge.Options) (forge.Client, error)
+	// forgeToken is the token of the pipeline for the Git host; empty means the credentials of the repository.
+	forgeToken string
 
 	now time.Time
 	old map[string]gitopsv1alpha1.StageStatus // what the last reconciliation saw, by stage name
@@ -281,6 +284,24 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		return nil, fail("RepositoryError", "%v", err)
 	}
 
+	forgeToken := ""
+	if ref := spec.PullRequest; ref != nil && ref.SecretRef != nil && spec.Strategy == strategyPullRequest {
+		var secret corev1.Secret
+		if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: ref.SecretRef.Name}, &secret); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, fail("PullRequestTokenNotFound", "the Secret %q with the token for pull requests was not found", ref.SecretRef.Name)
+			}
+			return nil, fail("PullRequestTokenError", "reading the Secret %q: %v", ref.SecretRef.Name, err)
+		}
+		key := ref.SecretRef.Key
+		if key == "" {
+			key = defaultTokenKey
+		}
+		if forgeToken = strings.TrimSpace(string(secret.Data[key])); forgeToken == "" {
+			return nil, fail("PullRequestTokenEmpty", "the Secret %q has no %q for pull requests", ref.SecretRef.Name, key)
+		}
+	}
+
 	envs := make([]gitopsv1alpha1.Environment, len(spec.Stages))
 	for i, st := range spec.Stages {
 		if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: st.Environment}, &envs[i]); err != nil {
@@ -305,7 +326,8 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		gitOpts: git.Options{URL: repo.Spec.URL, Auth: auth, InsecureSkipTLSVerify: repo.Spec.InsecureSkipTLSVerify},
 		branch:  spec.Branch,
 		repo:    repo, newForge: r.Forge,
-		now: r.clock(), old: map[string]gitopsv1alpha1.StageStatus{},
+		forgeToken: forgeToken,
+		now:        r.clock(), old: map[string]gitopsv1alpha1.StageStatus{},
 	}
 	for _, s := range p.Status.Stages {
 		run.old[s.Name] = s
@@ -564,8 +586,8 @@ func (run *pipelineRun) followPullRequest(st *gitopsv1alpha1.StageStatus, from, 
 	st.Phase, st.Branch = PhasePromoting, branch
 	manual := fmt.Sprintf("Pushed %s to branch %s; open a pull request into %s", files, branch, run.branch)
 
-	token := ""
-	if a := run.gitOpts.Auth; a != nil {
+	token := run.forgeToken
+	if a := run.gitOpts.Auth; token == "" && a != nil {
 		if token = a.Token; token == "" {
 			token = a.Password
 		}

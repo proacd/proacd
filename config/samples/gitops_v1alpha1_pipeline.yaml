@@ -15,6 +15,11 @@ spec:
   files:
     - image.yaml
   strategy: Commit
+  # With strategy: PullRequest, the hub opens the pull request with the token of the Repository. A repository that
+  # uses an SSH key has none, so give the pipeline its own: a Secret of this namespace with the key "token".
+  # pullRequest:
+  #   secretRef:
+  #     name: shop-api-pull-request
   # paused: true freezes the pipeline: nothing is promoted until it is false again (proa pipeline pause|resume).
   stages:
     - name: dev

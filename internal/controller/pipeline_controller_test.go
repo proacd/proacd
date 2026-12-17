@@ -26,6 +26,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -519,6 +520,42 @@ var _ = Describe("Pipeline Controller", func() {
 			e, _ := prPipeline()
 			Expect(e.forge.options.RepoURL).To(Equal("https://example.com/r.git"))
 			Expect(e.forge.options.Token).To(BeEmpty(), "this repository has no credentials")
+		})
+
+		Context("with a token of the pipeline", func() {
+			withToken := func(secret *corev1.Secret) (*env, *gitopsv1alpha1.Pipeline) {
+				e := setup()
+				e.forge = &fakeForge{}
+				healthyAll(e, "sha-1")
+				if secret != nil {
+					secret.Namespace = ProjectNamespace(e.id)
+					Expect(k8sClient.Create(ctx, secret)).To(Succeed())
+					DeferCleanup(func() { _ = k8sClient.Delete(ctx, secret) })
+				}
+				pipeline(e, func(p *gitopsv1alpha1.Pipeline) {
+					p.Spec.Strategy = "PullRequest"
+					p.Spec.PullRequest = &gitopsv1alpha1.PullRequestSettings{SecretRef: &gitopsv1alpha1.SecretReference{Name: "forge-token"}}
+				})
+				return e, reconcilePipeline(e)
+			}
+
+			It("opens the request with it, instead of the credentials of the repository", func() {
+				e, p := withToken(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "forge-token"}, Data: map[string][]byte{"token": []byte(" glpat-pipeline\n")}})
+				Expect(e.forge.options.Token).To(Equal("glpat-pipeline"))
+				Expect(stage(p, "stg").PullRequest).To(Equal("https://git.example/mr/1"))
+			})
+
+			It("says when the Secret does not exist", func() {
+				_, p := withToken(nil)
+				ready := meta.FindStatusCondition(p.Status.Conditions, ConditionReady)
+				Expect(ready.Status).To(Equal(metav1.ConditionFalse))
+				Expect(ready.Reason).To(Equal("PullRequestTokenNotFound"))
+			})
+
+			It("says when the Secret has no token", func() {
+				_, p := withToken(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "forge-token"}, Data: map[string][]byte{"other": []byte("x")}})
+				Expect(meta.FindStatusCondition(p.Status.Conditions, ConditionReady).Reason).To(Equal("PullRequestTokenEmpty"))
+			})
 		})
 
 		It("reports a merge request closed without merging", func() {

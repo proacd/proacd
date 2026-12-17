@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
@@ -37,6 +39,77 @@ type pipelineBody struct {
 	Name            string                      `json:"name,omitempty"`
 	Spec            gitopsv1alpha1.PipelineSpec `json:"spec"`
 	ResourceVersion string                      `json:"resourceVersion,omitempty"`
+
+	// PullRequestToken is an access token of the Git host (GitHub or GitLab) to open pull requests. It is only
+	// written: the hub keeps it in a Secret of the pipeline and never sends it back.
+	PullRequestToken string `json:"pullRequestToken,omitempty"`
+	// RemovePullRequestToken drops the token the pipeline keeps, so the credentials of the repository are used.
+	RemovePullRequestToken bool `json:"removePullRequestToken,omitempty"`
+}
+
+// forgeSecretSuffix names the Secret the hub keeps for the token of a pipeline.
+const forgeSecretSuffix = "-pull-request"
+
+const maxTokenLength = 2048
+
+// checkForgeToken cleans the token typed and refuses what cannot be one, which is usually a bad paste.
+func checkForgeToken(token string) (string, error) {
+	token = strings.TrimSpace(token)
+	switch {
+	case len(token) > maxTokenLength:
+		return "", &fieldError{"the token is too long"}
+	case strings.ContainsAny(token, " \t\r\n"):
+		return "", &fieldError{"the token cannot have spaces or line breaks: paste only the token"}
+	}
+	return token, nil
+}
+
+// forgeSecretOf finds the Secret the hub keeps for a pipeline. It is nil when there is none, and an error when a
+// Secret of that name exists but is not one ProaCD made, which is never overwritten.
+func (s *Server) forgeSecretOf(ctx context.Context, p *gitopsv1alpha1.Pipeline) (*corev1.Secret, error) {
+	var secret corev1.Secret
+	switch err := s.Client.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: p.Name + forgeSecretSuffix}, &secret); {
+	case apierrors.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case !metav1.IsControlledBy(&secret, p):
+		// A pipeline that is not created yet has no UID, so nothing can be controlled by it: any Secret there is foreign.
+		return nil, &fieldError{"a Secret named " + secret.Name + " already exists and is not kept by ProaCD: use another name for the pipeline"}
+	}
+	return &secret, nil
+}
+
+// saveForgeSecret writes the token in the Secret of the pipeline, owned by it so that it goes away with it.
+func (s *Server) saveForgeSecret(ctx context.Context, p *gitopsv1alpha1.Pipeline, existing *corev1.Secret, token string) error {
+	data := map[string][]byte{keyToken: []byte(token)}
+	if existing != nil {
+		existing.Data = data
+		return s.Client.Update(ctx, existing)
+	}
+	secret := corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: p.Name + forgeSecretSuffix, Namespace: p.Namespace}, Data: data}
+	if err := controllerutil.SetControllerReference(p, &secret, s.Client.Scheme()); err != nil {
+		return err
+	}
+	return s.Client.Create(ctx, &secret)
+}
+
+func (s *Server) dropForgeSecret(ctx context.Context, p *gitopsv1alpha1.Pipeline) {
+	if secret, err := s.forgeSecretOf(ctx, p); err == nil && secret != nil {
+		_ = s.Client.Delete(ctx, secret)
+	}
+}
+
+// forgeSettings is what the pipeline keeps about its token after this request: the one it has, a new one, or none.
+// What the client sends in spec.pullRequest is not used, so a token cannot point at another Secret.
+func forgeSettings(p *gitopsv1alpha1.Pipeline, in *pipelineBody, token string) *gitopsv1alpha1.PullRequestSettings {
+	switch {
+	case token != "":
+		return &gitopsv1alpha1.PullRequestSettings{SecretRef: &gitopsv1alpha1.SecretReference{Name: p.Name + forgeSecretSuffix}}
+	case in.RemovePullRequestToken:
+		return nil
+	}
+	return p.Spec.PullRequest
 }
 
 // cleanRelativePath makes a directory of a repository safe to store: relative, with no way out of the checkout.
@@ -331,10 +404,29 @@ func (s *Server) createPipeline(w http.ResponseWriter, r *http.Request) {
 		s.rejected(w, err)
 		return
 	}
+	token, err := checkForgeToken(in.PullRequestToken)
+	if err != nil {
+		s.rejected(w, err)
+		return
+	}
 	p := &gitopsv1alpha1.Pipeline{ObjectMeta: metav1.ObjectMeta{Name: in.Name, Namespace: ns}, Spec: in.Spec}
+	p.Spec.PullRequest = forgeSettings(&gitopsv1alpha1.Pipeline{ObjectMeta: p.ObjectMeta}, &in, token)
+	if token != "" {
+		if _, err := s.forgeSecretOf(r.Context(), p); err != nil {
+			s.rejected(w, err)
+			return
+		}
+	}
 	if err := s.Client.Create(r.Context(), p); err != nil {
 		failed(w, err, "the pipeline")
 		return
+	}
+	if token != "" {
+		if err := s.saveForgeSecret(r.Context(), p, nil, token); err != nil {
+			_ = s.Client.Delete(r.Context(), p)
+			writeError(w, http.StatusInternalServerError, "could not keep the token, so the pipeline was not created")
+			return
+		}
 	}
 	s.audit(r, "Created Pipeline", "pipeline", p.Name, "project", project.Name)
 	clean(&p.ObjectMeta)
@@ -381,6 +473,19 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 		s.rejected(w, err)
 		return
 	}
+	token, err := checkForgeToken(in.PullRequestToken)
+	if err != nil {
+		s.rejected(w, err)
+		return
+	}
+	var secret *corev1.Secret
+	if token != "" {
+		if secret, err = s.forgeSecretOf(r.Context(), p); err != nil {
+			s.rejected(w, err)
+			return
+		}
+	}
+	in.Spec.PullRequest = forgeSettings(p, &in, token)
 	p.Spec = in.Spec
 	if in.ResourceVersion != "" {
 		p.ResourceVersion = in.ResourceVersion
@@ -388,6 +493,15 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 	if err := s.Client.Update(r.Context(), p); err != nil {
 		failed(w, err, "the pipeline")
 		return
+	}
+	switch {
+	case token != "":
+		if err := s.saveForgeSecret(r.Context(), p, secret, token); err != nil {
+			writeError(w, http.StatusInternalServerError, "the pipeline was saved, but the token could not be kept")
+			return
+		}
+	case in.RemovePullRequestToken:
+		s.dropForgeSecret(r.Context(), p)
 	}
 	s.audit(r, "Updated Pipeline", "pipeline", p.Name)
 	clean(&p.ObjectMeta)
@@ -403,6 +517,7 @@ func (s *Server) deletePipeline(w http.ResponseWriter, r *http.Request) {
 		failed(w, err, "the pipeline")
 		return
 	}
+	s.dropForgeSecret(r.Context(), p)
 	s.audit(r, "Deleted Pipeline", "pipeline", p.Name)
 	w.WriteHeader(http.StatusNoContent)
 }

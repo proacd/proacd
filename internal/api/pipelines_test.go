@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -192,4 +193,129 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 	if code, _ := h.do(t, "DELETE", envs+"/shop-dev-env", pam, nil); code != http.StatusNoContent {
 		t.Errorf("delete env after: %d", code)
 	}
+}
+
+func TestPipelineKeepsTheTokenOfTheGitHostInASecret(t *testing.T) {
+	h := newHub(t)
+	pam, dana := h.as(t, "pam"), h.as(t, "dana")
+	for _, n := range []string{"dev", "stg"} {
+		if code, out := h.do(t, "POST", envs, pam, map[string]any{"name": "shop-" + n + "-env", "spec": envSpec("shop", "dev", "shop")}); code != http.StatusCreated {
+			t.Fatal(code, out)
+		}
+	}
+	spec := func() map[string]any {
+		s := pipelineSpec(stage("dev", "shop-dev-env"), stage("stg", "shop-stg-env"))
+		s["strategy"] = "PullRequest"
+		return s
+	}
+	secretKey := types.NamespacedName{Namespace: shopNS, Name: "shop-pull-request"}
+	token := func() string {
+		var secret corev1.Secret
+		if err := h.c.Get(t.Context(), secretKey, &secret); err != nil {
+			return ""
+		}
+		return string(secret.Data["token"])
+	}
+	settings := func() *gitopsv1alpha1.PullRequestSettings {
+		var p gitopsv1alpha1.Pipeline
+		if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop"}, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p.Spec.PullRequest
+	}
+
+	t.Run("a token with spaces is refused", func(t *testing.T) {
+		if code, _ := h.do(t, "POST", pipelines, pam, map[string]any{"name": "shop", "spec": spec(), "pullRequestToken": "glpat abc"}); code != http.StatusBadRequest {
+			t.Errorf("status = %d", code)
+		}
+	})
+	t.Run("a developer cannot set it", func(t *testing.T) {
+		if code, _ := h.do(t, "POST", pipelines, dana, map[string]any{"name": "shop", "spec": spec(), "pullRequestToken": "glpat-abc"}); code != http.StatusForbidden {
+			t.Errorf("status = %d", code)
+		}
+	})
+
+	t.Run("it is kept in a Secret and never sent back", func(t *testing.T) {
+		code, out := h.do(t, "POST", pipelines, pam, map[string]any{"name": "shop", "spec": spec(), "pullRequestToken": "  glpat-abc\n"})
+		if code != http.StatusCreated {
+			t.Fatalf("create: %d %v", code, out)
+		}
+		if strings.Contains(toJSON(out), "glpat") {
+			t.Errorf("the answer carries the token: %v", out)
+		}
+		if got := token(); got != "glpat-abc" {
+			t.Errorf("token = %q", got)
+		}
+		if ref := settings(); ref == nil || ref.SecretRef == nil || ref.SecretRef.Name != "shop-pull-request" {
+			t.Errorf("settings = %+v", ref)
+		}
+	})
+
+	t.Run("saving without a token keeps the one that is there", func(t *testing.T) {
+		if code, out := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": spec()}); code != http.StatusOK {
+			t.Fatalf("update: %d %v", code, out)
+		}
+		if token() != "glpat-abc" || settings() == nil {
+			t.Errorf("token = %q, settings = %+v", token(), settings())
+		}
+	})
+
+	t.Run("a spec that points at another Secret is not followed", func(t *testing.T) {
+		s := spec()
+		s["pullRequest"] = map[string]any{"secretRef": map[string]any{"name": "somebody-elses"}}
+		if code, out := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": s}); code != http.StatusOK {
+			t.Fatalf("update: %d %v", code, out)
+		}
+		if ref := settings(); ref == nil || ref.SecretRef.Name != "shop-pull-request" {
+			t.Errorf("settings = %+v", ref)
+		}
+	})
+
+	t.Run("a new token replaces it", func(t *testing.T) {
+		if code, out := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": spec(), "pullRequestToken": "glpat-new"}); code != http.StatusOK {
+			t.Fatalf("update: %d %v", code, out)
+		}
+		if got := token(); got != "glpat-new" {
+			t.Errorf("token = %q", got)
+		}
+	})
+
+	t.Run("it can be removed", func(t *testing.T) {
+		if code, out := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": spec(), "removePullRequestToken": true}); code != http.StatusOK {
+			t.Fatalf("update: %d %v", code, out)
+		}
+		if token() != "" || settings() != nil {
+			t.Errorf("token = %q, settings = %+v", token(), settings())
+		}
+	})
+
+	t.Run("a Secret ProaCD did not make is never overwritten", func(t *testing.T) {
+		foreign := &corev1.Secret{ObjectMeta: secretMeta(secretKey), Data: map[string][]byte{"token": []byte("not-ours")}}
+		if err := h.c.Create(t.Context(), foreign); err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": spec(), "pullRequestToken": "glpat-x"}); code != http.StatusBadRequest {
+			t.Errorf("status = %d", code)
+		}
+		if token() != "not-ours" {
+			t.Errorf("token = %q", token())
+		}
+		_ = h.c.Delete(t.Context(), foreign)
+	})
+
+	t.Run("it goes away with the pipeline", func(t *testing.T) {
+		if code, _ := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": spec(), "pullRequestToken": "glpat-again"}); code != http.StatusOK {
+			t.Fatal(code)
+		}
+		if code, _ := h.do(t, "DELETE", pipelines+"/shop", pam, nil); code != http.StatusNoContent {
+			t.Fatal(code)
+		}
+		if token() != "" {
+			t.Errorf("the Secret is still there")
+		}
+	})
+}
+
+func secretMeta(key types.NamespacedName) metav1.ObjectMeta {
+	return metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}
 }
