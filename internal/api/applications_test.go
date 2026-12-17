@@ -11,7 +11,11 @@ import (
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 )
 
-const shopApps = "/api/v1/namespaces/default/applications"
+// What a project holds lives in a namespace of its own; what the hub shares lives in hubNS.
+const (
+	shopNS   = "proj-shop"
+	shopApps = "/api/v1/namespaces/" + shopNS + "/applications"
+)
 
 func shopApp(name string) map[string]any {
 	return map[string]any{
@@ -32,7 +36,7 @@ func TestProjectAdministratorsCreateApplications(t *testing.T) {
 		t.Fatalf("create: %d %v", code, out)
 	}
 	var app gitopsv1alpha1.Application
-	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-dev"}, &app); err != nil {
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop-dev"}, &app); err != nil {
 		t.Fatal(err)
 	}
 	if app.Spec.Source.Path != "envs/dev" || app.Spec.SyncPolicy == nil || !app.Spec.SyncPolicy.CreateNamespace {
@@ -66,7 +70,7 @@ func TestOthersDoNotCreateApplications(t *testing.T) {
 func TestApplicationsTakeTheDestinationOfTheirEnvironment(t *testing.T) {
 	h := newHub(t)
 	pam := h.as(t, "pam")
-	envs := "/api/v1/namespaces/default/environments"
+	envs := "/api/v1/namespaces/" + shopNS + "/environments"
 	if code, out := h.do(t, "POST", envs, pam, map[string]any{"name": "shop-dev-env", "spec": envSpec("shop", "dev", "shop")}); code != http.StatusCreated {
 		t.Fatalf("environment: %d %v", code, out)
 	}
@@ -81,14 +85,14 @@ func TestApplicationsTakeTheDestinationOfTheirEnvironment(t *testing.T) {
 		t.Fatalf("create: %d %v", code, out)
 	}
 	var app gitopsv1alpha1.Application
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-env"}, &app)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop-env"}, &app)
 	if app.Spec.Environment != "shop-dev-env" || app.Spec.Destination.Cluster != "dev" || app.Spec.Destination.Namespace != "shop" {
 		t.Fatalf("spec = %+v", app.Spec)
 	}
 	if code, out := h.do(t, "POST", shopApps, pam, withEnv("shop-ghost", "ghost")); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "environment ghost does not exist") {
 		t.Fatalf("a missing environment: %d %v", code, out)
 	}
-	foreign := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "foreign", Namespace: "default"}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret", Cluster: "dev"}}
+	foreign := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "foreign", Namespace: shopNS}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret", Cluster: "dev"}}
 	if err := h.c.Create(t.Context(), foreign); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +118,7 @@ func TestApplicationsSayHowTheyAreApplied(t *testing.T) {
 		t.Fatalf("helm: %d %s", code, msg)
 	}
 	var app gitopsv1alpha1.Application
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-helm"}, &app)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop-helm"}, &app)
 	if app.Spec.Source.Type != "Helm" || app.Spec.Source.Helm == nil || app.Spec.Source.Helm.ReleaseName != "shop" ||
 		len(app.Spec.Source.Helm.ValueFiles) != 1 || app.Spec.Source.Helm.ValueFiles[0] != "values-dev.yaml" {
 		t.Fatalf("source = %+v", app.Spec.Source)
@@ -126,7 +130,7 @@ func TestApplicationsSayHowTheyAreApplied(t *testing.T) {
 	}); code != http.StatusCreated {
 		t.Fatalf("kustomize: %d %s", code, msg)
 	}
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-kust"}, &app)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop-kust"}, &app)
 	if app.Spec.Source.Helm != nil {
 		t.Errorf("helm kept: %+v", app.Spec.Source.Helm)
 	}
@@ -186,7 +190,7 @@ func TestRepositoriesAndClustersMustExist(t *testing.T) {
 	// The hub administrator may use any repository and cluster, but they must exist.
 	proj := h.c
 	var p gitopsv1alpha1.Project
-	if err := proj.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop"}, &p); err != nil {
+	if err := proj.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &p); err != nil {
 		t.Fatal(err)
 	}
 	p.Spec.SourceRepositories = []string{"*"}
@@ -220,7 +224,7 @@ func TestChangingAndDeletingApplications(t *testing.T) {
 		t.Fatalf("update: %d %v", code, out)
 	}
 	var app gitopsv1alpha1.Application
-	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-dev"}, &app); err != nil || app.Spec.Source.TargetRevision != "release" {
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop-dev"}, &app); err != nil || app.Spec.Source.TargetRevision != "release" {
 		t.Fatalf("saved: %v %+v", err, app.Spec)
 	}
 
@@ -265,7 +269,7 @@ func TestRepositoriesAreListedToThoseWhoCreateApplications(t *testing.T) {
 func TestTheClusterOfTheHubNeedsNoClusterObject(t *testing.T) {
 	h := newHub(t)
 	var p gitopsv1alpha1.Project
-	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop"}, &p); err != nil {
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &p); err != nil {
 		t.Fatal(err)
 	}
 	p.Spec.Destinations = []gitopsv1alpha1.ProjectDestination{{Cluster: "in-cluster", Namespace: "*"}}

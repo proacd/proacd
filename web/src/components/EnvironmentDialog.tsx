@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
-import { manageableProjects, projectKey, withCurrent } from '../manageable'
+import { manageableProjects, projectKey, projectNamespace, withCurrent } from '../manageable'
 import type { Environment } from '../types'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
@@ -34,7 +34,7 @@ export function EnvironmentDialog({ environment, project: initialProject, onClos
   const clusters = useQuery({ queryKey: ['clusters'], queryFn: api.clusters })
 
   const [name, setName] = useState(environment?.metadata.name ?? '')
-  const [projectChoice, setProjectChoice] = useState(environment ? `${environment.metadata.namespace}/${spec?.project}` : (initialProject ?? ''))
+  const [projectChoice, setProjectChoice] = useState(environment ? (spec?.project ?? '') : (initialProject ?? ''))
   const [cluster, setCluster] = useState(spec?.cluster ?? '')
   const [namespace, setNamespace] = useState(spec?.namespace ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -63,7 +63,7 @@ export function EnvironmentDialog({ environment, project: initialProject, onClos
   const save = useMutation({
     mutationFn: () => environment
       ? api.updateEnvironment(environment.metadata.namespace, environment.metadata.name, body())
-      : api.createEnvironment(project?.metadata.namespace ?? '', { ...body(), name: name.trim() }),
+      : api.createEnvironment(projectNamespace(me.data, project?.metadata.name ?? ''), { ...body(), name: name.trim() }),
     onSuccess: (saved) => {
       onSaved?.(saved)
       done(t(editing ? 'envs.saved' : 'envs.created', { name: saved.metadata.name }))

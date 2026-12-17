@@ -149,8 +149,8 @@ k -n proacd-system rollout status deployment/proacd-controller-manager --timeout
 
 # --- 4. the example resources -----------------------------------------------
 step "applying the nginx example"
-k create secret generic nginx-gitlab --from-literal=username=oauth2 --from-literal="token=${token}" \
-  --dry-run=client -o yaml | k apply -f - >/dev/null
+k -n proacd-system create secret generic nginx-gitlab --from-literal=username=oauth2 --from-literal="token=${token}" \
+  --dry-run=client -o yaml | k -n proacd-system apply -f - >/dev/null
 
 repo_yaml="${tmp}/repository.yaml"
 {
@@ -166,26 +166,30 @@ repo_yaml="${tmp}/repository.yaml"
   echo "  secretRef:"
   echo "    name: nginx-gitlab"
 } > "${repo_yaml}"
-k apply -f "${repo_yaml}"
-for f in project environments applications pipeline; do
+# The repository and the project are shared by the whole hub, so they live in its namespace. What the
+# project holds (environments, applications, pipeline) lives in the namespace the hub makes for it.
+k -n proacd-system apply -f "${repo_yaml}"
+k -n proacd-system apply -f "${root}/examples/nginx/proacd/project.yaml"
+until k get namespace proj-nginx >/dev/null 2>&1; do sleep 1; done
+for f in environments applications pipeline; do
   k apply -f "${root}/examples/nginx/proacd/${f}.yaml"
 done
 
 step "waiting for the applications to sync"
 start=${SECONDS}
 deadline=$((SECONDS + 240))
-until [[ "$(k get application nginx-dev nginx-prod -o jsonpath='{range .items[*]}{.status.syncStatus}/{.status.healthStatus} {end}' 2>/dev/null)" == "Synced/Healthy Synced/Healthy " ]]; do
+until [[ "$(k -n proj-nginx get application nginx-dev nginx-prod -o jsonpath='{range .items[*]}{.status.syncStatus}/{.status.healthStatus} {end}' 2>/dev/null)" == "Synced/Healthy Synced/Healthy " ]]; do
   # A repository that cannot be read will never sync: say why now instead of waiting.
-  if (( SECONDS > start + 45 )) && [[ "$(k get repository nginx-config -o jsonpath='{.status.conditions[0].status}' 2>/dev/null)" == "False" ]]; then
-    die "ProaCD cannot read the repository: $(k get repository nginx-config -o jsonpath='{.status.conditions[0].message}')"
+  if (( SECONDS > start + 45 )) && [[ "$(k -n proacd-system get repository nginx-config -o jsonpath='{.status.conditions[0].status}' 2>/dev/null)" == "False" ]]; then
+    die "ProaCD cannot read the repository: $(k -n proacd-system get repository nginx-config -o jsonpath='{.status.conditions[0].message}')"
   fi
   if (( SECONDS > deadline )); then
-    k get repository,application
-    die "the applications did not become Synced and Healthy in time; check: kubectl --kubeconfig ${kubeconfig} describe repository nginx-config"
+    k -n proacd-system get repository; k -n proj-nginx get application
+    die "the applications did not become Synced and Healthy in time; check: kubectl --kubeconfig ${kubeconfig} -n proacd-system describe repository nginx-config"
   fi
   sleep 5
 done
-k get repository,application,pipeline
+k -n proacd-system get repository; k -n proj-nginx get application,pipeline
 k get pods -n nginx-dev -n nginx-prod 2>/dev/null || true
 
 cat <<DONE
@@ -198,13 +202,13 @@ Use this cluster (your own kubectl context is untouched):
 Now promote a change:
   1. In your project, edit envs/dev/image.yaml (nginx:1.27.0 -> nginx:1.27.1) and push to main.
   2. Git is checked every 3 minutes. Watch the pipeline stop at the approval of prod:
-       kubectl get pipeline nginx -o jsonpath='{.status.stages[1].phase}{"\n"}{.status.stages[1].proposal}{"\n"}'
+       kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].phase}{"\n"}{.status.stages[1].proposal}{"\n"}'
   3. Approve it. The demo has no identity provider, and the hub's admission policy rejects approvals
      written by hand, so act as the hub's service account (the API does this for an authorized person):
-       kubectl annotate pipeline nginx approve.gitops.proacd.io/prod=<proposal> \\
+       kubectl -n proj-nginx annotate pipeline nginx approve.gitops.proacd.io/prod=<proposal> \\
          --as=system:serviceaccount:proacd-system:proacd-controller-manager
   4. The merge request address appears at:
-       kubectl get pipeline nginx -o jsonpath='{.status.stages[1].pullRequest}{"\n"}'
+       kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].pullRequest}{"\n"}'
      Merge it in GitLab and nginx-prod rolls out the new image.
 
 The UI (the hub signs in the User resources by default; leave this running):

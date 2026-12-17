@@ -11,8 +11,8 @@ import type { Environment } from '../types'
 import type { ProjectRef } from './Pipelines'
 
 /** True when the person administers the project: they may change what it holds. */
-export function administers(me: { admin: boolean; projects: { namespace: string; name: string; permissions: string[] }[] } | undefined, namespace: string, project: string) {
-  return Boolean(me?.admin || me?.projects.some((p) => p.namespace === namespace && p.name === project && p.permissions.includes('admin')))
+export function administers(me: { admin: boolean; projects: { name: string; permissions: string[] }[] } | undefined, project: string) {
+  return Boolean(me?.admin || me?.projects.some((p) => p.name === project && p.permissions.includes('admin')))
 }
 
 export function Environments({ project }: { project?: ProjectRef } = {}) {
@@ -21,8 +21,8 @@ export function Environments({ project }: { project?: ProjectRef } = {}) {
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState<Environment | 'new' | null>(null)
-  const mayCreate = project ? administers(me.data, project.namespace, project.name) : Boolean(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')))
-  const list = (q.data ?? []).filter((e) => !project || (e.metadata.namespace === project.namespace && e.spec.project === project.name))
+  const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')))
+  const list = (q.data ?? []).filter((e) => !project || e.spec.project === project.name)
 
   const usedBy = (e: Environment) =>
     (pipelines.data ?? []).filter((p) => p.metadata.namespace === e.metadata.namespace && p.spec.stages.some((s) => s.environment === e.metadata.name)).length
@@ -53,7 +53,7 @@ export function Environments({ project }: { project?: ProjectRef } = {}) {
               <div className="fact"><dt>{t('envs.namespace')}</dt><dd>{e.spec.namespace || '–'}</dd></div>
               <div className="fact"><dt>{t('nav.pipelines')}</dt><dd>{usedBy(e)}</dd></div>
             </dl>
-            {administers(me.data, e.metadata.namespace, e.spec.project) && (
+            {administers(me.data, e.spec.project) && (
               <div className="repo__actions">
                 <button className="btn btn--small" onClick={() => setEditing(e)}><Icon name="edit" size={14} />{t('common.edit')}</button>
               </div>
@@ -61,7 +61,7 @@ export function Environments({ project }: { project?: ProjectRef } = {}) {
           </article>
         ))}
       </div>
-      {editing && <EnvironmentDialog environment={editing === 'new' ? undefined : editing} project={project ? `${project.namespace}/${project.name}` : undefined} onClose={() => setEditing(null)} />}
+      {editing && <EnvironmentDialog environment={editing === 'new' ? undefined : editing} project={project?.name} onClose={() => setEditing(null)} />}
     </Page>
   )
 }

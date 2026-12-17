@@ -2,6 +2,7 @@ apiVersion: gitops.proacd.io/v1alpha1
 kind: Pipeline
 metadata:
   name: nginx
+  namespace: proj-nginx
 spec:
   project: nginx
   repository: nginx-config

@@ -132,7 +132,7 @@ func (s *Server) countByRepository(ctx context.Context) (map[client.ObjectKey]in
 	}
 	n := map[client.ObjectKey]int{}
 	for i := range apps.Items {
-		n[client.ObjectKey{Namespace: apps.Items[i].Namespace, Name: apps.Items[i].Spec.Source.Repository}]++
+		n[client.ObjectKey{Namespace: s.Namespace, Name: apps.Items[i].Spec.Source.Repository}]++
 	}
 	return n, nil
 }
@@ -399,8 +399,9 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	// The applications of every project may use it.
 	var apps gitopsv1alpha1.ApplicationList
-	if err := s.Client.List(r.Context(), &apps, client.InNamespace(ns)); err != nil {
+	if err := s.Client.List(r.Context(), &apps); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not check what uses the repository")
 		return
 	}

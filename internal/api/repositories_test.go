@@ -18,12 +18,12 @@ import (
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 )
 
-const repos = "/api/v1/namespaces/default/repositories"
+const repos = "/api/v1/namespaces/" + hubNS + "/repositories"
 
 func secretOf(t *testing.T, h *hub, name string) *corev1.Secret {
 	t.Helper()
 	var s corev1.Secret
-	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: name}, &s); err != nil {
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: name}, &s); err != nil {
 		return nil
 	}
 	return &s
@@ -51,7 +51,7 @@ func TestAdministratorsCreateRepositoriesWithCredentials(t *testing.T) {
 		t.Fatalf("secret = %+v", s)
 	}
 	var repo gitopsv1alpha1.Repository
-	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "billing"}, &repo); err != nil || repo.Spec.SecretRef == nil || repo.Spec.SecretRef.Name != "billing-credentials" {
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "billing"}, &repo); err != nil || repo.Spec.SecretRef == nil || repo.Spec.SecretRef.Name != "billing-credentials" {
 		t.Fatalf("repo = %v %+v", err, repo.Spec)
 	}
 	if code, _ := h.do(t, "POST", repos, admin, map[string]any{"name": "billing", "spec": map[string]any{"url": "https://x.example/a.git"}}); code != http.StatusConflict {
@@ -146,7 +146,7 @@ func TestACredentialsSecretThatIsNotOursIsNotOverwritten(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 	var repo gitopsv1alpha1.Repository
-	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "clash"}, &repo); err == nil {
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "clash"}, &repo); err == nil {
 		t.Fatal("the repository is not left behind")
 	}
 }
@@ -194,7 +194,7 @@ func TestRepositoriesTellWhereTheyStand(t *testing.T) {
 func toJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func objMeta(name string) metav1.ObjectMeta {
-	return metav1.ObjectMeta{Name: name, Namespace: "default"}
+	return metav1.ObjectMeta{Name: name, Namespace: hubNS}
 }
 
 func TestTheHubClusterIsAlwaysListed(t *testing.T) {

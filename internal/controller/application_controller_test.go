@@ -84,6 +84,7 @@ var _ = Describe("Application Controller", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
 			Spec:       project,
 		})
+		Expect(EnsureProjectNamespace(ctx, k8sClient, e.id)).To(Succeed())
 		create(&gitopsv1alpha1.Repository{
 			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
 			Spec:       gitopsv1alpha1.RepositorySpec{URL: "https://example.com/r.git"},
@@ -100,7 +101,7 @@ var _ = Describe("Application Controller", func() {
 
 	createApp := func(e *env, policy *gitopsv1alpha1.SyncPolicy) {
 		app := &gitopsv1alpha1.Application{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.ApplicationSpec{
 				Project:     e.id,
 				Source:      gitopsv1alpha1.ApplicationSource{Repository: e.id},
@@ -109,7 +110,7 @@ var _ = Describe("Application Controller", func() {
 			},
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
-		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+		e.app = types.NamespacedName{Name: e.id, Namespace: ProjectNamespace(e.id)}
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
 	}
 
@@ -351,25 +352,43 @@ var _ = Describe("Application Controller", func() {
 		Expect(readyCondition(app).Message).To(ContainSubstring("kube-system"))
 	})
 
+	It("refuses an application that is not in the namespace of its project", func() {
+		e := setup(openProject(""))
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(e.id, "x")}
+		app := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project: e.id, Source: gitopsv1alpha1.ApplicationSource{Repository: e.id},
+				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: InClusterName, Namespace: "default"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
+		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+		got := reconcileApp(e)
+		Expect(readyCondition(got).Reason).To(Equal("WrongNamespace"))
+		Expect(readyCondition(got).Message).To(ContainSubstring(ProjectNamespace(e.id)))
+	})
+
 	It("deploys to the cluster and namespace of its environment, and follows it", func() {
 		e := setup(openProject(""))
 		e.fetcher.files = map[string]string{"cm.yaml": configMap(e.id, "x")}
 		cleanCM(e.id)
 		environment := &gitopsv1alpha1.Environment{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: ProjectNamespace(e.id)},
 			Spec:       gitopsv1alpha1.EnvironmentSpec{Project: e.id, Cluster: InClusterName, Namespace: "default"},
 		}
 		Expect(k8sClient.Create(ctx, environment)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, environment) })
 		app := &gitopsv1alpha1.Application{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.ApplicationSpec{
 				Project: e.id, Environment: e.id, Source: gitopsv1alpha1.ApplicationSource{Repository: e.id},
 				SyncPolicy: automated(false, false),
 			},
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed(), "no destination is needed with an environment")
-		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+		e.app = types.NamespacedName{Name: e.id, Namespace: ProjectNamespace(e.id)}
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
 
 		got := reconcileApp(e)
@@ -413,7 +432,7 @@ var _ = Describe("Application Controller", func() {
 			Destinations:       []gitopsv1alpha1.ProjectDestination{{Cluster: "*", Namespace: "*"}},
 		})
 		app := &gitopsv1alpha1.Application{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.ApplicationSpec{
 				Project:     e.id,
 				Source:      gitopsv1alpha1.ApplicationSource{Repository: e.id},
@@ -422,7 +441,7 @@ var _ = Describe("Application Controller", func() {
 		}
 		Expect(k8sClient.Create(ctx, app)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
-		e.app = types.NamespacedName{Name: e.id, Namespace: "default"}
+		e.app = types.NamespacedName{Name: e.id, Namespace: ProjectNamespace(e.id)}
 
 		got := reconcileApp(e)
 		Expect(readyCondition(got).Reason).To(Equal("ClusterUnavailable"))

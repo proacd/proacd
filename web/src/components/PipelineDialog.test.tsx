@@ -79,7 +79,7 @@ describe('PipelineDialog', () => {
 
     await waitFor(() => expect(createPipeline).toHaveBeenCalled())
     const [ns, body] = createPipeline.mock.calls[0]
-    expect(ns).toBe('default')
+    expect(ns).toBe('proj-shop')
     expect(body.name).toBe('shop')
     expect(body.spec).toMatchObject({ project: 'shop', repository: 'shop-config', branch: 'main', strategy: 'Commit', files: ['image.yaml'] })
     expect(body.spec.stages).toEqual([

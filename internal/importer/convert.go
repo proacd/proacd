@@ -175,7 +175,7 @@ func (c *converter) application(d *unstructured.Unstructured) client.Object {
 	}
 	app := &gitopsv1alpha1.Application{
 		TypeMeta:   metav1.TypeMeta{APIVersion: gitopsv1alpha1.GroupVersion.String(), Kind: kindApplication},
-		ObjectMeta: c.meta(name),
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: gitopsv1alpha1.ProjectNamespace(project)},
 		Spec: gitopsv1alpha1.ApplicationSpec{
 			Project: project,
 			Source: gitopsv1alpha1.ApplicationSource{

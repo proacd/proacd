@@ -2,6 +2,7 @@ apiVersion: gitops.proacd.io/v1alpha1
 kind: Environment
 metadata:
   name: dev
+  namespace: proj-shop   # the namespace of the project, made with the project
 spec:
   project: shop
   cluster: dev

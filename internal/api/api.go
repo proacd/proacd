@@ -232,7 +232,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"identity": id, fieldAdmin: s.Authorizer.IsAdmin(id), "projects": access, "hubNamespace": s.Namespace,
+		"identity": id, fieldAdmin: s.Authorizer.IsAdmin(id), "projects": access, "hubNamespace": s.Namespace, "projectNamespacePrefix": controller.ProjectNamespacePrefix,
 	})
 }
 
@@ -259,11 +259,17 @@ func (s *Server) holdsSomewhere(id auth.Identity, p *gitopsv1alpha1.Project, per
 	return false
 }
 
+// projectKey is where a project is kept: Projects are shared by the whole hub, so they live in its
+// namespace, while what a project holds lives in a namespace of its own.
+func (s *Server) projectKey(name string) client.ObjectKey {
+	return client.ObjectKey{Namespace: s.Namespace, Name: name}
+}
+
 // getProject loads the project of a namespaced resource. A missing project
 // is not an error for global admins only; for everyone else it means no access.
-func (s *Server) getProject(ctx context.Context, namespace, name string) (*gitopsv1alpha1.Project, error) {
+func (s *Server) getProject(ctx context.Context, name string) (*gitopsv1alpha1.Project, error) {
 	var p gitopsv1alpha1.Project
-	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &p); err != nil {
+	if err := s.Client.Get(ctx, s.projectKey(name), &p); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil
 		}
@@ -299,7 +305,7 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 		notFoundOrFail(w, err)
 		return
 	}
-	project, err := s.getProject(ctx, app.Namespace, app.Spec.Project)
+	project, err := s.getProject(ctx, app.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return
@@ -355,7 +361,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	project, err := s.getProject(ctx, p.Namespace, p.Spec.Project)
+	project, err := s.getProject(ctx, p.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return

@@ -140,13 +140,14 @@ var _ = Describe("Pipeline Controller", func() {
 			Expect(k8sClient.Create(ctx, obj)).To(Succeed())
 			DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
 		}
+		Expect(EnsureProjectNamespace(ctx, k8sClient, e.id)).To(Succeed())
 		create(&gitopsv1alpha1.Repository{
 			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
 			Spec:       gitopsv1alpha1.RepositorySpec{URL: "https://example.com/r.git"},
 		})
 		for _, stage := range []string{"dev", "stg", "prod"} {
 			create(&gitopsv1alpha1.Environment{
-				ObjectMeta: metav1.ObjectMeta{Name: e.id + "-" + stage, Namespace: "default"},
+				ObjectMeta: metav1.ObjectMeta{Name: e.id + "-" + stage, Namespace: ProjectNamespace(e.id)},
 				Spec: gitopsv1alpha1.EnvironmentSpec{
 					Project: e.id, Cluster: "c", Namespace: e.id + "-" + stage,
 				},
@@ -158,7 +159,7 @@ var _ = Describe("Pipeline Controller", func() {
 	// app creates an application in a stage with the given status.
 	app := func(e *env, stage, sync, health, revision string) {
 		a := &gitopsv1alpha1.Application{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id + "-" + stage, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id + "-" + stage, Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.ApplicationSpec{
 				Project:     e.id,
 				Source:      gitopsv1alpha1.ApplicationSource{Repository: e.id},
@@ -179,7 +180,7 @@ var _ = Describe("Pipeline Controller", func() {
 
 	pipeline := func(e *env, mutate func(*gitopsv1alpha1.Pipeline)) {
 		p := &gitopsv1alpha1.Pipeline{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.PipelineSpec{
 				Project:    e.id,
 				Repository: e.id,
@@ -196,7 +197,7 @@ var _ = Describe("Pipeline Controller", func() {
 		}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, p) })
-		e.pipe = types.NamespacedName{Name: e.id, Namespace: "default"}
+		e.pipe = types.NamespacedName{Name: e.id, Namespace: ProjectNamespace(e.id)}
 	}
 
 	reconcilePipeline := func(e *env) *gitopsv1alpha1.Pipeline {

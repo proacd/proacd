@@ -25,7 +25,7 @@ import (
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
 // ApplicationSpec defines the desired state of Application
-// +kubebuilder:validation:XValidation:rule="has(self.environment) || (has(self.destination) && has(self.destination.cluster) && self.destination.cluster != ”)",message="destination.cluster is required unless environment is set"
+// +kubebuilder:validation:XValidation:rule="has(self.environment) || (has(self.destination) && has(self.destination.cluster) && size(self.destination.cluster) > 0)",message="destination.cluster is required unless environment is set"
 type ApplicationSpec struct {
 	// project is the name of the Project this application belongs to.
 	// +kubebuilder:validation:MinLength=1

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { projectNamespace } from '../manageable'
 import type { Application } from '../types'
 import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
@@ -42,7 +43,7 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
 
   const [name, setName] = useState(application?.metadata.name ?? '')
-  const [projectKey, setProjectKey] = useState(application ? `${application.metadata.namespace}/${spec?.project}` : '')
+  const [projectKey, setProjectKey] = useState(application ? (spec?.project ?? '') : '')
   const [repository, setRepository] = useState(spec?.source.repository ?? '')
   const [path, setPath] = useState(spec?.source.path ?? '')
   // How the manifests are made. Empty looks at the folder: kustomization.yaml is Kustomize, Chart.yaml is Helm.
@@ -61,8 +62,8 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const manageable = (projects.data ?? []).filter((p) =>
-    me.data?.admin || me.data?.projects.some((m) => m.namespace === p.metadata.namespace && m.name === p.metadata.name && m.permissions.includes('admin')))
-  const key = (p: { metadata: { namespace: string; name: string } }) => `${p.metadata.namespace}/${p.metadata.name}`
+    me.data?.admin || me.data?.projects.some((m) => m.name === p.metadata.name && m.permissions.includes('admin')))
+  const key = (p: { metadata: { name: string } }) => p.metadata.name
   const chosen = projectKey || (manageable.length === 1 ? key(manageable[0]) : '')
   const project = (projects.data ?? []).find((p) => key(p) === chosen)
 
@@ -79,11 +80,11 @@ export function ApplicationDialog({ application, onClose }: Props) {
   )
   // Where to deploy: an environment of the project, which already says the cluster and the namespace.
   const envOptions = withCurrent(
-    (environments.data ?? []).filter((e) => e.metadata.namespace === project?.metadata.namespace && e.spec.project === project?.metadata.name).map((e) => e.metadata.name),
+    (environments.data ?? []).filter((e) => e.spec.project === project?.metadata.name).map((e) => e.metadata.name),
     spec?.environment,
   )
   const targetValue = target === OTHER || envOptions.includes(target) ? target : (envOptions[0] ?? OTHER)
-  const chosenEnv = (environments.data ?? []).find((e) => e.metadata.namespace === project?.metadata.namespace && e.metadata.name === targetValue)
+  const chosenEnv = (environments.data ?? []).find((e) => e.spec.project === project?.metadata.name && e.metadata.name === targetValue)
   const byEnvironment = targetValue !== OTHER
   const repoValue = repoOptions.includes(repository) ? repository : (repoOptions[0] ?? '')
   const clusterValue = clusterOptions.includes(cluster) ? cluster : (clusterOptions[0] ?? '')
@@ -118,7 +119,7 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const save = useMutation({
     mutationFn: () => application
       ? api.updateApplication(application.metadata.namespace, application.metadata.name, buildSpec(), application.metadata.resourceVersion)
-      : api.createApplication(project?.metadata.namespace ?? 'default', name.trim(), buildSpec()),
+      : api.createApplication(projectNamespace(me.data, project?.metadata.name ?? ''), name.trim(), buildSpec()),
     onSuccess: (saved) => {
       if (application) return done(t('apps.form.saved', { name: application.metadata.name }))
       done(t('apps.form.created', { name: saved.metadata.name }))
@@ -166,7 +167,7 @@ export function ApplicationDialog({ application, onClose }: Props) {
         <SelectInput
           label={t('apps.form.project')} value={chosen} onChange={setProjectKey} required disabled={editing}
           placeholder={t('apps.form.chooseProject')}
-          options={(editing ? [{ metadata: { namespace: application.metadata.namespace, name: spec?.project ?? '' } }] : manageable).map((p) => ({ value: key(p), label: p.metadata.name }))}
+          options={(editing ? [{ metadata: { name: spec?.project ?? '' } }] : manageable).map((p) => ({ value: key(p), label: p.metadata.name }))}
         />
         {editing && <small className="muted">{t('apps.form.projectLocked')}</small>}
       </div>

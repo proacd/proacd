@@ -15,6 +15,16 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - namespaces
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - secrets
   verbs:
   - create
@@ -37,6 +47,7 @@ rules:
   - clusters
   - environments
   - pipelines
+  - projects
   - repositories
   - users
   verbs:
@@ -53,6 +64,7 @@ rules:
   - applications/finalizers
   - clusters/finalizers
   - pipelines/finalizers
+  - projects/finalizers
   - repositories/finalizers
   - users/finalizers
   verbs:
@@ -63,17 +75,10 @@ rules:
   - applications/status
   - clusters/status
   - pipelines/status
+  - projects/status
   - repositories/status
   - users/status
   verbs:
   - get
   - patch
   - update
-- apiGroups:
-  - gitops.proacd.io
-  resources:
-  - projects
-  verbs:
-  - get
-  - list
-  - watch

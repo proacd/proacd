@@ -56,7 +56,7 @@ All of it can be done in the UI, by an administrator of the hub:
 
 1. **Users** and **Groups**: who can sign in, and which group each belongs to.
 2. **Projects**: each project says which repositories applications may deploy from, which clusters and namespaces they may deploy to, and which group may do what (`view`, `sync`, `promote`, `approve`, `admin`), optionally per environment.
-3. Resources the UI does not create yet (`Repository`, `Cluster`, `Application`, `Environment`, `Pipeline`) are applied with `kubectl`. [`examples/nginx`](../examples/nginx) is a complete set that runs on kind, and `proa import argocd` converts an existing ArgoCD setup.
+3. Resources the UI does not create yet (`Cluster`) are applied with `kubectl`. Repositories, environments, pipelines and applications are made in the UI. With `kubectl`, `Repository` and `Cluster` go to `proacd-system`, and `Environment`, `Pipeline` and `Application` go to the namespace `proj-<project>` that the hub makes for each project. [`examples/nginx`](../examples/nginx) is a complete set that runs on kind, and `proa import argocd` converts an existing ArgoCD setup.
 
 Groups give access: a user in the group `shop-release` gets what the roles that name `shop-release` allow, in each project.
 
@@ -99,7 +99,7 @@ The hub is configured with flags on its container. Edit them with `kubectl -n pr
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `--local-users` | `true` | Users are `User` resources that sign in with a password. |
-| `--users-namespace` | the hub's namespace | Where `User` resources and their password Secrets live. |
+| `--users-namespace` | the hub's namespace | Where what the projects share lives: `User`, `Project`, `Repository` and `Cluster` resources and their Secrets. |
 | `--session-ttl` | `12h` | How long a signed in user stays signed in. |
 | `--admin-groups` | empty | Groups that hold every permission in every project, besides `proacd-admins`. |
 | `--oidc-issuer`, `--oidc-client-id`, `--oidc-groups-claim` | empty, empty, `groups` | Also accept ID tokens of an identity provider; the groups come from the claim. |
@@ -108,7 +108,7 @@ The hub is configured with flags on its container. Edit them with `kubectl -n pr
 | `--agent-cert-file`, `--agent-key-file` | empty | Serve agents over TLS. |
 | `--leader-elect` | on in the install | Only one replica reconciles at a time. |
 
-Everything the hub knows is in Kubernetes: the resources above, and Secrets in `proacd-system` (passwords of users, `proacd-session-key`, tokens of agents). Back up that namespace with the tool you already use for the cluster. Losing only `proacd-session-key` just signs everybody out.
+Everything the hub knows is in Kubernetes: the resources above, and Secrets in `proacd-system` (passwords of users, `proacd-session-key`, tokens of agents). Back up that namespace, and the `proj-*` namespaces that hold the environments, pipelines and applications of each project, with the tool you already use for the cluster. Losing only `proacd-session-key` just signs everybody out.
 
 ## Connect more clusters
 

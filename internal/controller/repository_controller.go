@@ -192,7 +192,7 @@ func LoadGitAuth(ctx context.Context, c client.Reader, repo *gitopsv1alpha1.Repo
 		return nil, nil
 	}
 	if git.IsSSH(repo.Spec.URL) {
-		hub, err := hubKnownHosts(ctx, c, repo.Namespace)
+		hub, err := hubKnownHosts(ctx, c)
 		if err != nil {
 			return nil, err
 		}
@@ -201,18 +201,10 @@ func LoadGitAuth(ctx context.Context, c client.Reader, repo *gitopsv1alpha1.Repo
 	return auth, nil
 }
 
-// KnownHostsNamespace is where the hub looks for the ConfigMap of trusted host keys. When empty, it is the
-// namespace of the repository.
-var KnownHostsNamespace string
-
 // hubKnownHosts reads the host keys the administrators trust for every repository. A missing ConfigMap means none.
-func hubKnownHosts(ctx context.Context, c client.Reader, fallbackNamespace string) (string, error) {
-	ns := KnownHostsNamespace
-	if ns == "" {
-		ns = fallbackNamespace
-	}
+func hubKnownHosts(ctx context.Context, c client.Reader) (string, error) {
 	var cm corev1.ConfigMap
-	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: git.KnownHostsConfigMap}, &cm); err != nil {
+	if err := c.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: git.KnownHostsConfigMap}, &cm); err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", nil
 		}

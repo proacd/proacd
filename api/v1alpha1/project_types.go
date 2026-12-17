@@ -115,6 +115,9 @@ type ProjectRole struct {
 
 // ProjectStatus defines the observed state of Project.
 type ProjectStatus struct {
+	// namespace is the namespace that holds the applications, environments and pipelines of the project.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 
 	// conditions represent the current state of the resource.
 	// +listType=map

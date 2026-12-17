@@ -183,7 +183,7 @@ func checkWeb(t *testing.T, r *Result) {
 	if web == nil {
 		t.Fatal("web was not imported")
 	}
-	if web.Namespace != "gitops" || web.Spec.Project != "shop" || web.Spec.Destination.Cluster != "prod" ||
+	if web.Namespace != "proj-shop" || web.Spec.Project != "shop" || web.Spec.Destination.Cluster != "prod" ||
 		web.Spec.Destination.Namespace != "shop" || web.Spec.Source.Path != "apps/web" ||
 		web.Spec.Source.TargetRevision != "main" || web.Spec.Source.Type != "Helm" ||
 		web.Spec.Source.Repository != "github-com-acme-shop-config" {
@@ -243,7 +243,7 @@ func checkSkipped(t *testing.T, r *Result) {
 func TestClustersAndServers(t *testing.T) {
 	r := convert(t, Options{})
 	prod := find[*gitopsv1alpha1.Cluster](r, "prod")
-	if prod == nil || prod.Spec.DisplayName != "prod" || prod.Namespace != "default" {
+	if prod == nil || prod.Spec.DisplayName != "prod" || prod.Namespace != "proacd-system" {
 		t.Fatalf("prod cluster = %+v", prod)
 	}
 	if find[*gitopsv1alpha1.Cluster](r, "in-cluster") != nil {

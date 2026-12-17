@@ -12,11 +12,12 @@ import (
 	"github.com/proacd/proacd/internal/importer"
 )
 
-func importCmd(e *Env, f *flags) *cobra.Command {
+func importCmd(e *Env) *cobra.Command {
 	imp := &cobra.Command{Use: "import", Short: "Import resources from another tool"}
 
 	var files, clusterMap []string
 	var strict bool
+	var hubNamespace string
 	argo := &cobra.Command{
 		Use:   "argocd",
 		Short: "Convert ArgoCD resources into ProaCD resources",
@@ -53,7 +54,7 @@ func importCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res := importer.Convert(objs, importer.Options{Namespace: f.namespace, ClusterNames: names})
+			res := importer.Convert(objs, importer.Options{Namespace: hubNamespace, ClusterNames: names})
 
 			out, err := importer.YAML(res.Objects)
 			if err != nil {
@@ -75,6 +76,7 @@ func importCmd(e *Env, f *flags) *cobra.Command {
 	}
 	argo.Flags().StringArrayVarP(&files, "filename", "f", nil, "File with ArgoCD manifests, or - for the standard input (repeatable)")
 	argo.Flags().StringArrayVar(&clusterMap, "cluster", nil, "Name a destination server: --cluster https://10.0.0.5:6443=prod (repeatable)")
+	argo.Flags().StringVar(&hubNamespace, "hub-namespace", "proacd-system", "Namespace of the hub, for the projects, repositories and clusters (applications go to the namespace of their project)")
 	argo.Flags().BoolVar(&strict, "strict", false, "Fail when anything could not be carried over")
 	imp.AddCommand(argo)
 	return imp

@@ -203,6 +203,10 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              namespace:
+                description: namespace is the namespace that holds the applications,
+                  environments and pipelines of the project.
+                type: string
             type: object
         required:
         - spec

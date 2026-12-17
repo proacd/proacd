@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	envs      = "/api/v1/namespaces/default/environments"
-	pipelines = "/api/v1/namespaces/default/pipelines"
+	envs      = "/api/v1/namespaces/" + shopNS + "/environments"
+	pipelines = "/api/v1/namespaces/" + shopNS + "/pipelines"
 )
 
 func envSpec(project, cluster, ns string) map[string]any {
@@ -135,14 +135,14 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 		t.Fatalf("File layout: %d %v", code, out)
 	}
 	var helm gitopsv1alpha1.Pipeline
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "helm"}, &helm)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "helm"}, &helm)
 	if helm.Spec.Layout != "File" || len(helm.Spec.Files) != 0 || helm.Spec.Stages[1].Path != "charts/app/values-stg.yaml" {
 		t.Errorf("helm = %+v", helm.Spec)
 	}
 	h.do(t, "DELETE", pipelines+"/helm", pam, nil)
 
 	// An environment of another project is refused.
-	foreign := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "foreign", Namespace: "default"}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret", Cluster: "dev"}}
+	foreign := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "foreign", Namespace: shopNS}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret", Cluster: "dev"}}
 	if err := h.c.Create(t.Context(), foreign); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 		t.Fatalf("update: %d %v", code, out)
 	}
 	var p gitopsv1alpha1.Pipeline
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop"}, &p)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "shop"}, &p)
 	if p.Spec.Strategy != "PullRequest" || len(p.Spec.Stages[1].Approval.Groups) != 1 || p.Spec.Stages[1].Approval.Groups[0] != "shop-admins" {
 		t.Errorf("spec = %+v", p.Spec)
 	}

@@ -3,7 +3,9 @@
 import type { Application, Cluster, Me, Pipeline, Project, TreeNode } from './types'
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
-const meta = (name: string) => ({ name, namespace: 'default' })
+// The hub shares projects, repositories and clusters from its own namespace; what a project holds lives in its own.
+const hub = (name: string) => ({ name, namespace: 'proacd-system' })
+const inProject = (project: string, name: string) => ({ name, namespace: `proj-${project}` })
 const sha = (s: string) => s.padEnd(40, '0')
 
 function app(
@@ -18,7 +20,7 @@ function app(
     { version: 'v1', kind: 'ServiceAccount', namespace, name },
   ]
   return {
-    metadata: meta(name),
+    metadata: inProject(project, name),
     spec: {
       project,
       source: { repository: `${project}-config`, path, targetRevision: 'main' },
@@ -63,7 +65,7 @@ applications.push(...manyApps)
 
 const pipelines: Pipeline[] = [
   {
-    metadata: meta('shop'),
+    metadata: inProject('shop', 'shop'),
     spec: {
       project: 'shop',
       repository: 'shop-config',
@@ -88,7 +90,7 @@ const pipelines: Pipeline[] = [
     },
   },
   {
-    metadata: meta('payments'),
+    metadata: inProject('payments', 'payments'),
     spec: {
       project: 'payments',
       stages: [
@@ -107,7 +109,7 @@ const pipelines: Pipeline[] = [
     },
   },
   {
-    metadata: meta('nginx'),
+    metadata: inProject('nginx', 'nginx'),
     spec: {
       project: 'nginx',
       stages: [{ name: 'dev', environment: 'nginx-dev' }, { name: 'prod', environment: 'nginx-prod' }],
@@ -122,7 +124,7 @@ const pipelines: Pipeline[] = [
 ]
 
 const cluster = (name: string, displayName: string, connected: boolean, k8s: string, beat: number): Cluster => ({
-  metadata: meta(name),
+  metadata: hub(name),
   spec: { displayName },
   status: { connected, kubernetesVersion: k8s, agentVersion: '0.1.0', lastHeartbeat: ago(beat) },
 })
@@ -138,11 +140,12 @@ const me: Me = {
   identity: { subject: 'rita', email: 'rita@acme.dev', name: 'Rita Alves', groups: ['shop-release', 'everyone'] },
   admin: true,
   hubNamespace: 'proacd-system',
-  projects: [{ namespace: 'default', name: 'shop', permissions: ['view', 'approve'] }],
+  projectNamespacePrefix: 'proj-',
+  projects: [{ namespace: 'proacd-system', name: 'shop', permissions: ['view', 'approve'] }],
 }
 
 const proj = (name: string, description: string, icon: string, color: string, destinations: [string, string][], roles: Project['spec']['roles']): Project => ({
-  metadata: meta(name),
+  metadata: hub(name),
   spec: {
     description,
     sourceRepositories: [`${name}-config`],
@@ -203,19 +206,19 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     return applications[0]
   }
   if ((method === 'POST' || method === 'PUT') && /\/repositories(\/[^/]+)?$/.test(path)) {
-    return { namespace: 'default', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
+    return { namespace: 'proacd-system', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
   }
   if ((method === 'POST' || method === 'PUT') && /\/environments(\/[^/]+)?$/.test(path)) {
-    return { metadata: meta('new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
+    return { metadata: inProject('shop', 'new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
   }
   if ((method === 'POST' || method === 'PUT') && /\/pipelines(\/[^/]+)?$/.test(path)) return pipelines[0]
   if (method !== 'GET') return undefined
   if (path === '/api/v1/repositories') {
     return {
       items: [
-        { namespace: 'default', name: 'shop-config', url: 'https://git.acme.dev/shop/config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, ready: 'True', lastCheck: new Date(Date.now() - 120_000).toISOString(), applications: 12 },
-        { namespace: 'default', name: 'payments-config', url: 'git@git.acme.dev:payments/config.git', hasCredentials: true, secret: 'payments-deploy-key', ready: 'True', lastCheck: new Date(Date.now() - 300_000).toISOString(), applications: 2 },
-        { namespace: 'default', name: 'legacy-charts', url: 'https://charts.acme.dev/legacy.git', hasCredentials: false, ready: 'False', message: 'authentication required', lastCheck: new Date(Date.now() - 60_000).toISOString(), applications: 0 },
+        { namespace: 'proacd-system', name: 'shop-config', url: 'https://git.acme.dev/shop/config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, ready: 'True', lastCheck: new Date(Date.now() - 120_000).toISOString(), applications: 12 },
+        { namespace: 'proacd-system', name: 'payments-config', url: 'git@git.acme.dev:payments/config.git', hasCredentials: true, secret: 'payments-deploy-key', ready: 'True', lastCheck: new Date(Date.now() - 300_000).toISOString(), applications: 2 },
+        { namespace: 'proacd-system', name: 'legacy-charts', url: 'https://charts.acme.dev/legacy.git', hasCredentials: false, ready: 'False', message: 'authentication required', lastCheck: new Date(Date.now() - 60_000).toISOString(), applications: 0 },
       ],
     }
   }
@@ -230,13 +233,13 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     return {
       items: [
         { name: 'proacd-admins', members: ['admin'], access: [], admin: true },
-        { name: 'shop-devs', members: ['dana', 'rita'], access: [{ namespace: 'default', project: 'shop', role: 'developer', permissions: ['sync'], environments: ['shop-dev', 'shop-stg'], shared: false }], admin: false },
-        { name: 'shop-release', members: ['rita'], access: [{ namespace: 'default', project: 'shop', role: 'release-manager', permissions: ['approve', 'promote'], environments: ['shop-prod'], shared: false }], admin: false },
+        { name: 'shop-devs', members: ['dana', 'rita'], access: [{ namespace: 'proacd-system', project: 'shop', role: 'developer', permissions: ['sync'], environments: ['shop-dev', 'shop-stg'], shared: false }], admin: false },
+        { name: 'shop-release', members: ['rita'], access: [{ namespace: 'proacd-system', project: 'shop', role: 'release-manager', permissions: ['approve', 'promote'], environments: ['shop-prod'], shared: false }], admin: false },
       ],
     }
   }
   if (path === '/api/v1/environments') {
-    return { items: ['dev', 'stg', 'prod'].map((n) => ({ metadata: meta(`shop-${n}`), spec: { project: 'shop', cluster: n === 'prod' ? 'us-east' : 'eu-west', namespace: `shop-${n}` } })) }
+    return { items: ['dev', 'stg', 'prod'].map((n) => ({ metadata: inProject('shop', `shop-${n}`), spec: { project: 'shop', cluster: n === 'prod' ? 'us-east' : 'eu-west', namespace: `shop-${n}` } })) }
   }
   if (path === '/api/v1/users') {
     return {

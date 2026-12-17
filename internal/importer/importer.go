@@ -47,7 +47,8 @@ func (f Finding) String() string {
 
 // Options configure the import.
 type Options struct {
-	// Namespace receives every created resource. Default "default".
+	// Namespace is the namespace of the hub, which receives the repositories, projects and clusters. Default
+	// "proacd-system". Each application goes to the namespace of its project.
 	Namespace string
 	// ClusterNames maps an ArgoCD destination server URL to a ProaCD Cluster name.
 	ClusterNames map[string]string
@@ -69,6 +70,7 @@ const (
 	inClusterName   = "in-cluster"
 	argoGroup       = "argoproj.io"
 	defaultName     = "default"
+	hubNamespace    = "proacd-system"
 	kindApplication = "Application"
 	kindSecret      = "Secret"
 	repoGit         = "git"
@@ -118,7 +120,7 @@ type converter struct {
 // Convert turns ArgoCD resources into ProaCD resources.
 func Convert(docs []*unstructured.Unstructured, opts Options) *Result {
 	if opts.Namespace == "" {
-		opts.Namespace = defaultName
+		opts.Namespace = hubNamespace
 	}
 	c := &converter{
 		opts: opts, res: &Result{},

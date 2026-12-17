@@ -58,6 +58,8 @@ var _ = BeforeSuite(func() {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
 
 	ctx, cancel = context.WithCancel(context.TODO())
+	// The envtest cluster has a default namespace and no proacd-system: the hub lives there.
+	HubNamespace = "default"
 
 	var err error
 

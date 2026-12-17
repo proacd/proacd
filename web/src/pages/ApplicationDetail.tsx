@@ -60,7 +60,7 @@ export function ApplicationDetail() {
   const s = a.status ?? {}
   const problems = (s.conditions ?? []).filter((c) => c.status !== 'True')
   const groups = groupByKind(s.resources ?? [])
-  const canEdit = Boolean(me.data?.admin || me.data?.projects.some((p) => p.namespace === a.metadata.namespace && p.name === a.spec.project && p.permissions.includes('admin')))
+  const canEdit = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('admin')))
 
   return (
     <Page

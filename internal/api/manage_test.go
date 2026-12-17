@@ -49,7 +49,7 @@ func newHubWith(t *testing.T, clusters controller.ClusterResolver) *hub {
 	}
 	objs := slices.Concat(user("admin", auth.AdminGroup), user("pam", "shop-admins"), user("dana", "shop-devs"), []client.Object{
 		&gitopsv1alpha1.Project{
-			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: hubNS},
 			Spec: gitopsv1alpha1.ProjectSpec{
 				SourceRepositories: []string{"shop-config"},
 				Destinations:       []gitopsv1alpha1.ProjectDestination{{Cluster: "dev", Namespace: "shop"}},
@@ -59,13 +59,13 @@ func newHubWith(t *testing.T, clusters controller.ClusterResolver) *hub {
 				},
 			},
 		},
-		&gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "shop-config", Namespace: "default"}, Spec: gitopsv1alpha1.RepositorySpec{URL: "https://example.com/shop.git", SecretRef: &gitopsv1alpha1.SecretReference{Name: "shop-token"}}},
-		&gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "other-config", Namespace: "default"}, Spec: gitopsv1alpha1.RepositorySpec{URL: "https://example.com/other.git"}},
-		&gitopsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: "default"}},
-		&gitopsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "prod", Namespace: "default"}},
-		&gitopsv1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "secret", Namespace: "default"}},
-		&gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "shop-dev", Namespace: "default"}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "shop", Cluster: "dev"}},
-		&gitopsv1alpha1.Application{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "default"}, Spec: gitopsv1alpha1.ApplicationSpec{Project: "shop"}},
+		&gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "shop-config", Namespace: hubNS}, Spec: gitopsv1alpha1.RepositorySpec{URL: "https://example.com/shop.git", SecretRef: &gitopsv1alpha1.SecretReference{Name: "shop-token"}}},
+		&gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "other-config", Namespace: hubNS}, Spec: gitopsv1alpha1.RepositorySpec{URL: "https://example.com/other.git"}},
+		&gitopsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: hubNS}},
+		&gitopsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "prod", Namespace: hubNS}},
+		&gitopsv1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "secret", Namespace: hubNS}},
+		&gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "shop-dev", Namespace: shopNS}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "shop", Cluster: "dev"}},
+		&gitopsv1alpha1.Application{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: shopNS}, Spec: gitopsv1alpha1.ApplicationSpec{Project: "shop"}},
 	})
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	local := &auth.Local{Client: c, Namespace: hubNS, Key: bytes.Repeat([]byte("k"), 32), TTL: time.Hour}
@@ -248,14 +248,14 @@ func TestResetPassword(t *testing.T) {
 func TestProjectsAreCreatedByAdministratorsOnly(t *testing.T) {
 	h := newHub(t)
 	spec := map[string]any{"description": "Payments", "roles": []map[string]any{{"name": "dev", "groups": []string{"pay-devs"}, "permissions": []string{"view", "sync"}}}}
-	if code, _ := h.do(t, "POST", "/api/v1/namespaces/default/projects", h.as(t, "pam"), map[string]any{"name": "pay", "spec": spec}); code != http.StatusForbidden {
+	if code, _ := h.do(t, "POST", "/api/v1/namespaces/"+hubNS+"/projects", h.as(t, "pam"), map[string]any{"name": "pay", "spec": spec}); code != http.StatusForbidden {
 		t.Errorf("a project administrator creating a project: %d", code)
 	}
 	admin := h.as(t, "admin")
-	if code, out := h.do(t, "POST", "/api/v1/namespaces/default/projects", admin, map[string]any{"name": "pay", "spec": spec}); code != http.StatusCreated {
+	if code, out := h.do(t, "POST", "/api/v1/namespaces/"+hubNS+"/projects", admin, map[string]any{"name": "pay", "spec": spec}); code != http.StatusCreated {
 		t.Fatalf("create: %d %v", code, out)
 	}
-	if code, _ := h.do(t, "POST", "/api/v1/namespaces/default/projects", admin, map[string]any{"name": "pay", "spec": spec}); code != http.StatusConflict {
+	if code, _ := h.do(t, "POST", "/api/v1/namespaces/"+hubNS+"/projects", admin, map[string]any{"name": "pay", "spec": spec}); code != http.StatusConflict {
 		t.Errorf("a project that exists: %d", code)
 	}
 	for name, roles := range map[string][]map[string]any{
@@ -264,7 +264,7 @@ func TestProjectsAreCreatedByAdministratorsOnly(t *testing.T) {
 		"an unknown permission":      {{"name": "r", "groups": []string{"g"}, "permissions": []string{"destroy"}}},
 		"the same role twice":        {{"name": "r", "groups": []string{"g"}, "permissions": []string{"view"}}, {"name": "r", "groups": []string{"g"}, "permissions": []string{"view"}}},
 	} {
-		if code, _ := h.do(t, "POST", "/api/v1/namespaces/default/projects", admin, map[string]any{"name": "bad", "spec": map[string]any{"roles": roles}}); code != http.StatusBadRequest {
+		if code, _ := h.do(t, "POST", "/api/v1/namespaces/"+hubNS+"/projects", admin, map[string]any{"name": "bad", "spec": map[string]any{"roles": roles}}); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", name, code)
 		}
 	}
@@ -280,7 +280,7 @@ func TestProjectAdministratorsManageRolesButNotDestinations(t *testing.T) {
 	spec := func(dest string) map[string]any {
 		return map[string]any{"sourceRepositories": []string{"shop-config"}, "roles": roles, "destinations": []map[string]any{{"cluster": dest, "namespace": "shop"}}}
 	}
-	path := "/api/v1/namespaces/default/projects/shop"
+	path := "/api/v1/namespaces/" + hubNS + "/projects/shop"
 
 	if code, out := h.do(t, "PUT", path, pam, map[string]any{"spec": spec("dev")}); code != http.StatusOK {
 		t.Fatalf("a project administrator changing roles: %d %v", code, out)
@@ -298,7 +298,7 @@ func TestProjectAdministratorsManageRolesButNotDestinations(t *testing.T) {
 	if code, _ := h.do(t, "PUT", path, h.as(t, "dana"), map[string]any{"spec": spec("dev")}); code != http.StatusForbidden {
 		t.Errorf("a developer changing the project: %d", code)
 	}
-	if code, _ := h.do(t, "PUT", "/api/v1/namespaces/default/projects/secret", pam, map[string]any{"spec": map[string]any{}}); code != http.StatusNotFound {
+	if code, _ := h.do(t, "PUT", "/api/v1/namespaces/"+hubNS+"/projects/secret", pam, map[string]any{"spec": map[string]any{}}); code != http.StatusNotFound {
 		t.Errorf("a project the caller cannot see: %d", code)
 	}
 	if code, _ := h.do(t, "PUT", path, admin, map[string]any{"spec": spec("dev"), "resourceVersion": "1"}); code != http.StatusConflict {
@@ -309,13 +309,13 @@ func TestProjectAdministratorsManageRolesButNotDestinations(t *testing.T) {
 func TestDeletingProjects(t *testing.T) {
 	h := newHub(t)
 	admin := h.as(t, "admin")
-	if code, out := h.do(t, "DELETE", "/api/v1/namespaces/default/projects/shop", admin, nil); code != http.StatusConflict || !strings.Contains(out["error"].(string), "web") {
+	if code, out := h.do(t, "DELETE", "/api/v1/namespaces/"+hubNS+"/projects/shop", admin, nil); code != http.StatusConflict || !strings.Contains(out["error"].(string), "web") {
 		t.Errorf("a project that applications use: %d %v", code, out)
 	}
-	if code, _ := h.do(t, "DELETE", "/api/v1/namespaces/default/projects/secret", h.as(t, "pam"), nil); code != http.StatusForbidden {
+	if code, _ := h.do(t, "DELETE", "/api/v1/namespaces/"+hubNS+"/projects/secret", h.as(t, "pam"), nil); code != http.StatusForbidden {
 		t.Errorf("a project administrator deleting a project: %d", code)
 	}
-	if code, _ := h.do(t, "DELETE", "/api/v1/namespaces/default/projects/secret", admin, nil); code != http.StatusNoContent {
+	if code, _ := h.do(t, "DELETE", "/api/v1/namespaces/"+hubNS+"/projects/secret", admin, nil); code != http.StatusNoContent {
 		t.Errorf("an unused project: %d", code)
 	}
 }
@@ -327,7 +327,7 @@ func TestEnvironmentsOfVisibleProjects(t *testing.T) {
 		t.Fatalf("dana sees the environments of shop: %v", items)
 	}
 	h2 := newHub(t)
-	if err := h2.c.Create(t.Context(), &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "hidden", Namespace: "default"}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret"}}); err != nil {
+	if err := h2.c.Create(t.Context(), &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "hidden", Namespace: shopNS}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	_, out = h2.do(t, "GET", "/api/v1/environments", h2.as(t, "dana"), nil)
@@ -356,12 +356,12 @@ func TestGroupsListMembersAndAccess(t *testing.T) {
 	}
 
 	// A new group, with a member and access to a project.
-	body := map[string]any{"members": []string{"dana"}, "access": []map[string]any{{"namespace": "default", "project": "shop", "permissions": []string{"approve"}, "environments": []string{"shop-dev"}}}}
+	body := map[string]any{"members": []string{"dana"}, "access": []map[string]any{{"namespace": hubNS, "project": "shop", "permissions": []string{"approve"}, "environments": []string{"shop-dev"}}}}
 	if code, out := h.do(t, "PUT", "/api/v1/groups/release", admin, body); code != http.StatusOK {
 		t.Fatalf("create group: %d %v", code, out)
 	}
 	var shop gitopsv1alpha1.Project
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop"}, &shop)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &shop)
 	var role *gitopsv1alpha1.ProjectRole
 	for i := range shop.Spec.Roles {
 		if shop.Spec.Roles[i].Name == "release" {
@@ -384,7 +384,7 @@ func TestGroupsListMembersAndAccess(t *testing.T) {
 	if code, _ := h.do(t, "PUT", "/api/v1/groups/release", admin, map[string]any{"members": []string{}, "access": []any{}}); code != http.StatusOK {
 		t.Fatal("empty the group")
 	}
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop"}, &shop)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &shop)
 	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "dana"}, &dana)
 	if len(shop.Spec.Roles) != 2 || slices.Contains(dana.Spec.Groups, "release") {
 		t.Errorf("roles = %v, groups = %v", shop.Spec.Roles, dana.Spec.Groups)
@@ -402,7 +402,7 @@ func TestGroupChangesAreChecked(t *testing.T) {
 		t.Errorf("a member that does not exist: %d", c)
 	}
 	grant := func(p ...string) map[string]any {
-		return map[string]any{"access": []map[string]any{{"namespace": "default", "project": "shop", "permissions": p}}}
+		return map[string]any{"access": []map[string]any{{"namespace": hubNS, "project": "shop", "permissions": p}}}
 	}
 	if c := put("g", grant()); c != http.StatusBadRequest {
 		t.Errorf("access without permissions: %d", c)
@@ -410,7 +410,7 @@ func TestGroupChangesAreChecked(t *testing.T) {
 	if c := put("g", grant("destroy")); c != http.StatusBadRequest {
 		t.Errorf("an unknown permission: %d", c)
 	}
-	if c := put("g", map[string]any{"access": []map[string]any{{"namespace": "default", "project": "nope", "permissions": []string{"view"}}}}); c != http.StatusBadRequest {
+	if c := put("g", map[string]any{"access": []map[string]any{{"namespace": hubNS, "project": "nope", "permissions": []string{"view"}}}}); c != http.StatusBadRequest {
 		t.Errorf("a project that does not exist: %d", c)
 	}
 	// "dev" is a role of shop that only shop-devs holds; a group called dev would collide with it
@@ -436,10 +436,55 @@ func TestDeletingAGroup(t *testing.T) {
 		t.Fatalf("delete: %d", code)
 	}
 	var shop gitopsv1alpha1.Project
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop"}, &shop)
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &shop)
 	var dana gitopsv1alpha1.User
 	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "dana"}, &dana)
 	if len(shop.Spec.Roles) != 1 || len(dana.Spec.Groups) != 0 {
 		t.Errorf("a role nobody holds is removed and the member is out: %v %v", shop.Spec.Roles, dana.Spec.Groups)
+	}
+}
+
+func TestProjectsHaveANamespaceOfTheirOwn(t *testing.T) {
+	h := newHub(t)
+	admin := h.as(t, "admin")
+	projects := "/api/v1/namespaces/" + hubNS + "/projects"
+
+	if code, out := h.do(t, "POST", projects, admin, map[string]any{"name": "pay", "spec": map[string]any{}}); code != http.StatusCreated {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	var ns corev1.Namespace
+	if err := h.c.Get(t.Context(), types.NamespacedName{Name: "proj-pay"}, &ns); err != nil || ns.Labels[controller.LabelProject] != "pay" {
+		t.Fatalf("the namespace of the project: %v %v", err, ns.Labels)
+	}
+
+	// What a project holds goes to its own namespace, and to no other.
+	body := shopApp("web-2")
+	if code, out := h.do(t, "POST", "/api/v1/namespaces/"+hubNS+"/applications", admin, body); code != http.StatusBadRequest || !strings.Contains(toJSON(out), "live in the namespace proj-shop") {
+		t.Fatalf("an application in the namespace of the hub: %d %v", code, out)
+	}
+	if code, _ := h.do(t, "POST", "/api/v1/namespaces/proj-pay/applications", admin, body); code != http.StatusBadRequest {
+		t.Fatalf("an application of shop in the namespace of pay: %d", code)
+	}
+
+	// The name has to leave room for the prefix.
+	long := strings.Repeat("a", controller.MaxProjectNameLength+1)
+	if code, _ := h.do(t, "POST", projects, admin, map[string]any{"name": long, "spec": map[string]any{}}); code != http.StatusBadRequest {
+		t.Fatalf("a name that is too long: %d", code)
+	}
+
+	// A namespace that someone else made is not taken over.
+	if err := h.c.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "proj-ops"}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := h.do(t, "POST", projects, admin, map[string]any{"name": "ops", "spec": map[string]any{}}); code != http.StatusConflict {
+		t.Fatalf("a namespace of someone else: %d", code)
+	}
+
+	// Deleting the project takes its namespace with it.
+	if code, _ := h.do(t, "DELETE", projects+"/pay", admin, nil); code != http.StatusNoContent {
+		t.Fatalf("delete: %d", code)
+	}
+	if err := h.c.Get(t.Context(), types.NamespacedName{Name: "proj-pay"}, &ns); err == nil {
+		t.Fatal("the namespace of the deleted project is still there")
 	}
 }

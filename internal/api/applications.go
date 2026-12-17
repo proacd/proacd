@@ -32,7 +32,7 @@ func (s *Server) projectToAdminister(w http.ResponseWriter, r *http.Request, nam
 // projectToManage is projectToAdminister for any kind of thing a project holds: what names it in the refusal.
 func (s *Server) projectToManage(w http.ResponseWriter, r *http.Request, namespace, name, action, what string) *gitopsv1alpha1.Project {
 	id := identity(r)
-	project, err := s.getProject(r.Context(), namespace, name)
+	project, err := s.getProject(r.Context(), name)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return nil
@@ -43,6 +43,15 @@ func (s *Server) projectToManage(w http.ResponseWriter, r *http.Request, namespa
 	}
 	if !s.Authorizer.Allowed(id, project, auth.PermAdmin) {
 		s.deny(w, id, action+" "+what+" in", project.Name)
+		return nil
+	}
+	if want := controller.ProjectNamespace(project.Name); namespace != want {
+		writeError(w, http.StatusBadRequest, what+" of the project "+project.Name+" live in the namespace "+want)
+		return nil
+	}
+	// The project made its namespace when it was created; this is for the one made with kubectl.
+	if err := controller.EnsureProjectNamespace(r.Context(), s.Client, project.Name); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return nil
 	}
 	return project
@@ -61,7 +70,7 @@ func (s *Server) checkApplication(ctx context.Context, project *gitopsv1alpha1.P
 	if spec.Environment != "" {
 		// The environment says where to deploy: what came in the destination is not used.
 		var env gitopsv1alpha1.Environment
-		if err := s.Client.Get(ctx, types.NamespacedName{Namespace: project.Namespace, Name: spec.Environment}, &env); err != nil {
+		if err := s.Client.Get(ctx, types.NamespacedName{Namespace: controller.ProjectNamespace(project.Name), Name: spec.Environment}, &env); err != nil {
 			if apierrors.IsNotFound(err) {
 				return &fieldError{"the environment " + spec.Environment + " does not exist"}
 			}
@@ -161,7 +170,7 @@ func (s *Server) updateApplication(w http.ResponseWriter, r *http.Request) {
 		notFoundOrFail(w, err)
 		return
 	}
-	project, err := s.getProject(r.Context(), ns, app.Spec.Project)
+	project, err := s.getProject(r.Context(), app.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return
@@ -204,7 +213,7 @@ func (s *Server) deleteApplication(w http.ResponseWriter, r *http.Request) {
 		notFoundOrFail(w, err)
 		return
 	}
-	project, err := s.getProject(r.Context(), ns, app.Spec.Project)
+	project, err := s.getProject(r.Context(), app.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -20,6 +21,7 @@ import (
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/controller"
 )
 
 // The calls in this file change the hub: users, projects and the roles inside projects. Who may do
@@ -332,7 +334,15 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p := &gitopsv1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: in.Name, Namespace: r.PathValue("namespace")}, Spec: in.Spec}
+	if len(in.Name) > controller.MaxProjectNameLength {
+		writeError(w, http.StatusBadRequest, "the project name can have at most "+strconv.Itoa(controller.MaxProjectNameLength)+" characters, because its namespace is "+controller.ProjectNamespacePrefix+"<name>")
+		return
+	}
+	p := &gitopsv1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: in.Name, Namespace: s.Namespace}, Spec: in.Spec}
+	if err := controller.EnsureProjectNamespace(r.Context(), s.Client, in.Name); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err := s.Client.Create(r.Context(), p); err != nil {
 		failed(w, err, "the project")
 		return
@@ -356,7 +366,7 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	project, err := s.getProject(r.Context(), r.PathValue("namespace"), r.PathValue("name"))
+	project, err := s.getProject(r.Context(), r.PathValue("name"))
 	if err != nil || project == nil {
 		// A project the caller cannot even view is not shown to exist.
 		if err != nil && !apierrors.IsNotFound(err) {
@@ -405,8 +415,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if !s.admin(w, r, "delete projects of") {
 		return
 	}
-	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	if used, err := s.projectInUse(r.Context(), ns, name); err != nil {
+	name := r.PathValue("name")
+	ns := s.Namespace
+	if used, err := s.projectInUse(r.Context(), name); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not check what uses the project")
 		return
 	} else if used != "" {
@@ -418,14 +429,19 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		failed(w, err, "the project")
 		return
 	}
+	// Nothing is left in its namespace: the check above made sure of it.
+	var projectNS corev1.Namespace
+	if err := s.Client.Get(r.Context(), client.ObjectKey{Name: controller.ProjectNamespace(name)}, &projectNS); err == nil && projectNS.Labels[controller.LabelProject] == name {
+		_ = s.Client.Delete(r.Context(), &projectNS)
+	}
 	s.audit(r, "Deleted Project", "project", name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // projectInUse says what still points at a project, or returns "".
-func (s *Server) projectInUse(ctx context.Context, ns, name string) (string, error) {
+func (s *Server) projectInUse(ctx context.Context, name string) (string, error) {
 	var apps gitopsv1alpha1.ApplicationList
-	if err := s.Client.List(ctx, &apps, client.InNamespace(ns)); err != nil {
+	if err := s.Client.List(ctx, &apps, client.InNamespace(controller.ProjectNamespace(name))); err != nil {
 		return "", err
 	}
 	for _, a := range apps.Items {
@@ -434,7 +450,7 @@ func (s *Server) projectInUse(ctx context.Context, ns, name string) (string, err
 		}
 	}
 	var envs gitopsv1alpha1.EnvironmentList
-	if err := s.Client.List(ctx, &envs, client.InNamespace(ns)); err != nil {
+	if err := s.Client.List(ctx, &envs, client.InNamespace(controller.ProjectNamespace(name))); err != nil {
 		return "", err
 	}
 	for _, e := range envs.Items {
@@ -443,7 +459,7 @@ func (s *Server) projectInUse(ctx context.Context, ns, name string) (string, err
 		}
 	}
 	var pipes gitopsv1alpha1.PipelineList
-	if err := s.Client.List(ctx, &pipes, client.InNamespace(ns)); err != nil {
+	if err := s.Client.List(ctx, &pipes, client.InNamespace(controller.ProjectNamespace(name))); err != nil {
 		return "", err
 	}
 	for _, p := range pipes.Items {
@@ -470,7 +486,7 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []gitopsv1alpha1.Environment{}
 	for _, e := range list.Items {
-		p := projects[client.ObjectKey{Namespace: e.Namespace, Name: e.Spec.Project}]
+		p := projects[s.projectKey(e.Spec.Project)]
 		if p == nil || !s.holdsSomewhere(id, p, auth.PermView) {
 			continue
 		}

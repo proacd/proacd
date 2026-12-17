@@ -143,7 +143,7 @@ describe('ApplicationDialog', () => {
 
     await waitFor(() => expect(createApplication).toHaveBeenCalled())
     const [ns, name, spec] = createApplication.mock.calls[0]
-    expect([ns, name]).toEqual(['default', 'shop-dev'])
+    expect([ns, name]).toEqual(['proj-shop', 'shop-dev'])
     expect(spec).toEqual({
       project: 'shop',
       source: { repository: 'shop-config', path: 'envs/dev', targetRevision: 'main' },

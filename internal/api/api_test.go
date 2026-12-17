@@ -31,7 +31,8 @@ func (t tokens) Verify(_ context.Context, raw string) (auth.Identity, error) {
 	return auth.Identity{}, auth.ErrUnauthenticated
 }
 
-const ns = "default"
+// ns is the namespace of the project shop; its Project, like the clusters, lives in the namespace of the hub.
+const ns = "proj-shop"
 
 func setup(t *testing.T) (*httptest.Server, client.Client) {
 	t.Helper()
@@ -40,8 +41,9 @@ func setup(t *testing.T) (*httptest.Server, client.Client) {
 		t.Fatal(err)
 	}
 	obj := func(o client.Object, name string) client.Object { o.SetName(name); o.SetNamespace(ns); return o }
+	hubObj := func(o client.Object, name string) client.Object { o.SetName(name); o.SetNamespace(hubNS); return o }
 
-	project := obj(&gitopsv1alpha1.Project{Spec: gitopsv1alpha1.ProjectSpec{
+	project := hubObj(&gitopsv1alpha1.Project{Spec: gitopsv1alpha1.ProjectSpec{
 		Display: &gitopsv1alpha1.ProjectDisplay{Icon: "🛍️", Color: "#f26b3a", IconURL: "https://example.com/shop.png"},
 		Roles: []gitopsv1alpha1.ProjectRole{
 			{Name: "dev", Groups: []string{"devs"}, Permissions: []string{"sync"}, Environments: []string{"dev"}},
@@ -73,7 +75,7 @@ func setup(t *testing.T) (*httptest.Server, client.Client) {
 
 	s := &Server{
 		Client:    c,
-		Namespace: "proacd-system",
+		Namespace: hubNS,
 		Verifier: tokens{
 			"ana":   {Subject: "1", Email: "ana@example.com", Groups: []string{"devs", "all"}},
 			"rita":  {Subject: "2", Email: "rita@example.com", Groups: []string{"release", "all"}},
@@ -183,7 +185,7 @@ func TestSync(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, c := setup(t)
-			code, _ := call(t, srv, "POST", "/api/v1/namespaces/default/applications/"+tt.app+"/sync", tt.token, "")
+			code, _ := call(t, srv, "POST", "/api/v1/namespaces/proj-shop/applications/"+tt.app+"/sync", tt.token, "")
 			if code != tt.code {
 				t.Errorf("status = %d, want %d", code, tt.code)
 			}
@@ -195,7 +197,7 @@ func TestSync(t *testing.T) {
 }
 
 func TestApprove(t *testing.T) {
-	path := "/api/v1/namespaces/default/pipelines/shop/stages/prod/approve"
+	path := "/api/v1/namespaces/proj-shop/pipelines/shop/stages/prod/approve"
 	annotations := func(c client.Client) map[string]string {
 		var p gitopsv1alpha1.Pipeline
 		if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "shop"}, &p); err != nil {
@@ -213,10 +215,10 @@ func TestApprove(t *testing.T) {
 		{"a developer cannot approve", "ana", path, `{"proposal":"abc123"}`, 403},
 		{"a viewer cannot approve", "eva", path, `{"proposal":"abc123"}`, 403},
 		{"a change that was not reviewed", "rita", path, `{"proposal":"other"}`, 409},
-		{"a stage without approval", "rita", "/api/v1/namespaces/default/pipelines/shop/stages/dev/approve", `{"proposal":"abc123"}`, 403},
+		{"a stage without approval", "rita", "/api/v1/namespaces/proj-shop/pipelines/shop/stages/dev/approve", `{"proposal":"abc123"}`, 403},
 		{"no proposal", "rita", path, `{}`, 400},
 		{"unknown field", "rita", path, `{"proposal":"abc123","by":"someone"}`, 400},
-		{"unknown stage", "rita", "/api/v1/namespaces/default/pipelines/shop/stages/nope/approve", `{"proposal":"abc123"}`, 404},
+		{"unknown stage", "rita", "/api/v1/namespaces/proj-shop/pipelines/shop/stages/nope/approve", `{"proposal":"abc123"}`, 404},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,7 +245,7 @@ func TestApprove(t *testing.T) {
 		srv, c := setup(t)
 		// ana holds approve through a second role, but is not in the stage groups.
 		var p gitopsv1alpha1.Project
-		_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "shop"}, &p)
+		_ = c.Get(context.Background(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &p)
 		p.Spec.Roles = append(p.Spec.Roles, gitopsv1alpha1.ProjectRole{Name: "extra", Groups: []string{"devs"}, Permissions: []string{"approve"}})
 		if err := c.Update(context.Background(), &p); err != nil {
 			t.Fatal(err)
@@ -286,11 +288,11 @@ func TestReadApplications(t *testing.T) {
 		})
 	}
 
-	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/applications/web-dev", "dan", ""); code != 200 {
+	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/proj-shop/applications/web-dev", "dan", ""); code != 200 {
 		t.Errorf("dan reads web-dev: %d", code)
 	}
 	for _, name := range []string{"web-prod", "ghost"} {
-		if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/applications/"+name, "dan", ""); code != 404 {
+		if code, _ := call(t, srv, "GET", "/api/v1/namespaces/proj-shop/applications/"+name, "dan", ""); code != 404 {
 			t.Errorf("dan reads %s: %d, want 404 without revealing it", name, code)
 		}
 	}
@@ -299,7 +301,7 @@ func TestReadApplications(t *testing.T) {
 func TestReadPipelinesAndClusters(t *testing.T) {
 	srv, c := setup(t)
 	if err := c.Create(context.Background(), &gitopsv1alpha1.Cluster{
-		ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: ns},
+		ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: hubNS},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -311,10 +313,10 @@ func TestReadPipelinesAndClusters(t *testing.T) {
 	if got := names(out); len(got) != 0 {
 		t.Errorf("a stranger sees pipelines: %v", got)
 	}
-	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/pipelines/shop", "zed", ""); code != 404 {
+	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/proj-shop/pipelines/shop", "zed", ""); code != 404 {
 		t.Errorf("a stranger reads a pipeline: %d", code)
 	}
-	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/default/pipelines/shop", "eva", ""); code != 200 {
+	if code, _ := call(t, srv, "GET", "/api/v1/namespaces/proj-shop/pipelines/shop", "eva", ""); code != 200 {
 		t.Errorf("a viewer reads a pipeline: %d", code)
 	}
 

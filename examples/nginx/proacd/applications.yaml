@@ -2,6 +2,7 @@ apiVersion: gitops.proacd.io/v1alpha1
 kind: Application
 metadata:
   name: nginx-dev
+  namespace: proj-nginx
 spec:
   project: nginx
   source: {repository: nginx-config, path: envs/dev, targetRevision: main}
@@ -13,6 +14,7 @@ apiVersion: gitops.proacd.io/v1alpha1
 kind: Application
 metadata:
   name: nginx-prod
+  namespace: proj-nginx
 spec:
   project: nginx
   source: {repository: nginx-config, path: envs/prod, targetRevision: main}

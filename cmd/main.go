@@ -117,8 +117,9 @@ func main() {
 	flag.DurationVar(&sessionTTL, "session-ttl", 12*time.Hour, "How long a signed in User stays signed in.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
-	// The host keys trusted for SSH repositories are kept next to the hub, like its users.
-	controller.KnownHostsNamespace = hubNamespace(usersNamespace)
+	// What the projects share (the projects, repositories, clusters and users, and the host keys trusted for
+	// SSH) is kept in the namespace of the hub; each project has a namespace of its own for the rest.
+	controller.HubNamespace = hubNamespace(usersNamespace)
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
@@ -336,6 +337,13 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "user")
+		os.Exit(1)
+	}
+	if err := (&controller.ProjectReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "project")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

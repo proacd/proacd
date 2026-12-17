@@ -23,6 +23,9 @@ export function Overview() {
   const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const clusters = useQuery({ queryKey: ['clusters'], queryFn: api.clusters, refetchInterval: 10_000 })
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  // The projects live in the namespace of the hub; what a pipeline belongs to is told by its spec.
+  const projectPath = (project: string) => `/projects/${me.data?.hubNamespace ?? 'proacd-system'}/${project}/pipelines`
 
   const loading = apps.isLoading || pipelines.isLoading || clusters.isLoading
   const failed = apps.error ?? pipelines.error ?? clusters.error
@@ -37,11 +40,11 @@ export function Overview() {
 
   const attention: Attention[] = [
     ...stages.filter(({ s }) => s.phase === 'WaitingApproval').map(({ p, s }) => ({
-      key: `ap-${p.metadata.name}-${s.name}`, to: `/projects/${p.metadata.namespace}/${p.spec.project}/pipelines`, tone: 'ask' as const, icon: 'lock' as const,
+      key: `ap-${p.metadata.name}-${s.name}`, to: projectPath(p.spec.project), tone: 'ask' as const, icon: 'lock' as const,
       title: `${p.metadata.name} → ${s.name}`, why: t('overview.why.approval', { what: stageMessage(s.message) }),
     })),
     ...stages.filter(({ s }) => s.phase === 'Failed').map(({ p, s }) => ({
-      key: `fl-${p.metadata.name}-${s.name}`, to: `/projects/${p.metadata.namespace}/${p.spec.project}/pipelines`, tone: 'bad' as const, icon: 'alert' as const,
+      key: `fl-${p.metadata.name}-${s.name}`, to: projectPath(p.spec.project), tone: 'bad' as const, icon: 'alert' as const,
       title: `${p.metadata.name} → ${s.name}`, why: stageMessage(s.message) || t('status.Failed'),
     })),
     ...a.filter((x) => x.status?.healthStatus === 'Degraded' || x.status?.healthStatus === 'Missing').map((x) => ({

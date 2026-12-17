@@ -123,7 +123,7 @@ func (r *ApplicationReconciler) finalize(ctx context.Context, app *gitopsv1alpha
 		if r.Clusters == nil {
 			return ctrl.Result{}, errors.New("no cluster resolver configured")
 		}
-		target, err := r.Clusters.Resolve(ctx, app.Namespace, app.Spec.Destination.Cluster)
+		target, err := r.Clusters.Resolve(ctx, HubNamespace, app.Spec.Destination.Cluster)
 		if err != nil {
 			// Keep the application: deleting what it deployed needs the cluster.
 			log.Info("Waiting for the cluster to delete the resources of Application", "application", client.ObjectKeyFromObject(app), "error", err.Error())
@@ -199,7 +199,7 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		log.Info("Application reconcile failed", "application", req.NamespacedName, "reason", rerr.Reason, "error", rerr.Error())
 	} else {
 		cond.Status = metav1.ConditionTrue
-		cond.Reason = "Reconciled"
+		cond.Reason = reasonReconciled
 		cond.Message = "Application compared with Git"
 		if app.Status.HealthStatus == engine.Progressing {
 			// Look again soon: a rollout that is under way ends in minutes, not in a full resync.
@@ -279,9 +279,13 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 	spec := app.Spec
 
-	// 1. Project rules.
+	// 1. Project rules. An application lives in the namespace of its project, so whoever may create
+	// things there is whoever the project trusts.
+	if want := ProjectNamespace(spec.Project); app.Namespace != want {
+		return fail("WrongNamespace", "an application of project %q must live in the namespace %q, not in %q", spec.Project, want, app.Namespace)
+	}
 	var project gitopsv1alpha1.Project
-	if err := r.Get(ctx, types.NamespacedName{Namespace: app.Namespace, Name: spec.Project}, &project); err != nil {
+	if err := r.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: spec.Project}, &project); err != nil {
 		if apierrors.IsNotFound(err) {
 			return fail("ProjectNotFound", "project %q not found", spec.Project)
 		}
@@ -293,7 +297,7 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 
 	// 2. Repository and credentials.
 	var repo gitopsv1alpha1.Repository
-	if err := r.Get(ctx, types.NamespacedName{Namespace: app.Namespace, Name: spec.Source.Repository}, &repo); err != nil {
+	if err := r.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: spec.Source.Repository}, &repo); err != nil {
 		if apierrors.IsNotFound(err) {
 			return fail("RepositoryNotFound", "repository %q not found", spec.Source.Repository)
 		}
@@ -311,7 +315,7 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	if r.Clusters == nil {
 		return fail("ClusterUnavailable", "no cluster resolver configured")
 	}
-	target, err := r.Clusters.Resolve(ctx, app.Namespace, spec.Destination.Cluster)
+	target, err := r.Clusters.Resolve(ctx, HubNamespace, spec.Destination.Cluster)
 	if err != nil {
 		return fail("ClusterUnavailable", "%v", err)
 	}
@@ -670,8 +674,9 @@ func connectionChanged() predicate.Predicate {
 
 // applicationsOfCluster maps a Cluster to the applications that deploy to it.
 func (r *ApplicationReconciler) applicationsOfCluster(ctx context.Context, obj client.Object) []reconcile.Request {
+	// The applications of every project, not only those of the namespace of the cluster.
 	var apps gitopsv1alpha1.ApplicationList
-	if err := r.List(ctx, &apps, client.InNamespace(obj.GetNamespace())); err != nil {
+	if err := r.List(ctx, &apps); err != nil {
 		return nil
 	}
 	var out []reconcile.Request

@@ -118,7 +118,7 @@ func (s *Server) environmentToManage(w http.ResponseWriter, r *http.Request, act
 		notFoundOrFail(w, err)
 		return nil, nil
 	}
-	project, err := s.getProject(r.Context(), ns, env.Spec.Project)
+	project, err := s.getProject(r.Context(), env.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return nil, nil
@@ -279,7 +279,7 @@ func (s *Server) checkStages(ctx context.Context, project *gitopsv1alpha1.Projec
 		}
 		envs[st.Environment] = true
 		var env gitopsv1alpha1.Environment
-		if err := s.Client.Get(ctx, types.NamespacedName{Namespace: project.Namespace, Name: st.Environment}, &env); err != nil {
+		if err := s.Client.Get(ctx, types.NamespacedName{Namespace: controller.ProjectNamespace(project.Name), Name: st.Environment}, &env); err != nil {
 			if apierrors.IsNotFound(err) {
 				return &fieldError{"the environment " + st.Environment + " does not exist"}
 			}
@@ -338,7 +338,7 @@ func (s *Server) pipelineToManage(w http.ResponseWriter, r *http.Request, action
 		notFoundOrFail(w, err)
 		return nil, nil
 	}
-	project, err := s.getProject(r.Context(), ns, p.Spec.Project)
+	project, err := s.getProject(r.Context(), p.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return nil, nil

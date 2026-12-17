@@ -61,7 +61,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const [filter, setFilter] = useState<Filter>('all')
   const [editing, setEditing] = useState<Pipeline | 'new' | null>(null)
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
-  const mayCreate = project ? administers(me.data, project.namespace, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
+  const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const approve = useMutation({
     mutationFn: (p: Pending) =>
@@ -73,7 +73,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
     },
   })
 
-  const all = (q.data ?? []).filter((p) => !project || (p.metadata.namespace === project.namespace && p.spec.project === project.name))
+  const all = (q.data ?? []).filter((p) => !project || p.spec.project === project.name)
   const has = (p: Pipeline, u: Urgency) => p.spec.stages.some((s) => urgency(statusOf(p, s.name).phase) === u)
   const tabs: { id: Filter; label: string; n: number }[] = [
     { id: 'all', label: t('apps.filterAll'), n: all.length },
@@ -128,7 +128,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
                   <span className="chip__dot" aria-hidden="true" />
                   {t(`pipelines.summary.${w}`)}
                 </span>
-                {administers(me.data, p.metadata.namespace, p.spec.project) && (
+                {administers(me.data, p.spec.project) && (
                   <button className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`} onClick={() => setEditing(p)}>
                     <Icon name="edit" size={15} />
                   </button>
@@ -151,7 +151,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
         })}
       </div>
 
-      {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} project={project ? `${project.namespace}/${project.name}` : undefined} onClose={() => setEditing(null)} />}
+      {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} project={project?.name} onClose={() => setEditing(null)} />}
       {pending && (
         <ApproveDialog
           pending={pending}

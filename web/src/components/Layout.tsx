@@ -58,8 +58,8 @@ export function Layout() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const outOfSync = (apps.data ?? []).filter((a) => a.status?.syncStatus === 'OutOfSync').length
-  const waitingIn = (ns?: string, project?: string) => (pipelines.data ?? [])
-    .filter((p) => !project || (p.metadata.namespace === ns && p.spec.project === project))
+  const waitingIn = (project?: string) => (pipelines.data ?? [])
+    .filter((p) => !project || p.spec.project === project)
     .flatMap((p) => p.status?.stages ?? []).filter((s) => s.phase === 'WaitingApproval').length
   // Pipelines, environments and repositories belong to a project: they show up under it once it is open.
   const open = useMatch('/projects/:namespace/:name/*')?.params
@@ -76,7 +76,7 @@ export function Layout() {
   const sections: typeof nav = open
     ? [
         { to: at('environments'), icon: 'layers', label: t('nav.environments') },
-        { to: at('pipelines'), icon: 'pipelines', label: t('nav.pipelines'), count: waitingIn(open.namespace, open.name) },
+        { to: at('pipelines'), icon: 'pipelines', label: t('nav.pipelines'), count: waitingIn(open.name) },
       ]
     : []
   const access: typeof nav = [

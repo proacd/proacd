@@ -55,9 +55,13 @@ export KUBECONFIG=$PWD/.demo/proacd-demo.kubeconfig
 docker build -t proacd:demo . && kind load docker-image proacd:demo --name proacd-demo
 bin/kustomize build config/default | sed 's#image: controller:latest#image: proacd:demo#' | kubectl apply -f -
 
-kubectl create secret generic nginx-gitlab --from-literal=username=oauth2 --from-literal=token=<the access token>
+kubectl -n proacd-system create secret generic nginx-gitlab --from-literal=username=oauth2 --from-literal=token=<the access token>
 # edit examples/nginx/proacd/repository.yaml first: your project URL
-kubectl apply -f examples/nginx/proacd/
+# The repository, the project and the people are shared by the hub: they live in its namespace.
+kubectl -n proacd-system apply -f examples/nginx/proacd/repository.yaml -f examples/nginx/proacd/project.yaml
+# The hub makes a namespace for the project, proj-nginx, and what the project holds goes there.
+kubectl wait --for=jsonpath='{.status.namespace}'=proj-nginx -n proacd-system project/nginx --timeout=60s
+kubectl apply -f examples/nginx/proacd/environments.yaml -f examples/nginx/proacd/applications.yaml -f examples/nginx/proacd/pipeline.yaml
 ```
 
 </details>
@@ -75,19 +79,19 @@ ProaCD syncs dev (within a few minutes; Git is checked every 3 minutes). When de
 approval of `prod`:
 
 ```bash
-kubectl get pipeline nginx -o jsonpath='{.status.stages[1].phase}'     # WaitingApproval
-kubectl get pipeline nginx -o jsonpath='{.status.stages[1].proposal}'  # the change to approve
+kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].phase}'     # WaitingApproval
+kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].proposal}'  # the change to approve
 ```
 
 Approve it with `proa pipeline approve nginx prod` once the API and OIDC are set up. The demo has no identity provider, and the hub's admission policy rejects an approval written by hand, even from a cluster administrator. To approve without the API, act as the hub's service account, which is what the API does for an authorized person:
 
 ```bash
-kubectl annotate pipeline nginx approve.gitops.proacd.io/prod=<proposal> \
+kubectl -n proj-nginx annotate pipeline nginx approve.gitops.proacd.io/prod=<proposal> \
   --as=system:serviceaccount:proacd-system:proacd-controller-manager
 ```
 
 ProaCD pushes the branch `proacd/nginx/prod-<proposal>` and opens a merge request, whose address is in
-`kubectl get pipeline nginx -o jsonpath='{.status.stages[1].pullRequest}'`. Review it, merge it in GitLab, and
+`kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].pullRequest}'`. Review it, merge it in GitLab, and
 `nginx-prod` rolls out the new image. Closing the merge request without merging stops the promotion; delete the branch to propose it again.
 
 Switch `strategy: Commit` in `proacd/pipeline.yaml` to skip the merge request and push to `main` directly.

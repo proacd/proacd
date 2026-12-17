@@ -75,7 +75,7 @@ func (s *Server) listApplications(w http.ResponseWriter, r *http.Request) {
 	items := []gitopsv1alpha1.Application{}
 	for i := range apps.Items {
 		app := &apps.Items[i]
-		project := projects[client.ObjectKey{Namespace: app.Namespace, Name: app.Spec.Project}]
+		project := projects[s.projectKey(app.Spec.Project)]
 		if !s.canView(id, project, app, envs.Items) {
 			continue
 		}
@@ -95,7 +95,7 @@ func (s *Server) visibleApplication(w http.ResponseWriter, r *http.Request) *git
 		notFoundOrFail(w, err)
 		return nil
 	}
-	project, err := s.getProject(ctx, app.Namespace, app.Spec.Project)
+	project, err := s.getProject(ctx, app.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return nil
@@ -161,7 +161,7 @@ func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {
 	items := []gitopsv1alpha1.Pipeline{}
 	for i := range list.Items {
 		p := &list.Items[i]
-		if !s.holdsSomewhere(id, projects[client.ObjectKey{Namespace: p.Namespace, Name: p.Spec.Project}], auth.PermView) {
+		if !s.holdsSomewhere(id, projects[s.projectKey(p.Spec.Project)], auth.PermView) {
 			continue
 		}
 		clean(&p.ObjectMeta)
@@ -176,7 +176,7 @@ func (s *Server) getPipeline(w http.ResponseWriter, r *http.Request) {
 		notFoundOrFail(w, err)
 		return
 	}
-	project, err := s.getProject(r.Context(), p.Namespace, p.Spec.Project)
+	project, err := s.getProject(r.Context(), p.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
 		return

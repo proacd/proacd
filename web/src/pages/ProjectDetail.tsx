@@ -28,7 +28,7 @@ export function ProjectDetail() {
   const p = projects.data?.find((x) => x.metadata.namespace === namespace && x.metadata.name === name)
   if (!p) return <Page title={name} back={back}><div className="panel"><Empty title={t('projects.notFound')} /></div></Page>
   const canEdit = me.data?.admin || me.data?.projects.some((x) => x.namespace === namespace && x.name === name && x.permissions.includes('admin'))
-  const waiting = (pipelines.data ?? []).filter((x) => x.metadata.namespace === namespace && x.spec.project === name)
+  const waiting = (pipelines.data ?? []).filter((x) => x.spec.project === name)
     .flatMap((x) => x.status?.stages ?? []).filter((s) => s.phase === 'WaitingApproval').length
   const base = `/projects/${namespace}/${name}`
 
@@ -55,9 +55,9 @@ export function ProjectDetail() {
 export function ProjectOverview() {
   const { t } = useTranslation()
   const { project: p, canEdit } = useOutletContext<ProjectContext>()
-  const { namespace = '', name = '' } = useParams()
+  const { name = '' } = useParams()
   const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
-  const mine = (apps.data ?? []).filter((a) => a.metadata.namespace === namespace && a.spec.project === name)
+  const mine = (apps.data ?? []).filter((a) => a.spec.project === name)
 
   return (
     <>

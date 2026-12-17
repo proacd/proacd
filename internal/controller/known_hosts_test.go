@@ -24,8 +24,8 @@ func TestLoadGitAuthAddsTheHubKnownHostsToSSHRepositories(t *testing.T) {
 	}
 	key := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "deploy", Namespace: "default"}, Data: map[string][]byte{"ssh-privatekey": []byte("k")}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(hub, key).Build()
-	KnownHostsNamespace = "proacd-system"
-	t.Cleanup(func() { KnownHostsNamespace = "" })
+	HubNamespace = "proacd-system"
+	t.Cleanup(func() { HubNamespace = "default" })
 	load := func(url string, secret bool) *git.Auth {
 		repo := &gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Spec: gitopsv1alpha1.RepositorySpec{URL: url}}
 		if secret {

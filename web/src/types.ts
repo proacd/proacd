@@ -134,6 +134,8 @@ export interface Me {
   projects: { namespace: string; name: string; permissions: string[] }[]
   /** Where the hub lives: new projects and repositories are created there. */
   hubNamespace?: string
+  /** Starts the name of the namespace of every project: what a project holds lives in `<prefix><project>`. */
+  projectNamespacePrefix?: string
 }
 
 export interface ProjectDisplay {

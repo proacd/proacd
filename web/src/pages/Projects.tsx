@@ -31,7 +31,7 @@ export function Projects() {
       )}
       <div className="cards cards--wide">
         {projects.data?.map((p) => {
-          const mine = (apps.data ?? []).filter((a) => a.metadata.namespace === p.metadata.namespace && a.spec.project === p.metadata.name)
+          const mine = (apps.data ?? []).filter((a) => a.spec.project === p.metadata.name)
           const c = countApps(mine)
           return (
             <article key={`${p.metadata.namespace}/${p.metadata.name}`} className="panel project">

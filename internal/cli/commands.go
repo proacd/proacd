@@ -64,8 +64,8 @@ const (
 )
 
 type flags struct {
-	namespace string
-	output    string
+	project string
+	output  string
 }
 
 // NewRootCommand builds the proa command.
@@ -80,10 +80,10 @@ func NewRootCommand(e *Env, version string) *cobra.Command {
 	}
 	root.SetOut(e.Out)
 	root.SetErr(e.Err)
-	root.PersistentFlags().StringVarP(&f.namespace, "namespace", "n", "default", "Namespace of the resources")
+	root.PersistentFlags().StringVarP(&f.project, "project", "p", "", "Only the resources of this project (also tells apart two with the same name)")
 	root.PersistentFlags().StringVarP(&f.output, "output", "o", "table", "Output format: table or json")
 
-	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e, f))
+	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e))
 	return root
 }
 
@@ -248,7 +248,6 @@ func whoamiCmd(e *Env, f *flags) *cobra.Command {
 func appCmd(e *Env, f *flags) *cobra.Command {
 	app := &cobra.Command{Use: "app", Short: "Work with applications"}
 
-	var allNamespaces bool
 	list := &cobra.Command{
 		Use:   cmdList,
 		Short: "List applications",
@@ -262,7 +261,7 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items = filter(items, func(a gitopsv1alpha1.Application) bool { return allNamespaces || a.Namespace == f.namespace })
+			items = filter(items, func(a gitopsv1alpha1.Application) bool { return f.project == "" || a.Spec.Project == f.project })
 			if f.output == formatJSON {
 				return printJSON(e.Out, items)
 			}
@@ -275,7 +274,6 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			return tw.Flush()
 		},
 	}
-	list.Flags().BoolVarP(&allNamespaces, "all-namespaces", "A", false, "List applications of every namespace")
 
 	get := &cobra.Command{
 		Use:   "get NAME",
@@ -286,7 +284,11 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			a, err := c.Application(cmd.Context(), f.namespace, args[0])
+			found, err := findApplication(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			a, err := c.Application(cmd.Context(), found.Namespace, found.Name)
 			if err != nil {
 				return err
 			}
@@ -307,10 +309,14 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := c.Sync(cmd.Context(), f.namespace, args[0]); err != nil {
+			found, err := findApplication(cmd.Context(), c, f, args[0])
+			if err != nil {
 				return err
 			}
-			_, _ = fmt.Fprintf(e.Out, "Sync requested for %s/%s\n", f.namespace, args[0])
+			if err := c.Sync(cmd.Context(), found.Namespace, found.Name); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "Sync requested for %s/%s\n", found.Namespace, found.Name)
 			return nil
 		},
 	}
@@ -360,7 +366,7 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items = filter(items, func(p gitopsv1alpha1.Pipeline) bool { return p.Namespace == f.namespace })
+			items = filter(items, func(p gitopsv1alpha1.Pipeline) bool { return f.project == "" || p.Spec.Project == f.project })
 			if f.output == formatJSON {
 				return printJSON(e.Out, items)
 			}
@@ -382,7 +388,11 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := c.Pipeline(cmd.Context(), f.namespace, args[0])
+			found, err := findPipeline(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			p, err := c.Pipeline(cmd.Context(), found.Namespace, found.Name)
 			if err != nil {
 				return err
 			}
@@ -413,9 +423,13 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			name, stage := args[0], args[1]
+			found, err := findPipeline(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			name, stage := found.Name, args[1]
 			if proposal == "" {
-				p, err := c.Pipeline(cmd.Context(), f.namespace, name)
+				p, err := c.Pipeline(cmd.Context(), found.Namespace, name)
 				if err != nil {
 					return err
 				}
@@ -429,7 +443,7 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 				}
 				proposal = s.Proposal
 			}
-			if err := c.Approve(cmd.Context(), f.namespace, name, stage, proposal); err != nil {
+			if err := c.Approve(cmd.Context(), found.Namespace, name, stage, proposal); err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(e.Out, "Approved %s for stage %s of %s\n", proposal, stage, name)
@@ -527,4 +541,49 @@ func short(s string) string {
 		return s[:7]
 	}
 	return dash(s)
+}
+
+// findApplication finds the application the person means. Applications live in the namespace of their
+// project, so two projects can have one with the same name: --project tells them apart.
+func findApplication(ctx context.Context, c *Client, f *flags, name string) (*gitopsv1alpha1.Application, error) {
+	items, err := c.Applications(ctx)
+	if err != nil {
+		return nil, err
+	}
+	matches := filter(items, func(a gitopsv1alpha1.Application) bool {
+		return a.Name == name && (f.project == "" || a.Spec.Project == f.project)
+	})
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("the application %q was not found, or you cannot see it", name)
+	case 1:
+		return &matches[0], nil
+	}
+	return nil, fmt.Errorf("%d applications are called %q, in the projects %s: choose one with --project", len(matches), name, projectsOf(matches, func(a gitopsv1alpha1.Application) string { return a.Spec.Project }))
+}
+
+// findPipeline is findApplication for pipelines.
+func findPipeline(ctx context.Context, c *Client, f *flags, name string) (*gitopsv1alpha1.Pipeline, error) {
+	items, err := c.Pipelines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	matches := filter(items, func(p gitopsv1alpha1.Pipeline) bool {
+		return p.Name == name && (f.project == "" || p.Spec.Project == f.project)
+	})
+	switch len(matches) {
+	case 0:
+		return nil, fmt.Errorf("the pipeline %q was not found, or you cannot see it", name)
+	case 1:
+		return &matches[0], nil
+	}
+	return nil, fmt.Errorf("%d pipelines are called %q, in the projects %s: choose one with --project", len(matches), name, projectsOf(matches, func(p gitopsv1alpha1.Pipeline) string { return p.Spec.Project }))
+}
+
+func projectsOf[T any](items []T, project func(T) string) string {
+	names := make([]string, 0, len(items))
+	for _, it := range items {
+		names = append(names, project(it))
+	}
+	return strings.Join(names, ", ")
 }

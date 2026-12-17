@@ -43,18 +43,20 @@ func hub(t *testing.T) *httptest.Server {
 	if err := gitopsv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "default"} }
+	// The project and the cluster live in the namespace of the hub; what the project holds, in its own.
+	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "proacd-system"} }
+	inProject := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "proj-shop"} }
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		&gitopsv1alpha1.Project{ObjectMeta: meta("shop"), Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
 			{Name: "all", Groups: []string{"team"}, Permissions: []string{"sync", "approve"}},
 		}}},
-		&gitopsv1alpha1.Application{ObjectMeta: meta("web"), Spec: gitopsv1alpha1.ApplicationSpec{
+		&gitopsv1alpha1.Application{ObjectMeta: inProject("web"), Spec: gitopsv1alpha1.ApplicationSpec{
 			Project: "shop", Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "dev", Namespace: "shop"},
 		}, Status: gitopsv1alpha1.ApplicationStatus{
 			SyncStatus: "OutOfSync", HealthStatus: "Healthy", Revision: "0123456789abcdef",
 			OutOfSyncReason: "Deployment shop/web: spec.replicas is 2, want 3",
 		}},
-		&gitopsv1alpha1.Pipeline{ObjectMeta: meta("shop"), Spec: gitopsv1alpha1.PipelineSpec{Project: "shop", Stages: []gitopsv1alpha1.Stage{
+		&gitopsv1alpha1.Pipeline{ObjectMeta: inProject("shop"), Spec: gitopsv1alpha1.PipelineSpec{Project: "shop", Stages: []gitopsv1alpha1.Stage{
 			{Name: "dev", Environment: "dev"},
 			{Name: "prod", Environment: "prod", Approval: &gitopsv1alpha1.Approval{Required: true}},
 		}}, Status: gitopsv1alpha1.PipelineStatus{Stages: []gitopsv1alpha1.StageStatus{
@@ -65,6 +67,7 @@ func hub(t *testing.T) *httptest.Server {
 
 	srv := httptest.NewServer((&api.Server{
 		Client:     c,
+		Namespace:  "proacd-system",
 		Verifier:   staticVerifier{"tok": {Subject: "1", Email: "ana@example.com", Groups: []string{"team"}}},
 		Authorizer: auth.Authorizer{},
 	}).Handler())
@@ -92,7 +95,7 @@ func TestCommands(t *testing.T) {
 	srv := hub(t)
 
 	out, err := run(t, srv, "tok", "", "whoami")
-	if err != nil || !strings.Contains(out, "ana@example.com") || !strings.Contains(out, "default/shop") {
+	if err != nil || !strings.Contains(out, "ana@example.com") || !strings.Contains(out, "proacd-system/shop") {
 		t.Errorf("whoami: %v\n%s", err, out)
 	}
 
@@ -101,8 +104,11 @@ func TestCommands(t *testing.T) {
 		strings.Contains(out, "0123456789") {
 		t.Errorf("app list: %v\n%s", err, out)
 	}
-	if out, _ = run(t, srv, "tok", "", "app", "list", "-n", "other"); strings.Contains(out, "web") {
-		t.Errorf("namespace filter: %s", out)
+	if out, _ = run(t, srv, "tok", "", "app", "list", "-p", "other"); strings.Contains(out, "web") {
+		t.Errorf("project filter: %s", out)
+	}
+	if out, err = run(t, srv, "tok", "", "app", "get", "web", "-p", "shop"); err != nil || !strings.Contains(out, "web") {
+		t.Errorf("app get in its project: %v\n%s", err, out)
 	}
 
 	out, err = run(t, srv, "tok", "", "app", "get", "web")
@@ -119,7 +125,7 @@ func TestCommands(t *testing.T) {
 	if out, err = run(t, srv, "tok", "", "app", "sync", "web"); err != nil || !strings.Contains(out, "Sync requested") {
 		t.Errorf("sync: %v\n%s", err, out)
 	}
-	if _, err = run(t, srv, "tok", "", "app", "get", "ghost"); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err = run(t, srv, "tok", "", "app", "get", "ghost"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("missing app: %v", err)
 	}
 
@@ -380,11 +386,11 @@ func runImport(t *testing.T, stdin string, args ...string) (stdout, stderr strin
 
 func TestImportArgoCD(t *testing.T) {
 	t.Run("from the standard input, without being signed in", func(t *testing.T) {
-		out, errOut, err := runImport(t, argoApp, "-f", "-", "-n", "gitops")
+		out, errOut, err := runImport(t, argoApp, "-f", "-", "--hub-namespace", "gitops")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"kind: Application", "kind: Repository", "namespace: gitops", "cluster: in-cluster", "repository: github-com-acme-cfg"} {
+		for _, want := range []string{"kind: Application", "kind: Repository", "namespace: gitops", "namespace: proj-shop", "cluster: in-cluster", "repository: github-com-acme-cfg"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("stdout lacks %q:\n%s", want, out)
 			}

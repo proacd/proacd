@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
-import { allows, manageableProjects, projectKey, withCurrent } from '../manageable'
+import { allows, manageableProjects, projectKey, projectNamespace, withCurrent } from '../manageable'
 import type { Pipeline, Stage } from '../types'
 import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
@@ -44,7 +44,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const accounts = useQuery({ queryKey: ['users'], queryFn: api.users, enabled: Boolean(me.data?.admin), retry: false })
 
   const [name, setName] = useState(pipeline?.metadata.name ?? '')
-  const [projectChoice, setProjectChoice] = useState(pipeline ? `${pipeline.metadata.namespace}/${spec?.project}` : (initialProject ?? ''))
+  const [projectChoice, setProjectChoice] = useState(pipeline ? (spec?.project ?? '') : (initialProject ?? ''))
   const [repository, setRepository] = useState(spec?.repository ?? '')
   const [branch, setBranch] = useState(spec?.branch ?? 'main')
   const [strategy, setStrategy] = useState<'Commit' | 'PullRequest'>(spec?.strategy ?? 'Commit')
@@ -64,7 +64,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   )
   const repoValue = repoOptions.includes(repository) ? repository : (repoOptions[0] ?? '')
   const envNames = (environments.data ?? [])
-    .filter((e) => e.metadata.namespace === project?.metadata.namespace && e.spec.project === project?.metadata.name)
+    .filter((e) => e.spec.project === project?.metadata.name)
     .map((e) => e.metadata.name)
   const groupNames = [...new Set([
     ...(accounts.data ?? []).flatMap((u) => u.groups),
@@ -109,7 +109,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const save = useMutation({
     mutationFn: () => pipeline
       ? api.updatePipeline(pipeline.metadata.namespace, pipeline.metadata.name, body())
-      : api.createPipeline(project?.metadata.namespace ?? '', { ...body(), name: name.trim() }),
+      : api.createPipeline(projectNamespace(me.data, project?.metadata.name ?? ''), { ...body(), name: name.trim() }),
     onSuccess: (saved) => done(t(editing ? 'pipelines.form.saved' : 'pipelines.form.created', { name: saved.metadata.name })),
   })
   const remove = useMutation({

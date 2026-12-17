@@ -22,6 +22,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/proacd/proacd/internal/importer"
 )
@@ -61,11 +63,15 @@ var _ = Describe("Imported ArgoCD resources", func() {
 		ctx := context.Background()
 		docs, err := importer.Parse(strings.NewReader(importedFromArgo))
 		Expect(err).NotTo(HaveOccurred())
-		res := importer.Convert(docs, importer.Options{Namespace: "default"})
+		res := importer.Convert(docs, importer.Options{Namespace: "default"}) // the hub lives in default in these tests
 		Expect(res.HasErrors()).To(BeFalse(), "%v", res.Findings)
 		Expect(res.Objects).To(HaveLen(3)) // repository, project, application
 
 		for _, o := range res.Objects {
+			if ns := o.GetNamespace(); ns != "default" {
+				// An application goes to the namespace of its project.
+				Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+			}
 			Expect(k8sClient.Create(ctx, o)).To(Succeed(), "creating %s/%s", o.GetObjectKind().GroupVersionKind().Kind, o.GetName())
 			DeferCleanup(func() { _ = k8sClient.Delete(ctx, o) })
 		}

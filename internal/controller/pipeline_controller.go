@@ -183,7 +183,7 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	default:
 		p.Status.Stages = stages
 		cond.Status = metav1.ConditionTrue
-		cond.Reason = "Reconciled"
+		cond.Reason = reasonReconciled
 		cond.Message = "All stages evaluated"
 		for _, s := range stages {
 			if s.Phase == PhaseFailed {
@@ -244,8 +244,12 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		}
 	}
 
+	if want := ProjectNamespace(spec.Project); p.Namespace != want {
+		return nil, fail("WrongNamespace", "a pipeline of project %q must live in the namespace %q, not in %q", spec.Project, want, p.Namespace)
+	}
+
 	var repo gitopsv1alpha1.Repository
-	if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: spec.Repository}, &repo); err != nil {
+	if err := r.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: spec.Repository}, &repo); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, fail("RepositoryNotFound", "repository %q not found", spec.Repository)
 		}
