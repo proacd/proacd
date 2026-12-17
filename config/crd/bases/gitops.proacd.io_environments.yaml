@@ -47,10 +47,6 @@ spec:
               namespace:
                 description: namespace is the default namespace of this environment.
                 type: string
-              path:
-                description: path is the directory in the repository that holds this
-                  environment's configuration.
-                type: string
               project:
                 description: project is the name of the Project this environment belongs
                   to.

@@ -148,7 +148,7 @@ var _ = Describe("Pipeline Controller", func() {
 			create(&gitopsv1alpha1.Environment{
 				ObjectMeta: metav1.ObjectMeta{Name: e.id + "-" + stage, Namespace: "default"},
 				Spec: gitopsv1alpha1.EnvironmentSpec{
-					Project: e.id, Cluster: "c", Namespace: e.id + "-" + stage, Path: "envs/" + stage,
+					Project: e.id, Cluster: "c", Namespace: e.id + "-" + stage,
 				},
 			})
 		}
@@ -185,9 +185,9 @@ var _ = Describe("Pipeline Controller", func() {
 				Repository: e.id,
 				Files:      []string{"image.yaml"},
 				Stages: []gitopsv1alpha1.Stage{
-					{Name: "dev", Environment: e.id + "-dev", RequireHealthy: true},
-					{Name: "stg", Environment: e.id + "-stg", RequireHealthy: true},
-					{Name: "prod", Environment: e.id + "-prod", RequireHealthy: true},
+					{Name: "dev", Environment: e.id + "-dev", Path: "envs/dev", RequireHealthy: true},
+					{Name: "stg", Environment: e.id + "-stg", Path: "envs/stg", RequireHealthy: true},
+					{Name: "prod", Environment: e.id + "-prod", Path: "envs/prod", RequireHealthy: true},
 				},
 			},
 		}
@@ -241,6 +241,30 @@ var _ = Describe("Pipeline Controller", func() {
 		Expect(stg.Message).To(ContainSubstring("Promoted image.yaml from stage \"dev\""))
 		Expect(stage(p, "prod").Message).To(ContainSubstring("Up to date"))
 		Expect(meta.IsStatusConditionTrue(p.Status.Conditions, ConditionReady)).To(BeTrue())
+	})
+
+	It("promotes a whole file per stage with the File layout, as Helm values files do", func() {
+		e := setup()
+		e.git.files = map[string]string{
+			"charts/app/values-dev.yaml":  image("v2"),
+			"charts/app/values-stg.yaml":  image("v1"),
+			"charts/app/values-prod.yaml": image("v1"),
+			"charts/app/Chart.yaml":       "name: app\n",
+		}
+		healthyAll(e, "sha-1")
+		pipeline(e, func(p *gitopsv1alpha1.Pipeline) {
+			p.Spec.Layout = "File"
+			p.Spec.Files = nil
+			for i := range p.Spec.Stages {
+				p.Spec.Stages[i].Path = "charts/app/values-" + p.Spec.Stages[i].Name + ".yaml"
+			}
+		})
+
+		p := reconcilePipeline(e)
+
+		Expect(e.git.result["charts/app/values-stg.yaml"]).To(Equal(image("v2")))
+		Expect(e.git.result["charts/app/Chart.yaml"]).To(Equal("name: app\n"), "the rest of the chart stays")
+		Expect(stage(p, "stg").Message).To(ContainSubstring("Promoted charts/app/values-stg.yaml from stage \"dev\""))
 	})
 
 	It("does nothing when the environments are already in sync", func() {

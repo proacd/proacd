@@ -6,20 +6,26 @@ spec:
   project: shop
   repository: shop-config
   branch: main
-  # Files copied from one stage to the next, relative to each environment path.
-  # Everything else in an environment directory (replicas, hostnames) stays as it is.
+  # With the Directory layout, each stage has a folder (its path) and these files are copied from the folder of a
+  # stage to the folder of the next. Everything else in a folder (replicas, hostnames) stays as it is.
+  # With layout: File, each stage has one file instead (path: charts/shop/values-dev.yaml, for Helm), copied whole
+  # to the file of the next stage, and there is no files list.
+  layout: Directory
   files:
     - image.yaml
   strategy: Commit
   stages:
     - name: dev
       environment: dev
+      path: environments/dev
       requireHealthy: true
     - name: stg
       environment: stg
+      path: environments/stg
       requireHealthy: true
     - name: prod
       environment: prod
+      path: environments/prod
       requireHealthy: true
       approval:
         required: true

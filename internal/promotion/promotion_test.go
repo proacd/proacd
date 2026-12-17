@@ -126,3 +126,44 @@ func TestApply(t *testing.T) {
 		t.Error("the environments should be in sync after apply")
 	}
 }
+
+func TestFileLayoutCopiesTheWholeFileUnderAnotherName(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	src := write("chart/values-dev.yaml", "tag: v2\n")
+	dst := filepath.Join(root, "chart", "values-stg.yaml")
+
+	plan, err := ComputeFile(src, dst, "chart/values-stg.yaml")
+	if err != nil || plan.Empty() || !plan.Changes[0].Created || plan.Paths()[0] != "chart/values-stg.yaml" {
+		t.Fatalf("a missing target is created: %+v %v", plan, err)
+	}
+	if _, err := ApplyFile(src, dst, "chart/values-stg.yaml", "stale"); err != ErrStale {
+		t.Fatalf("a plan that changed is refused: %v", err)
+	}
+	if _, err := ApplyFile(src, dst, "chart/values-stg.yaml", plan.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "tag: v2\n" {
+		t.Fatalf("copied = %q", b)
+	}
+	again, err := ComputeFile(src, dst, "chart/values-stg.yaml")
+	if err != nil || !again.Empty() || again.ID != "" {
+		t.Fatalf("up to date: %+v %v", again, err)
+	}
+	if _, err := ComputeFile(filepath.Join(root, "nope.yaml"), dst, "x"); err == nil {
+		t.Fatal("a missing source is an error")
+	}
+	write("chart/values-stg.yaml", "tag: v1\n")
+	if p, _ := ComputeFile(src, dst, "chart/values-stg.yaml"); p.Empty() || p.Changes[0].Created {
+		t.Fatalf("a different target is changed: %+v", p)
+	}
+}

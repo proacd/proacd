@@ -6,7 +6,6 @@ spec:
   project: nginx
   cluster: in-cluster
   namespace: nginx-dev
-  path: envs/dev
 ---
 apiVersion: gitops.proacd.io/v1alpha1
 kind: Environment
@@ -16,4 +15,3 @@ spec:
   project: nginx
   cluster: in-cluster
   namespace: nginx-prod
-  path: envs/prod

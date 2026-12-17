@@ -66,10 +66,14 @@ const pipelines: Pipeline[] = [
     metadata: meta('shop'),
     spec: {
       project: 'shop',
+      repository: 'shop-config',
+      branch: 'main',
+      strategy: 'Commit',
+      files: ['image.yaml'],
       stages: [
-        { name: 'dev', environment: 'shop-dev' },
-        { name: 'stg', environment: 'shop-stg' },
-        { name: 'prod', environment: 'shop-prod', approval: { required: true, groups: ['shop-release'] } },
+        { name: 'dev', environment: 'shop-dev', path: 'envs/dev' },
+        { name: 'stg', environment: 'shop-stg', path: 'envs/stg' },
+        { name: 'prod', environment: 'shop-prod', path: 'envs/prod', approval: { required: true, groups: ['shop-release'] } },
       ],
     },
     status: {
@@ -201,6 +205,10 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   if ((method === 'POST' || method === 'PUT') && /\/repositories(\/[^/]+)?$/.test(path)) {
     return { namespace: 'default', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
   }
+  if ((method === 'POST' || method === 'PUT') && /\/environments(\/[^/]+)?$/.test(path)) {
+    return { metadata: meta('new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
+  }
+  if ((method === 'POST' || method === 'PUT') && /\/pipelines(\/[^/]+)?$/.test(path)) return pipelines[0]
   if (method !== 'GET') return undefined
   if (path === '/api/v1/repositories') {
     return {
@@ -227,7 +235,9 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
       ],
     }
   }
-  if (path === '/api/v1/environments') return { items: ['shop-dev', 'shop-stg', 'shop-prod'].map((n) => ({ metadata: meta(n), spec: { project: 'shop' } })) }
+  if (path === '/api/v1/environments') {
+    return { items: ['dev', 'stg', 'prod'].map((n) => ({ metadata: meta(`shop-${n}`), spec: { project: 'shop', cluster: n === 'prod' ? 'us-east' : 'eu-west', namespace: `shop-${n}` } })) }
+  }
   if (path === '/api/v1/users') {
     return {
       items: [

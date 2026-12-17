@@ -18,14 +18,14 @@ interface Props {
   extra?: ReactNode
 }
 
-/** A modal dialog. Esc and a click outside close it; the first field gets the focus. */
+/** A modal dialog. Esc and a click outside close it; the first field gets the focus (a select would open its list, so it is skipped). */
 export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger, busy, error, wide, extra }: Props) {
   const { t } = useTranslation()
   const box = useRef<HTMLDivElement>(null)
   const down = useRef(false)
 
   useEffect(() => {
-    const first = box.current?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled), select, textarea, button.btn')
+    const first = box.current?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled):not([role=combobox]), select, textarea, button.btn')
     first?.focus()
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)

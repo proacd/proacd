@@ -1,5 +1,5 @@
 import { endSession, idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput } from './types'
+import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -60,6 +60,14 @@ export const api = {
     call<RepositoryRef>('PUT', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`, body),
   deleteRepository: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`),
   repositories: async () => (await call<{ items: RepositoryRef[] }>('GET', '/api/v1/repositories')).items,
+  createPipeline: (ns: string, body: PipelineInput) => call<Pipeline>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines`, body),
+  updatePipeline: (ns: string, name: string, body: PipelineInput) =>
+    call<Pipeline>('PUT', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}`, body),
+  deletePipeline: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}`),
+  createEnvironment: (ns: string, body: EnvironmentInput) => call<Environment>('POST', `/api/v1/namespaces/${seg(ns)}/environments`, body),
+  updateEnvironment: (ns: string, name: string, body: EnvironmentInput) =>
+    call<Environment>('PUT', `/api/v1/namespaces/${seg(ns)}/environments/${seg(name)}`, body),
+  deleteEnvironment: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/environments/${seg(name)}`),
   pipelines: async () => (await call<{ items: Pipeline[] }>('GET', '/api/v1/pipelines')).items,
   approve: (ns: string, name: string, stage: string, proposal: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/approve`, {

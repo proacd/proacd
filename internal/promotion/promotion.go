@@ -30,7 +30,7 @@ type Change struct {
 	Created bool
 }
 
-// Plan is the set of changes needed to bring the target environment up to date.
+// Plan is the set of changes needed to bring the target stage up to date.
 type Plan struct {
 	Changes []Change
 	// ID identifies exactly this change. Two plans with the same files and the same content share an ID.
@@ -163,4 +163,46 @@ func idOf(changes []Change) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// ComputeFile compares the file of the source stage with the file of the target stage, as the File layout does: the
+// whole file is copied, under another name. label is the path of the target file in the repository, for messages.
+func ComputeFile(srcFile, dstFile, label string) (Plan, error) {
+	want, err := os.ReadFile(srcFile)
+	if err != nil {
+		return Plan{}, fmt.Errorf("source file: %w", err)
+	}
+	have, err := os.ReadFile(dstFile)
+	var plan Plan
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		plan.Changes = []Change{{Path: label, Content: want, Created: true}}
+	case err != nil:
+		return Plan{}, err
+	case !bytes.Equal(want, have):
+		plan.Changes = []Change{{Path: label, Content: want}}
+	}
+	plan.ID = idOf(plan.Changes)
+	return plan, nil
+}
+
+// ApplyFile writes what ComputeFile planned. When wantID is not empty and the plan computed now has another ID,
+// nothing is written and ErrStale is returned.
+func ApplyFile(srcFile, dstFile, label, wantID string) (Plan, error) {
+	plan, err := ComputeFile(srcFile, dstFile, label)
+	if err != nil {
+		return Plan{}, err
+	}
+	if wantID != "" && plan.ID != wantID {
+		return plan, ErrStale
+	}
+	for _, c := range plan.Changes {
+		if err := os.MkdirAll(filepath.Dir(dstFile), 0o755); err != nil {
+			return Plan{}, err
+		}
+		if err := os.WriteFile(dstFile, c.Content, 0o644); err != nil {
+			return Plan{}, err
+		}
+	}
+	return plan, nil
 }

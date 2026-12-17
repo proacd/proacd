@@ -24,6 +24,11 @@ type applicationBody struct {
 // projectToAdminister finds the project of an application and answers when the caller may not manage
 // applications in it: a project the caller cannot view does not exist for them.
 func (s *Server) projectToAdminister(w http.ResponseWriter, r *http.Request, namespace, name, action string) *gitopsv1alpha1.Project {
+	return s.projectToManage(w, r, namespace, name, action, "applications")
+}
+
+// projectToManage is projectToAdminister for any kind of thing a project holds: what names it in the refusal.
+func (s *Server) projectToManage(w http.ResponseWriter, r *http.Request, namespace, name, action, what string) *gitopsv1alpha1.Project {
 	id := identity(r)
 	project, err := s.getProject(r.Context(), namespace, name)
 	if err != nil {
@@ -35,7 +40,7 @@ func (s *Server) projectToAdminister(w http.ResponseWriter, r *http.Request, nam
 		return nil
 	}
 	if !s.Authorizer.Allowed(id, project, auth.PermAdmin) {
-		s.deny(w, id, action+" applications in", project.Name)
+		s.deny(w, id, action+" "+what+" in", project.Name)
 		return nil
 	}
 	return project

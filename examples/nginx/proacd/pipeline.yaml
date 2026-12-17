@@ -11,8 +11,10 @@ spec:
   stages:
     - name: dev
       environment: nginx-dev
+      path: envs/dev
     - name: prod
       environment: nginx-prod
+      path: envs/prod
       approval:
         required: true
         groups: [nginx-release]

@@ -74,7 +74,10 @@ export interface RepositoryInput {
 export interface Stage {
   name: string
   environment: string
+  /** Where the stage keeps what is promoted: its folder, or its file with the File layout. */
+  path?: string
   approval?: { required?: boolean; groups?: string[] }
+  requireHealthy?: boolean
 }
 
 export interface StageStatus {
@@ -88,8 +91,28 @@ export interface StageStatus {
 
 export interface Pipeline {
   metadata: Meta
-  spec: { project: string; stages: Stage[] }
+  spec: {
+    project: string
+    repository?: string
+    branch?: string
+    layout?: 'Directory' | 'File'
+    files?: string[]
+    strategy?: 'Commit' | 'PullRequest'
+    stages: Stage[]
+  }
   status?: { stages?: StageStatus[] }
+}
+
+export interface PipelineInput {
+  name?: string
+  spec: Pipeline['spec']
+  resourceVersion?: string
+}
+
+export interface EnvironmentInput {
+  name?: string
+  spec: Environment['spec']
+  resourceVersion?: string
 }
 
 export interface Cluster {
@@ -152,7 +175,7 @@ export interface HubUser {
 
 export interface Environment {
   metadata: Meta
-  spec: { project: string; cluster?: string; namespace?: string; path?: string }
+  spec: { project: string; cluster?: string; namespace?: string }
 }
 
 /** What the UI sends to create or change a user. The name cannot change. */

@@ -1,0 +1,269 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api } from '../api'
+import { allows, manageableProjects, projectKey, withCurrent } from '../manageable'
+import type { Pipeline, Stage } from '../types'
+import { ChipsInput } from './ChipsInput'
+import { Dialog } from './Dialog'
+import { EnvironmentDialog } from './EnvironmentDialog'
+import { Icon } from './Icon'
+import { SelectInput } from './SelectInput'
+import { useToast } from './Toast'
+
+interface Props {
+  /** The pipeline being edited; without it the dialog creates one. */
+  pipeline?: Pipeline
+  onClose: () => void
+}
+
+interface StageForm {
+  name: string
+  environment: string
+  path: string
+  required: boolean
+  groups: string[]
+}
+
+const fromStage = (s: Stage): StageForm => ({ name: s.name, environment: s.environment, path: s.path ?? '', required: Boolean(s.approval?.required), groups: s.approval?.groups ?? [] })
+
+/** Creates a pipeline, or changes where it writes, how it promotes and the stages it goes through. */
+export function PipelineDialog({ pipeline, onClose }: Props) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const spec = pipeline?.spec
+  const editing = pipeline !== undefined
+
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
+  const repositories = useQuery({ queryKey: ['repositories'], queryFn: api.repositories })
+  const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
+  const accounts = useQuery({ queryKey: ['users'], queryFn: api.users, enabled: Boolean(me.data?.admin), retry: false })
+
+  const [name, setName] = useState(pipeline?.metadata.name ?? '')
+  const [projectChoice, setProjectChoice] = useState(pipeline ? `${pipeline.metadata.namespace}/${spec?.project}` : '')
+  const [repository, setRepository] = useState(spec?.repository ?? '')
+  const [branch, setBranch] = useState(spec?.branch ?? 'main')
+  const [strategy, setStrategy] = useState<'Commit' | 'PullRequest'>(spec?.strategy ?? 'Commit')
+  const [layout, setLayout] = useState<'Directory' | 'File'>(spec?.layout ?? 'Directory')
+  const [files, setFiles] = useState<string[]>(spec?.files ?? ['image.yaml'])
+  const [stages, setStages] = useState<StageForm[]>((spec?.stages ?? []).map(fromStage))
+  const [newEnv, setNewEnv] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const manageable = manageableProjects(projects.data, me.data)
+  const chosen = projectChoice || (manageable.length === 1 ? projectKey(manageable[0]) : '')
+  const project = (projects.data ?? []).find((p) => projectKey(p) === chosen)
+
+  const repoOptions = withCurrent(
+    (repositories.data ?? []).filter((r) => r.namespace === project?.metadata.namespace && allows(project?.spec.sourceRepositories, r.name)).map((r) => r.name),
+    spec?.repository,
+  )
+  const repoValue = repoOptions.includes(repository) ? repository : (repoOptions[0] ?? '')
+  const envNames = (environments.data ?? [])
+    .filter((e) => e.metadata.namespace === project?.metadata.namespace && e.spec.project === project?.metadata.name)
+    .map((e) => e.metadata.name)
+  const groupNames = [...new Set([
+    ...(accounts.data ?? []).flatMap((u) => u.groups),
+    ...(projects.data ?? []).flatMap((p) => (p.spec.roles ?? []).flatMap((r) => r.groups ?? [])),
+  ])].sort()
+
+  const setStage = (i: number, patch: Partial<StageForm>) => setStages(stages.map((s, j) => (j === i ? { ...s, ...patch } : s)))
+  const move = (i: number, by: number) => {
+    const next = [...stages]
+    ;[next[i], next[i + by]] = [next[i + by], next[i]]
+    setStages(next)
+  }
+  const addStage = () => setStages([...stages, { name: '', environment: envNames.find((e) => !stages.some((s) => s.environment === e)) ?? '', path: '', required: false, groups: [] }])
+
+  const body = () => ({
+    spec: {
+      // What this form does not edit stays as it is.
+      ...spec,
+      project: project?.metadata.name ?? '',
+      repository: repoValue,
+      branch: branch.trim() || undefined,
+      strategy,
+      layout,
+      // A file is copied whole: there are no patterns to list.
+      files: layout === 'File' ? undefined : files,
+      stages: stages.map((s) => ({
+        // requireHealthy and anything else of a stage that this form does not show stays as it was.
+        ...spec?.stages.find((o) => o.name === s.name),
+        name: s.name.trim(),
+        environment: s.environment,
+        path: s.path.trim(),
+        approval: s.required || s.groups.length > 0 ? { required: s.required, groups: s.groups } : undefined,
+      })),
+    },
+    resourceVersion: pipeline?.metadata.resourceVersion,
+  })
+  const done = (message: string) => {
+    void qc.invalidateQueries({ queryKey: ['pipelines'] })
+    toast(message)
+    onClose()
+  }
+  const save = useMutation({
+    mutationFn: () => pipeline
+      ? api.updatePipeline(pipeline.metadata.namespace, pipeline.metadata.name, body())
+      : api.createPipeline(project?.metadata.namespace ?? '', { ...body(), name: name.trim() }),
+    onSuccess: (saved) => done(t(editing ? 'pipelines.form.saved' : 'pipelines.form.created', { name: saved.metadata.name })),
+  })
+  const remove = useMutation({
+    mutationFn: () => api.deletePipeline(pipeline!.metadata.namespace, pipeline!.metadata.name),
+    onSuccess: () => done(t('pipelines.form.deleted', { name: pipeline!.metadata.name })),
+  })
+
+  if (confirmDelete && pipeline) {
+    return (
+      <Dialog
+        title={t('pipelines.form.deleteTitle', { name: pipeline.metadata.name })} onClose={() => setConfirmDelete(false)}
+        onSubmit={() => remove.mutate()} submitLabel={t('common.delete')} danger busy={remove.isPending} error={remove.error}
+      >
+        <p className="muted">{t('pipelines.form.deleteText')}</p>
+      </Dialog>
+    )
+  }
+
+  const noRepo = Boolean(project) && repoOptions.length === 0
+  const noEnv = Boolean(project) && envNames.length === 0
+  const noStages = stages.length === 0
+
+  return (
+    <>
+      <Dialog
+        wide busy={save.isPending} error={save.error} onClose={() => { if (!newEnv) onClose() }} onSubmit={() => { if (!noStages && !newEnv) save.mutate() }}
+        title={pipeline ? t('pipelines.form.editTitle', { name: pipeline.metadata.name }) : t('pipelines.form.newTitle')}
+        submitLabel={pipeline ? t('common.save') : t('pipelines.form.create')}
+        extra={pipeline && (
+          <button type="button" className="btn btn--small" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={15} />{t('pipelines.form.delete')}</button>
+        )}
+      >
+        {!editing && (
+          <label className="field">
+            <span>{t('pipelines.form.name')}</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={63} pattern="[a-z0-9]([\-a-z0-9]*[a-z0-9])?" autoCapitalize="none" spellCheck={false} />
+            <small className="muted">{t('pipelines.form.nameHint')}</small>
+          </label>
+        )}
+        <div className="field">
+          <span>{t('pipelines.form.project')}</span>
+          <SelectInput
+            label={t('pipelines.form.project')} value={chosen} onChange={setProjectChoice} required disabled={editing}
+            placeholder={t('pipelines.form.chooseProject')} icon={<Icon name="folder" size={15} />}
+            options={manageable.map((p) => ({ value: projectKey(p), label: p.metadata.name }))}
+          />
+          {!editing && manageable.length === 0 && !projects.isLoading && <small className="muted">{t('pipelines.form.noProject')}</small>}
+        </div>
+
+        <div className="fields fields--2">
+          <div className="field">
+            <span>{t('pipelines.form.repository')}</span>
+            <SelectInput
+              label={t('pipelines.form.repository')} value={repoValue} onChange={setRepository} required disabled={!project}
+              placeholder={t('pipelines.form.chooseRepository')} options={repoOptions.map((r) => ({ value: r, label: r }))}
+            />
+            <small className="muted">{noRepo ? t('pipelines.form.noRepository') : t('pipelines.form.repositoryHint')}</small>
+          </div>
+          <label className="field">
+            <span>{t('pipelines.form.branch')}</span>
+            <input value={branch} onChange={(e) => setBranch(e.target.value)} autoCapitalize="none" spellCheck={false} placeholder="main" />
+            <small className="muted">{t('pipelines.form.branchHint')}</small>
+          </label>
+        </div>
+
+        <div className="field">
+          <span>{t('pipelines.form.strategy')}</span>
+          <SelectInput
+            label={t('pipelines.form.strategy')} value={strategy} onChange={(v) => setStrategy(v as 'Commit' | 'PullRequest')}
+            options={[{ value: 'Commit', label: t('pipelines.form.strategyCommit') }, { value: 'PullRequest', label: t('pipelines.form.strategyPullRequest') }]}
+          />
+          <small className="muted">{t(strategy === 'Commit' ? 'pipelines.form.strategyCommitHint' : 'pipelines.form.strategyPullRequestHint')}</small>
+        </div>
+
+        <div className="field">
+          <span>{t('pipelines.form.layout')}</span>
+          <SelectInput
+            label={t('pipelines.form.layout')} value={layout} onChange={(v) => setLayout(v as 'Directory' | 'File')}
+            options={[{ value: 'Directory', label: t('pipelines.form.layoutDirectory') }, { value: 'File', label: t('pipelines.form.layoutFile') }]}
+          />
+          <small className="muted">{t(layout === 'File' ? 'pipelines.form.layoutFileHint' : 'pipelines.form.layoutDirectoryHint')}</small>
+        </div>
+
+        {layout === 'Directory' && (
+          <div className="field">
+            <span>{t('pipelines.form.files')}</span>
+            <ChipsInput value={files} onChange={setFiles} label={t('pipelines.form.files')} placeholder={t('pipelines.form.filesPlaceholder')} suggestions={['image.yaml', 'values.yaml']} />
+            <small className="muted">{t('pipelines.form.filesHint')}</small>
+          </div>
+        )}
+
+        <div className="field">
+          <span>{t('pipelines.form.stages')}</span>
+          <small className="muted">{t('pipelines.form.stagesHint')}</small>
+          {noStages && <p className="muted">{t('pipelines.form.noStages')}</p>}
+          {stages.map((s, i) => (
+            <fieldset key={i} className="rolebox">
+              <legend className="sr-only">{s.name || t('pipelines.form.stage', { n: i + 1 })}</legend>
+              <div className="rolebox__head">
+                <input aria-label={t('pipelines.form.stageName')} placeholder={t('pipelines.form.stageName')} value={s.name} required maxLength={63} autoCapitalize="none" spellCheck={false} onChange={(e) => setStage(i, { name: e.target.value })} />
+                <button type="button" className="icon-tab" data-tip={t('pipelines.form.moveUp')} aria-label={`${t('pipelines.form.moveUp')}: ${s.name}`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" size={14} /></button>
+                <button type="button" className="icon-tab" data-tip={t('pipelines.form.moveDown')} aria-label={`${t('pipelines.form.moveDown')}: ${s.name}`} disabled={i === stages.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={14} /></button>
+                <button type="button" className="icon-tab" data-tip={t('pipelines.form.removeStage')} aria-label={`${t('pipelines.form.removeStage')}: ${s.name}`} onClick={() => setStages(stages.filter((_, j) => j !== i))}><Icon name="trash" size={14} /></button>
+              </div>
+              <label className="field">
+                <span>{t(layout === 'File' ? 'pipelines.form.stageFile' : 'pipelines.form.stageFolder')}</span>
+                <input
+                  value={s.path} onChange={(e) => setStage(i, { path: e.target.value })} required autoCapitalize="none" spellCheck={false}
+                  aria-label={`${t(layout === 'File' ? 'pipelines.form.stageFile' : 'pipelines.form.stageFolder')} ${s.name}`}
+                  placeholder={layout === 'File' ? `charts/app/values-${s.name || 'dev'}.yaml` : `envs/${s.name || 'dev'}`}
+                />
+                <small className="muted">{t(layout === 'File' ? 'pipelines.form.stageFileHint' : 'pipelines.form.stageFolderHint')}</small>
+              </label>
+              <div className="field">
+                <span>{t('pipelines.form.environment')}</span>
+                <SelectInput
+                  label={`${t('pipelines.form.environment')} ${s.name}`} value={s.environment} onChange={(v) => setStage(i, { environment: v })} required
+                  placeholder={t('pipelines.form.chooseEnvironment')} icon={<Icon name="layers" size={15} />}
+                  options={withCurrent(envNames, s.environment || undefined).map((e) => ({ value: e, label: e }))}
+                />
+              </div>
+              <label className="check">
+                <input type="checkbox" checked={s.required} onChange={(e) => setStage(i, { required: e.target.checked })} />
+                <span>{t('pipelines.form.approval')}<small className="muted"> {t('pipelines.form.approvalHint')}</small></span>
+              </label>
+              {(s.required || s.groups.length > 0) && (
+                <div className="field">
+                  <span>{t('pipelines.form.approvers')}</span>
+                  <ChipsInput value={s.groups} onChange={(groups) => setStage(i, { groups })} label={`${t('pipelines.form.approvers')} ${s.name}`} placeholder={t('pipelines.form.approversPlaceholder')} suggestions={groupNames} />
+                </div>
+              )}
+            </fieldset>
+          ))}
+          <div className="destrow">
+            <button type="button" className="btn btn--small addbtn" onClick={addStage} disabled={!project}>
+              <Icon name="plus" size={14} />{t('pipelines.form.addStage')}
+            </button>
+            <button type="button" className="btn btn--small addbtn" onClick={() => setNewEnv(true)} disabled={!project}>
+              <Icon name="layers" size={14} />{t('pipelines.form.newEnvironment')}
+            </button>
+          </div>
+          {noEnv && <small className="muted">{t('pipelines.form.noEnvironment')}</small>}
+        </div>
+      </Dialog>
+      {newEnv && (
+        <EnvironmentDialog
+          project={chosen}
+          onClose={() => setNewEnv(false)}
+          onSaved={(e) => {
+            // The environment just made goes to the first stage that has none, or to a new stage.
+            const free = stages.findIndex((s) => !s.environment)
+            if (free >= 0) setStage(free, { environment: e.metadata.name })
+            else setStages([...stages, { name: e.metadata.name.replace(/^.*-/, '') || e.metadata.name, environment: e.metadata.name, path: '', required: false, groups: [] }])
+          }}
+        />
+      )}
+    </>
+  )
+}

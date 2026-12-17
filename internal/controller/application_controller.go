@@ -707,6 +707,25 @@ func matches(allowed []string, value string) bool {
 	return slices.Contains(allowed, "*") || slices.Contains(allowed, value)
 }
 
+// RepositoryAllowed says whether the project lets its applications and pipelines use the repository.
+func RepositoryAllowed(p *gitopsv1alpha1.Project, repository string) bool {
+	return matches(p.Spec.SourceRepositories, repository)
+}
+
+// DestinationAllowed says whether the project lets its applications deploy to the cluster and namespace.
+// An empty namespace asks about the cluster as a whole.
+func DestinationAllowed(p *gitopsv1alpha1.Project, cluster, namespace string) bool {
+	if namespace == "" {
+		for _, d := range p.Spec.Destinations {
+			if d.Cluster == "*" || d.Cluster == cluster {
+				return true
+			}
+		}
+		return false
+	}
+	return destinationAllowed(p, cluster, namespace)
+}
+
 func checkProjectSource(p *gitopsv1alpha1.Project, spec gitopsv1alpha1.ApplicationSpec) error {
 	if !matches(p.Spec.SourceRepositories, spec.Source.Repository) {
 		return fmt.Errorf("project %q does not allow repository %q", p.Name, spec.Source.Repository)

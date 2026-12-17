@@ -35,6 +35,7 @@ rules:
   resources:
   - applications
   - clusters
+  - environments
   - pipelines
   - repositories
   - users
@@ -71,7 +72,6 @@ rules:
 - apiGroups:
   - gitops.proacd.io
   resources:
-  - environments
   - projects
   verbs:
   - get

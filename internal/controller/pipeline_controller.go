@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -87,6 +88,7 @@ type PipelineReconciler struct {
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/finalizers,verbs=update
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments;applications;repositories,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments,verbs=create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 
 // stageState summarizes the applications that deploy to one environment.
@@ -214,6 +216,7 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 const (
 	forgeTimeout        = time.Minute
 	strategyPullRequest = "PullRequest"
+	layoutFile          = "File"
 )
 
 // pipelineRun holds what one reconciliation of a pipeline needs.
@@ -235,8 +238,10 @@ type pipelineRun struct {
 func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1alpha1.Pipeline, consumed *[]string) ([]gitopsv1alpha1.StageStatus, *reasonError) {
 	spec := p.Spec
 
-	if err := promotion.ValidatePatterns(spec.Files); err != nil {
-		return nil, fail("InvalidSpec", "%v", err)
+	if spec.Layout != layoutFile {
+		if err := promotion.ValidatePatterns(spec.Files); err != nil {
+			return nil, fail("InvalidSpec", "%v", err)
+		}
 	}
 
 	var repo gitopsv1alpha1.Repository
@@ -332,8 +337,8 @@ func (run *pipelineRun) promote(i int, st *gitopsv1alpha1.StageStatus) {
 		st.Message = fmt.Sprintf("Waiting for stage %q to be healthy", prev.Name)
 		return
 	}
-	if run.envs[i-1].Spec.Path == "" || run.envs[i].Spec.Path == "" {
-		st.Phase, st.Message = PhaseFailed, "Environments need a path to take part in a promotion"
+	if prev.Path == "" || stage.Path == "" {
+		st.Phase, st.Message = PhaseFailed, "Stages need a path to take part in a promotion"
 		return
 	}
 
@@ -347,7 +352,7 @@ func (run *pipelineRun) promote(i int, st *gitopsv1alpha1.StageStatus) {
 		return
 	}
 
-	plan, err := promotion.Compute(envDir(dir, run.envs[i-1]), envDir(dir, run.envs[i]), run.p.Spec.Files)
+	plan, err := run.compute(dir, i)
 	if err != nil {
 		st.Phase, st.Message = PhaseFailed, fmt.Sprintf("Comparing %q with %q: %v", prev.Name, stage.Name, err)
 		return
@@ -386,7 +391,7 @@ func (run *pipelineRun) promote(i int, st *gitopsv1alpha1.StageStatus) {
 
 	commit, err := run.gp.CommitAndPush(run.ctx, run.gitOpts, gitCommit(run.p, prev.Name, stage.Name, plan, run.branch, pushBranch, run.p.Annotations[ApproverAnnotationPrefix+stage.Name]),
 		func(workdir string) error {
-			_, err := promotion.Apply(envDir(workdir, run.envs[i-1]), envDir(workdir, run.envs[i]), run.p.Spec.Files, plan.ID)
+			_, err := run.apply(workdir, i, plan.ID)
 			return err
 		})
 	switch {
@@ -417,10 +422,28 @@ func gitCommit(p *gitopsv1alpha1.Pipeline, from, to string, plan promotion.Plan,
 	return git.CommitOptions{BaseBranch: base, PushBranch: push, Message: msg}
 }
 
-// envDir is the directory of an environment inside a checkout. The leading
-// slash makes ".." harmless: the path can never leave the checkout.
-func envDir(root string, env gitopsv1alpha1.Environment) string {
-	return filepath.Join(root, filepath.Clean("/"+env.Spec.Path))
+// stagePath is where a stage keeps what is promoted, inside a checkout. The leading slash makes ".." harmless:
+// the path can never leave the checkout.
+func stagePath(root string, s gitopsv1alpha1.Stage) string {
+	return filepath.Join(root, filepath.Clean("/"+s.Path))
+}
+
+// compute plans what moves from stage i-1 to stage i: the files of its folder, or the whole file, by layout.
+func (run *pipelineRun) compute(root string, i int) (promotion.Plan, error) {
+	stages := run.p.Spec.Stages
+	if run.p.Spec.Layout == layoutFile {
+		return promotion.ComputeFile(stagePath(root, stages[i-1]), stagePath(root, stages[i]), path.Clean(stages[i].Path))
+	}
+	return promotion.Compute(stagePath(root, stages[i-1]), stagePath(root, stages[i]), run.p.Spec.Files)
+}
+
+// apply writes what compute planned.
+func (run *pipelineRun) apply(root string, i int, id string) (promotion.Plan, error) {
+	stages := run.p.Spec.Stages
+	if run.p.Spec.Layout == layoutFile {
+		return promotion.ApplyFile(stagePath(root, stages[i-1]), stagePath(root, stages[i]), path.Clean(stages[i].Path), id)
+	}
+	return promotion.Apply(stagePath(root, stages[i-1]), stagePath(root, stages[i]), run.p.Spec.Files, id)
 }
 
 // applicationsFor returns the applications that deploy to an environment.

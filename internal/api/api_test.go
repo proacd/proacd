@@ -56,7 +56,7 @@ func setup(t *testing.T) (*httptest.Server, client.Client) {
 	}
 	env := func(name, cluster string) client.Object {
 		return obj(&gitopsv1alpha1.Environment{Spec: gitopsv1alpha1.EnvironmentSpec{
-			Project: "shop", Cluster: cluster, Namespace: "shop", Path: name,
+			Project: "shop", Cluster: cluster, Namespace: "shop",
 		}}, name)
 	}
 	pipeline := obj(&gitopsv1alpha1.Pipeline{

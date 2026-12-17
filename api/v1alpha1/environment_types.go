@@ -39,10 +39,6 @@ type EnvironmentSpec struct {
 	// namespace is the default namespace of this environment.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
-
-	// path is the directory in the repository that holds this environment's configuration.
-	// +optional
-	Path string `json:"path,omitempty"`
 }
 
 // EnvironmentStatus defines the observed state of Environment.

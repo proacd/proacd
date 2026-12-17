@@ -6,4 +6,3 @@ spec:
   project: shop
   cluster: dev
   namespace: shop
-  path: environments/dev

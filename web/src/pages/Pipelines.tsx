@@ -5,10 +5,12 @@ import { api } from '../api'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
+import { PipelineDialog } from '../components/PipelineDialog'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { useToast } from '../components/Toast'
 import { shortRevision, stageMessage } from '../format'
+import { administers } from './Environments'
 import type { Pipeline, Stage, StageStatus } from '../types'
 
 interface Pending {
@@ -54,6 +56,9 @@ export function Pipelines() {
   const toast = useToast()
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [editing, setEditing] = useState<Pipeline | 'new' | null>(null)
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const mayCreate = Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const approve = useMutation({
     mutationFn: (p: Pending) =>
@@ -78,7 +83,10 @@ export function Pipelines() {
     .sort((x, y) => order.indexOf(worst(x)) - order.indexOf(worst(y)) || x.metadata.name.localeCompare(y.metadata.name))
 
   return (
-    <Page eyebrow={t('nav.fleet')} title={t('pipelines.title')}>
+    <Page
+      eyebrow={t('nav.fleet')} title={t('pipelines.title')}
+      actions={mayCreate && <button className="btn btn--primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('pipelines.new')}</button>}
+    >
       {all.length > 0 && (
         <div className="filters">
           <div className="tabs" role="group" aria-label={t('pipelines.filter')}>
@@ -117,6 +125,11 @@ export function Pipelines() {
                   <span className="chip__dot" aria-hidden="true" />
                   {t(`pipelines.summary.${w}`)}
                 </span>
+                {administers(me.data, p.metadata.namespace, p.spec.project) && (
+                  <button className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`} onClick={() => setEditing(p)}>
+                    <Icon name="edit" size={15} />
+                  </button>
+                )}
               </header>
               <ol className="flow">
                 {p.spec.stages.map((stage, i) => (
@@ -135,6 +148,7 @@ export function Pipelines() {
         })}
       </div>
 
+      {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       {pending && (
         <ApproveDialog
           pending={pending}

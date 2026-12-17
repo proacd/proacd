@@ -25,6 +25,7 @@ import (
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
 // PipelineSpec defines the desired state of Pipeline
+// +kubebuilder:validation:XValidation:rule="self.layout == 'File' || (has(self.files) && size(self.files) > 0)",message="files is required unless the layout is File"
 type PipelineSpec struct {
 	// project is the name of the Project this pipeline belongs to.
 	// +kubebuilder:validation:MinLength=1
@@ -41,12 +42,20 @@ type PipelineSpec struct {
 	// +optional
 	Branch string `json:"branch,omitempty"`
 
-	// files lists the files, relative to each environment path, that are copied from a
-	// stage to the next one. Patterns follow path.Match, for example "image.yaml" or "values/*.yaml".
-	// Anything else in an environment directory stays as it is, so each environment keeps its own settings.
-	// +kubebuilder:validation:MinItems=1
-	// +required
-	Files []string `json:"files"`
+	// layout says how a stage keeps what is promoted. Directory: each stage has a folder, and the files listed in
+	// files are copied from the folder of a stage to the folder of the next (kustomize, plain manifests).
+	// File: each stage has one file, which is copied whole to the file of the next stage, for example
+	// values-dev.yaml to values-prod.yaml (Helm).
+	// +kubebuilder:validation:Enum=Directory;File
+	// +kubebuilder:default=Directory
+	// +optional
+	Layout string `json:"layout,omitempty"`
+
+	// files lists the files, relative to the path of each stage, that are copied from a stage to the next one when
+	// the layout is Directory. Patterns follow path.Match, for example "image.yaml" or "values/*.yaml".
+	// Anything else in a stage folder stays as it is, so each stage keeps its own settings. Not used with the File layout.
+	// +optional
+	Files []string `json:"files,omitempty"`
 
 	// strategy defines how a promotion reaches Git. Commit pushes straight to the branch.
 	// PullRequest pushes a promotion branch that has to be merged.
@@ -74,6 +83,12 @@ type Stage struct {
 	// +kubebuilder:validation:MinLength=1
 	// +required
 	Environment string `json:"environment"`
+
+	// path says where this stage keeps what is promoted: its folder with the Directory layout, its file with
+	// the File layout. It is relative to the root of the repository.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Path string `json:"path"`
 
 	// approval configures manual approval before promoting into this stage.
 	// +optional

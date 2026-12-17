@@ -33,6 +33,9 @@ const paths = {
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   git: 'M6 3v12m0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0c0 5-6 3-12 7',
   back: 'M19 12H5m6-6-6 6 6 6',
+  up: 'M12 19V5m-6 6 6-6 6 6',
+  down: 'M12 5v14m-6-6 6 6 6-6',
+  layers: 'm12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5',
 } as const
 
 export type IconName = keyof typeof paths

@@ -1,0 +1,152 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import i18n from 'i18next'
+import { I18nextProvider } from 'react-i18next'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resources } from '../i18n'
+import type { Environment, Pipeline, Project } from '../types'
+import { PipelineDialog } from './PipelineDialog'
+import { ToastProvider } from './Toast'
+
+const createPipeline = vi.fn()
+const updatePipeline = vi.fn()
+const createEnvironment = vi.fn()
+
+const project: Project = {
+  metadata: { namespace: 'default', name: 'shop' },
+  spec: { sourceRepositories: ['shop-config'], destinations: [{ cluster: '*' }], roles: [{ name: 'release', groups: ['shop-release'], permissions: ['approve'] }] },
+} as Project
+const envs: Environment[] = ['dev', 'stg', 'prod'].map((n) => ({ metadata: { namespace: 'default', name: `shop-${n}` }, spec: { project: 'shop', cluster: 'dev' } }))
+
+vi.mock('../api', () => ({
+  api: {
+    me: () => Promise.resolve({ identity: { subject: 'a' }, admin: false, projects: [{ namespace: 'default', name: 'shop', permissions: ['admin'] }] }),
+    projects: () => Promise.resolve([project]),
+    repositories: () => Promise.resolve([{ namespace: 'default', name: 'shop-config', url: 'u', applications: 0 }, { namespace: 'default', name: 'other', url: 'u', applications: 0 }]),
+    environments: () => Promise.resolve(envs),
+    clusters: () => Promise.resolve([]),
+    users: () => Promise.resolve([]),
+    createPipeline: (...a: unknown[]) => createPipeline(...a),
+    updatePipeline: (...a: unknown[]) => updatePipeline(...a),
+    createEnvironment: (...a: unknown[]) => createEnvironment(...a),
+    deletePipeline: vi.fn(),
+  },
+}))
+
+async function setup(pipeline?: Pipeline) {
+  const instance = i18n.createInstance()
+  await instance.init({ resources, lng: 'en', fallbackLng: 'en', interpolation: { escapeValue: false } })
+  render(
+    <I18nextProvider i18n={instance}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider><PipelineDialog pipeline={pipeline} onClose={() => undefined} /></ToastProvider>
+      </QueryClientProvider>
+    </I18nextProvider>,
+  )
+  return screen.getByRole('dialog')
+}
+
+const pick = async (dialog: HTMLElement, label: string, option: string) => {
+  await userEvent.click(within(dialog).getByLabelText(label))
+  await userEvent.click(await within(dialog).findByRole('option', { name: option }))
+}
+
+describe('PipelineDialog', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('creates a pipeline with its stages in order, an approval and the repository of the project', async () => {
+    createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })
+    const dialog = await setup()
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'shop')
+    // The only project the person administers is already chosen, and only its repository is offered.
+    await userEvent.click(within(dialog).getByLabelText('Repository'))
+    expect(await within(dialog).findAllByRole('option')).toHaveLength(1)
+    await userEvent.keyboard('{Escape}')
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add stage' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add stage' }))
+    const names = within(dialog).getAllByLabelText('Stage name (dev, stg, prod)')
+    await userEvent.type(names[0], 'dev')
+    await userEvent.type(names[1], 'prod')
+    await userEvent.type(within(dialog).getByLabelText('Folder dev'), 'envs/dev')
+    await userEvent.type(within(dialog).getByLabelText('Folder prod'), 'envs/prod')
+    await pick(dialog, 'Environment prod', 'shop-prod')
+    await userEvent.click(within(dialog).getAllByLabelText(/^Needs approval/)[1])
+    await userEvent.click(within(dialog).getByLabelText('Who can approve prod'))
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'shop-release' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
+
+    await waitFor(() => expect(createPipeline).toHaveBeenCalled())
+    const [ns, body] = createPipeline.mock.calls[0]
+    expect(ns).toBe('default')
+    expect(body.name).toBe('shop')
+    expect(body.spec).toMatchObject({ project: 'shop', repository: 'shop-config', branch: 'main', strategy: 'Commit', files: ['image.yaml'] })
+    expect(body.spec.stages).toEqual([
+      { name: 'dev', environment: 'shop-dev', path: 'envs/dev', approval: undefined },
+      { name: 'prod', environment: 'shop-prod', path: 'envs/prod', approval: { required: true, groups: ['shop-release'] } },
+    ])
+  })
+
+  it('promotes one file per stage with the File layout, and sends no list of files', async () => {
+    createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'helm' }, spec: {} })
+    const dialog = await setup()
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'helm')
+    await userEvent.click(within(dialog).getByLabelText('How a stage keeps what is promoted'))
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'A file per stage' }))
+    expect(within(dialog).queryByLabelText('Files to copy')).not.toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add stage' }))
+    await userEvent.type(within(dialog).getByLabelText('Stage name (dev, stg, prod)'), 'dev')
+    await userEvent.type(within(dialog).getByLabelText('File dev'), 'charts/app/values-dev.yaml')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
+    await waitFor(() => expect(createPipeline).toHaveBeenCalled())
+    const spec = createPipeline.mock.calls[0][1].spec
+    expect(spec).toMatchObject({ layout: 'File', files: undefined })
+    expect(spec.stages[0].path).toBe('charts/app/values-dev.yaml')
+  })
+
+  it('does not send a pipeline without stages', async () => {
+    const dialog = await setup()
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'shop')
+    expect(within(dialog).getByText(/No stages yet/)).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
+    expect(createPipeline).not.toHaveBeenCalled()
+  })
+
+  it('reorders and removes stages, and keeps what the form does not show', async () => {
+    updatePipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })
+    const dialog = await setup({
+      metadata: { namespace: 'default', name: 'shop', resourceVersion: '7' },
+      spec: {
+        project: 'shop', repository: 'shop-config', branch: 'main', strategy: 'PullRequest', files: ['image.yaml'],
+        stages: [{ name: 'dev', environment: 'shop-dev', path: 'envs/dev', requireHealthy: false }, { name: 'stg', environment: 'shop-stg', path: 'envs/stg' }, { name: 'prod', environment: 'shop-prod', path: 'envs/prod' }],
+      },
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Move down: dev' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove stage: prod' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(updatePipeline).toHaveBeenCalled())
+    const [ns, name, body] = updatePipeline.mock.calls[0]
+    expect([ns, name, body.resourceVersion]).toEqual(['default', 'shop', '7'])
+    expect(body.spec.strategy).toBe('PullRequest')
+    expect(body.spec.stages.map((s: { name: string; requireHealthy?: boolean }) => [s.name, s.requireHealthy])).toEqual([['stg', undefined], ['dev', false]])
+  })
+
+  it('creates an environment from the form and uses it in a stage', async () => {
+    createEnvironment.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop-qa' }, spec: { project: 'shop' } })
+    const dialog = await setup()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'New environment' }))
+    const dialogs = screen.getAllByRole('dialog')
+    const env = dialogs[dialogs.length - 1]
+    await userEvent.type(within(env).getByLabelText(/^Name(?!space)/), 'shop-qa')
+    await userEvent.click(within(env).getByLabelText('Cluster'))
+    await userEvent.click(await within(env).findByRole('option', { name: 'in-cluster' }))
+    await userEvent.click(within(env).getByRole('button', { name: 'Create environment' }))
+
+    await waitFor(() => expect(createEnvironment).toHaveBeenCalled())
+    expect(createEnvironment.mock.calls[0][1]).toMatchObject({ name: 'shop-qa', spec: { project: 'shop', cluster: 'in-cluster' } })
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+    expect(within(screen.getByRole('dialog')).getAllByLabelText('Stage name (dev, stg, prod)')).toHaveLength(1)
+  })
+})

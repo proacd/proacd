@@ -58,7 +58,9 @@ export function Layout() {
     { to: '/pipelines', icon: 'pipelines', label: t('nav.pipelines'), count: waiting },
     { to: '/clusters', icon: 'clusters', label: t('nav.clusters') },
     // The administrators of the hub change repositories; those of a project see which ones its applications may use.
-    ...(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')) ? [{ to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }] : []),
+    ...(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin'))
+      ? [{ to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }, { to: '/environments', icon: 'layers' as IconName, label: t('nav.environments') }]
+      : []),
   ]
   const access: typeof nav = [
     { to: '/projects', icon: 'folder', label: t('nav.projects') },
