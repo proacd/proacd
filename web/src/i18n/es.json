@@ -16,7 +16,9 @@
     "access": "Acceso",
     "groups": "Grupos",
     "repositories": "Repositorios",
-    "environments": "Entornos"
+    "environments": "Entornos",
+    "collapse": "Contraer menú",
+    "expand": "Expandir menú"
   },
   "common": {
     "loading": "Cargando…",

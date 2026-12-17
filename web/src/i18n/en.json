@@ -16,7 +16,9 @@
     "access": "Access",
     "groups": "Groups",
     "repositories": "Repositories",
-    "environments": "Environments"
+    "environments": "Environments",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu"
   },
   "common": {
     "loading": "Loading…",

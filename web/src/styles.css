@@ -703,3 +703,39 @@ button.tree__twist:hover { background: var(--line); color: var(--ink); }
 .nav__sublink:hover { background: var(--rail-line); text-decoration: none; }
 .nav__sublink.active { background: rgb(255 255 255 / 0.1); color: #fff; }
 .nav__sublink--title { color: var(--rail-dim); font: 600 0.7rem/1.2 var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; padding-bottom: 0.2rem; }
+
+.brand__toggle { margin-left: auto; background: transparent; }
+/* The menu glides between its two widths; text fades and folds away instead of vanishing. */
+.shell { transition: grid-template-columns 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+.nav__text, .brand__name, .who__id {
+  display: inline-block; max-width: 12rem; overflow: hidden; white-space: nowrap; vertical-align: middle;
+  transition: max-width 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.18s ease;
+}
+.who__id { display: block; flex: 1; }
+.nav__link, .nav__sublink, .brand, .who { transition: gap 0.3s cubic-bezier(0.4, 0, 0.2, 1), padding 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+.rail { transition: padding 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+.shell--moving .rail { overflow: hidden; }
+@media (min-width: 52rem) {
+  .shell--slim { --rail-width: 4.5rem; }
+  .shell--slim .rail { padding-inline: 0.6rem; align-items: center; }
+  .shell--slim .brand { flex-direction: column; gap: 0.6rem; padding: 0; }
+  .shell--slim .brand__name, .shell--slim .nav__text, .shell--slim .who__id { max-width: 0; opacity: 0; flex: none; }
+  .shell--slim .brand__toggle { margin-left: 0; }
+  .shell--slim .nav { align-items: stretch; width: 100%; }
+  .shell--slim .nav__label { height: 1px; padding: 0; margin: 0.35rem 0.4rem; overflow: hidden; line-height: 0; color: transparent; background: var(--rail-line); }
+  .shell--slim .nav__link, .shell--slim .nav__sublink { justify-content: center; gap: 0; padding-inline: 0; position: relative; }
+  .shell--slim .nav__link.active::before { left: -0.6rem; }
+  .shell--slim .nav__count { position: absolute; top: 0.1rem; right: 0.15rem; min-width: 1rem; padding: 0 0.28rem; font-size: 0.62rem; margin: 0; }
+  .shell--slim .nav__sub { margin-left: 0; padding-left: 0; border-left-color: transparent; }
+  .shell--slim .nav__sublink--title { display: none; }
+  .shell--slim .rail__foot { width: 100%; align-items: center; }
+  .shell--slim .theme { flex-direction: column; }
+  .shell--slim .theme__opt { width: 2.4rem; }
+  .shell--slim .rail__tools { width: 100%; }
+  .shell--slim .selectin--rail .selectin__box { justify-content: center; padding: 0; }
+  .shell--slim .selectin--rail .selectin__input { flex: none; width: 0; min-width: 0; padding: 0; }
+  .shell--slim .selectin--rail .selectin__chevron { display: none; }
+  .shell--slim .selectin--rail .selectin__list { min-width: 10rem; }
+  .shell--slim .who { flex-direction: column; gap: 0.4rem; }
+}
+@media (max-width: 52rem) { .nav__text, .brand__name { max-width: none; } }

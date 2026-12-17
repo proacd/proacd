@@ -30,6 +30,14 @@ export function Layout() {
   const { t, i18n } = useTranslation()
   const auth = useAuth()
   const [theme, setTheme] = useState<Theme>(storedTheme)
+  // The menu can shrink to its icons; the choice stays in the browser.
+  const [slim, setSlim] = useState(() => localStorage.getItem('proacd.rail') === 'slim')
+  const [moving, setMoving] = useState(false)
+  const toggleRail = () => {
+    setMoving(true)
+    setTimeout(() => setMoving(false), 350)
+    setSlim((v) => { localStorage.setItem('proacd.rail', v ? 'wide' : 'slim'); return !v })
+  }
   const email = auth.status === 'signedIn' ? (auth.user.profile.email ?? auth.user.profile.sub) : ''
 
   // "System" follows the operating system, and keeps following it while the page is open.
@@ -78,44 +86,47 @@ export function Layout() {
 
   return (
     <ToastProvider>
-      <div className="shell">
+      <div className={`shell${slim ? ' shell--slim' : ''}${moving ? ' shell--moving' : ''}`}>
         <aside className="rail">
           <div className="brand">
             <Logo />
             <span className="brand__name">Proa<span>CD</span></span>
+            <button className="icon-btn brand__toggle" onClick={toggleRail} aria-pressed={slim} aria-label={t(slim ? 'nav.expand' : 'nav.collapse')} title={t(slim ? 'nav.expand' : 'nav.collapse')}>
+              <Icon name="panel" size={16} />
+            </button>
           </div>
           <nav className="nav" aria-label={t('nav.main')}>
             <span className="nav__label">{t('nav.fleet')}</span>
             {[...nav, ...fleet.slice(0, 1)].map((n) => (
-              <NavLink key={n.to} to={n.to} className="nav__link">
+              <NavLink key={n.to} to={n.to} className="nav__link" title={slim ? n.label : undefined}>
                 <Icon name={n.icon} />
-                {n.label}
+                <span className="nav__text">{n.label}</span>
                 {n.count ? <span className="nav__count" aria-label={t('nav.needAttention', { count: n.count })}>{n.count}</span> : null}
               </NavLink>
             ))}
             {sections.length > 0 && (
               <div className="nav__sub" role="group" aria-label={open?.name}>
-                <span className="nav__sublink nav__sublink--title">{open?.name}</span>
+                <span className="nav__sublink nav__sublink--title"><span className="nav__text">{open?.name}</span></span>
                 {sections.map((s) => (
-                  <NavLink key={s.to} to={s.to} className="nav__sublink">
+                  <NavLink key={s.to} to={s.to} className="nav__sublink" title={slim ? s.label : undefined}>
                     <Icon name={s.icon} size={15} />
-                    {s.label}
+                    <span className="nav__text">{s.label}</span>
                     {s.count ? <span className="nav__count" aria-label={t('nav.needAttention', { count: s.count })}>{s.count}</span> : null}
                   </NavLink>
                 ))}
               </div>
             )}
             {fleet.slice(1).map((n) => (
-              <NavLink key={n.to} to={n.to} className="nav__link">
+              <NavLink key={n.to} to={n.to} className="nav__link" title={slim ? n.label : undefined}>
                 <Icon name={n.icon} />
-                {n.label}
+                <span className="nav__text">{n.label}</span>
               </NavLink>
             ))}
             <span className="nav__label nav__label--next">{t('nav.access')}</span>
             {access.map((n) => (
-              <NavLink key={n.to} to={n.to} className="nav__link">
+              <NavLink key={n.to} to={n.to} className="nav__link" title={slim ? n.label : undefined}>
                 <Icon name={n.icon} />
-                {n.label}
+                <span className="nav__text">{n.label}</span>
               </NavLink>
             ))}
           </nav>
