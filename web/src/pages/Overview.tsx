@@ -37,11 +37,11 @@ export function Overview() {
 
   const attention: Attention[] = [
     ...stages.filter(({ s }) => s.phase === 'WaitingApproval').map(({ p, s }) => ({
-      key: `ap-${p.metadata.name}-${s.name}`, to: '/pipelines', tone: 'ask' as const, icon: 'lock' as const,
+      key: `ap-${p.metadata.name}-${s.name}`, to: `/projects/${p.metadata.namespace}/${p.spec.project}/pipelines`, tone: 'ask' as const, icon: 'lock' as const,
       title: `${p.metadata.name} → ${s.name}`, why: t('overview.why.approval', { what: stageMessage(s.message) }),
     })),
     ...stages.filter(({ s }) => s.phase === 'Failed').map(({ p, s }) => ({
-      key: `fl-${p.metadata.name}-${s.name}`, to: '/pipelines', tone: 'bad' as const, icon: 'alert' as const,
+      key: `fl-${p.metadata.name}-${s.name}`, to: `/projects/${p.metadata.namespace}/${p.spec.project}/pipelines`, tone: 'bad' as const, icon: 'alert' as const,
       title: `${p.metadata.name} → ${s.name}`, why: stageMessage(s.message) || t('status.Failed'),
     })),
     ...a.filter((x) => x.status?.healthStatus === 'Degraded' || x.status?.healthStatus === 'Missing').map((x) => ({

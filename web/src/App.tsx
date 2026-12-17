@@ -10,10 +10,9 @@ import { ApplicationDetail } from './pages/ApplicationDetail'
 import { Applications } from './pages/Applications'
 import { Clusters } from './pages/Clusters'
 import { Overview } from './pages/Overview'
-import { Pipelines } from './pages/Pipelines'
-import { ProjectDetail } from './pages/ProjectDetail'
+import { ProjectDetail, ProjectOverview } from './pages/ProjectDetail'
+import { ProjectEnvironments, ProjectPipelines, ProjectRepositories } from './pages/ProjectTabs'
 import { Projects } from './pages/Projects'
-import { Environments } from './pages/Environments'
 import { Repositories } from './pages/Repositories'
 import { Groups } from './pages/Groups'
 import { Users } from './pages/Users'
@@ -55,11 +54,14 @@ export function App() {
         <Route path="applications" element={<Applications />} />
         <Route path="applications/:namespace/:name" element={<ApplicationDetail />} />
         <Route path="projects" element={<Projects />} />
-        <Route path="projects/:namespace/:name" element={<ProjectDetail />} />
-        <Route path="pipelines" element={<Pipelines />} />
+        <Route path="projects/:namespace/:name" element={<ProjectDetail />}>
+          <Route index element={<ProjectOverview />} />
+          <Route path="repositories" element={<ProjectRepositories />} />
+          <Route path="environments" element={<ProjectEnvironments />} />
+          <Route path="pipelines" element={<ProjectPipelines />} />
+        </Route>
         <Route path="clusters" element={<Clusters />} />
         <Route path="repositories" element={<Repositories />} />
-        <Route path="environments" element={<Environments />} />
         <Route path="users" element={<Users />} />
         <Route path="groups" element={<Groups />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />

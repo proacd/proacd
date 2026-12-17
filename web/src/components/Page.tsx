@@ -4,14 +4,24 @@ import { useTranslation } from 'react-i18next'
 import { Icon } from './Icon'
 
 /** The frame every page shares: what it is, what it is called, and what can be done here. */
-export function Page({ eyebrow, title, back, actions, children }: {
+export function Page({ eyebrow, title, back, actions, bare, children }: {
   eyebrow?: string
   title: string
   back?: { to: string; label: string }
   actions?: ReactNode
+  /** A page inside another one (a tab of a project): no title of its own, only its actions. */
+  bare?: boolean
   children: ReactNode
 }) {
   useTranslation()
+  if (bare) {
+    return (
+      <div className="page page--bare" aria-label={title} role="region">
+        {actions && <div className="head__actions head__actions--bare">{actions}</div>}
+        {children}
+      </div>
+    )
+  }
   return (
     <div className="page">
       <header>

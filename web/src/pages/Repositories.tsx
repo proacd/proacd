@@ -8,27 +8,33 @@ import { RepositoryDialog } from '../components/RepositoryDialog'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { ago } from '../format'
 import type { RepositoryRef } from '../types'
+import type { ProjectRef } from './Pipelines'
 
-export function Repositories() {
+export function Repositories({ project }: { project?: ProjectRef } = {}) {
   const { t, i18n } = useTranslation()
   const q = useQuery({ queryKey: ['repositories'], queryFn: api.repositories, refetchInterval: 15_000 })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled: Boolean(project) })
+  // Inside a project: only the repositories it may use.
+  const allowed = project ? projects.data?.find((x) => x.metadata.namespace === project.namespace && x.metadata.name === project.name)?.spec.sourceRepositories : undefined
+  const all = project ? (q.data ?? []).filter((r) => r.namespace === project.namespace && (allowed ?? []).some((a) => a === '*' || a === r.name)) : (q.data ?? [])
   const [editing, setEditing] = useState<RepositoryRef | 'new' | null>(null)
   // Only administrators of the hub change repositories: the others see where applications can come from.
   const admin = Boolean(me.data?.admin)
 
   return (
     <Page
-      eyebrow={t('nav.fleet')} title={t('repos.title')}
+      bare={Boolean(project)} eyebrow={t('nav.fleet')} title={t('repos.title')}
       actions={admin && <button className="btn btn--primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('repos.new')}</button>}
     >
       {q.isLoading && <Loading />}
       {q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
-      {q.data?.length === 0 && (
-        <div className="panel"><Empty title={t('repos.noneYet')}>{t(admin ? 'repos.noneYetHint' : 'repos.noneYetAsk')}</Empty></div>
+      {project && <p className="muted">{t((allowed ?? []).includes('*') ? 'projects.reposAll' : 'projects.reposHint')}</p>}
+      {q.data && all.length === 0 && (
+        <div className="panel"><Empty title={t(project ? 'projects.reposNone' : 'repos.noneYet')}>{t(admin ? 'repos.noneYetHint' : 'repos.noneYetAsk')}</Empty></div>
       )}
       <div className="cards cards--wide">
-        {q.data?.map((r) => {
+        {all.map((r) => {
           const state = r.ready === 'True' ? 'on' : 'off'
           const label = r.ready === 'True' ? t('repos.reachable') : r.ready === 'False' ? t('repos.unreachable') : t('repos.notChecked')
           return (

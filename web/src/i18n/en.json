@@ -306,7 +306,13 @@
     "deleted": "Project {{name}} deleted",
     "allOption": "All (*)",
     "chooseCluster": "Choose a cluster",
-    "chooseNamespace": "Choose or type a namespace"
+    "chooseNamespace": "Choose or type a namespace",
+    "tabOverview": "Overview",
+    "reposHint": "The repositories this project may use. Administrators of the hub create and change them in Repositories.",
+    "reposManage": "Manage repositories",
+    "reposNone": "This project cannot use any repository yet.",
+    "reposAll": "This project may use every repository.",
+    "tabsLabel": "Sections of the project"
   },
   "users": {
     "title": "Users",

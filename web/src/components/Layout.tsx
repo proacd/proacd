@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useMatch } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -50,22 +50,31 @@ export function Layout() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const outOfSync = (apps.data ?? []).filter((a) => a.status?.syncStatus === 'OutOfSync').length
-  const waiting = (pipelines.data ?? []).flatMap((p) => p.status?.stages ?? []).filter((s) => s.phase === 'WaitingApproval').length
+  const waitingIn = (ns?: string, project?: string) => (pipelines.data ?? [])
+    .filter((p) => !project || (p.metadata.namespace === ns && p.spec.project === project))
+    .flatMap((p) => p.status?.stages ?? []).filter((s) => s.phase === 'WaitingApproval').length
+  // Pipelines, environments and repositories belong to a project: they show up under it once it is open.
+  const open = useMatch('/projects/:namespace/:name/*')?.params
 
   const nav: { to: string; icon: IconName; label: string; count?: number }[] = [
     { to: '/overview', icon: 'overview', label: t('nav.overview') },
     { to: '/applications', icon: 'apps', label: t('nav.applications'), count: outOfSync },
-    { to: '/pipelines', icon: 'pipelines', label: t('nav.pipelines'), count: waiting },
-    { to: '/clusters', icon: 'clusters', label: t('nav.clusters') },
-    // The administrators of the hub change repositories; those of a project see which ones its applications may use.
-    ...(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin'))
-      ? [{ to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }, { to: '/environments', icon: 'layers' as IconName, label: t('nav.environments') }]
-      : []),
   ]
+  const fleet: typeof nav = [
+    { to: '/projects', icon: 'folder', label: t('nav.projects'), count: waitingIn() },
+    { to: '/clusters', icon: 'clusters', label: t('nav.clusters') },
+  ]
+  const at = (section: string) => `/projects/${open?.namespace}/${open?.name}/${section}`
+  const sections: typeof nav = open
+    ? [
+        { to: at('repositories'), icon: 'git', label: t('nav.repositories') },
+        { to: at('environments'), icon: 'layers', label: t('nav.environments') },
+        { to: at('pipelines'), icon: 'pipelines', label: t('nav.pipelines'), count: waitingIn(open.namespace, open.name) },
+      ]
+    : []
   const access: typeof nav = [
-    { to: '/projects', icon: 'folder', label: t('nav.projects') },
     { to: '/users', icon: 'users', label: t('nav.users') },
-    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }] : []),
+    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }, { to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }] : []),
   ]
 
   return (
@@ -78,11 +87,29 @@ export function Layout() {
           </div>
           <nav className="nav" aria-label={t('nav.main')}>
             <span className="nav__label">{t('nav.fleet')}</span>
-            {nav.map((n) => (
+            {[...nav, ...fleet.slice(0, 1)].map((n) => (
               <NavLink key={n.to} to={n.to} className="nav__link">
                 <Icon name={n.icon} />
                 {n.label}
                 {n.count ? <span className="nav__count" aria-label={t('nav.needAttention', { count: n.count })}>{n.count}</span> : null}
+              </NavLink>
+            ))}
+            {sections.length > 0 && (
+              <div className="nav__sub" role="group" aria-label={open?.name}>
+                <span className="nav__sublink nav__sublink--title">{open?.name}</span>
+                {sections.map((s) => (
+                  <NavLink key={s.to} to={s.to} className="nav__sublink">
+                    <Icon name={s.icon} size={15} />
+                    {s.label}
+                    {s.count ? <span className="nav__count" aria-label={t('nav.needAttention', { count: s.count })}>{s.count}</span> : null}
+                  </NavLink>
+                ))}
+              </div>
+            )}
+            {fleet.slice(1).map((n) => (
+              <NavLink key={n.to} to={n.to} className="nav__link">
+                <Icon name={n.icon} />
+                {n.label}
               </NavLink>
             ))}
             <span className="nav__label nav__label--next">{t('nav.access')}</span>

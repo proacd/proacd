@@ -14,6 +14,8 @@ import { useToast } from './Toast'
 interface Props {
   /** The pipeline being edited; without it the dialog creates one. */
   pipeline?: Pipeline
+  /** The project to start with, as "namespace/name", when creating. */
+  project?: string
   onClose: () => void
 }
 
@@ -28,7 +30,7 @@ interface StageForm {
 const fromStage = (s: Stage): StageForm => ({ name: s.name, environment: s.environment, path: s.path ?? '', required: Boolean(s.approval?.required), groups: s.approval?.groups ?? [] })
 
 /** Creates a pipeline, or changes where it writes, how it promotes and the stages it goes through. */
-export function PipelineDialog({ pipeline, onClose }: Props) {
+export function PipelineDialog({ pipeline, project: initialProject, onClose }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -42,7 +44,7 @@ export function PipelineDialog({ pipeline, onClose }: Props) {
   const accounts = useQuery({ queryKey: ['users'], queryFn: api.users, enabled: Boolean(me.data?.admin), retry: false })
 
   const [name, setName] = useState(pipeline?.metadata.name ?? '')
-  const [projectChoice, setProjectChoice] = useState(pipeline ? `${pipeline.metadata.namespace}/${spec?.project}` : '')
+  const [projectChoice, setProjectChoice] = useState(pipeline ? `${pipeline.metadata.namespace}/${spec?.project}` : (initialProject ?? ''))
   const [repository, setRepository] = useState(spec?.repository ?? '')
   const [branch, setBranch] = useState(spec?.branch ?? 'main')
   const [strategy, setStrategy] = useState<'Commit' | 'PullRequest'>(spec?.strategy ?? 'Commit')

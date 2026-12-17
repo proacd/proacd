@@ -50,7 +50,10 @@ const summaryTone: Record<Urgency, string> = { gate: 'warn', failed: 'bad', movi
 
 const link = /(https?:\/\/\S+)/
 
-export function Pipelines() {
+/** A project, by where it lives and what it is called. */
+export interface ProjectRef { namespace: string; name: string }
+
+export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -58,7 +61,7 @@ export function Pipelines() {
   const [filter, setFilter] = useState<Filter>('all')
   const [editing, setEditing] = useState<Pipeline | 'new' | null>(null)
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
-  const mayCreate = Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
+  const mayCreate = project ? administers(me.data, project.namespace, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const approve = useMutation({
     mutationFn: (p: Pending) =>
@@ -70,7 +73,7 @@ export function Pipelines() {
     },
   })
 
-  const all = q.data ?? []
+  const all = (q.data ?? []).filter((p) => !project || (p.metadata.namespace === project.namespace && p.spec.project === project.name))
   const has = (p: Pipeline, u: Urgency) => p.spec.stages.some((s) => urgency(statusOf(p, s.name).phase) === u)
   const tabs: { id: Filter; label: string; n: number }[] = [
     { id: 'all', label: t('apps.filterAll'), n: all.length },
@@ -84,7 +87,7 @@ export function Pipelines() {
 
   return (
     <Page
-      eyebrow={t('nav.fleet')} title={t('pipelines.title')}
+      bare={Boolean(project)} eyebrow={t('nav.fleet')} title={t('pipelines.title')}
       actions={mayCreate && <button className="btn btn--primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('pipelines.new')}</button>}
     >
       {all.length > 0 && (
@@ -100,7 +103,7 @@ export function Pipelines() {
       )}
       {q.isLoading && <Loading />}
       {q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
-      {q.data?.length === 0 && (
+      {q.data && all.length === 0 && (
         <div className="panel"><Empty title={t('pipelines.noneYet')}>{t('pipelines.noneYetHint')}</Empty></div>
       )}
       {q.data && all.length > 0 && shown.length === 0 && (
@@ -148,7 +151,7 @@ export function Pipelines() {
         })}
       </div>
 
-      {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} project={project ? `${project.namespace}/${project.name}` : undefined} onClose={() => setEditing(null)} />}
       {pending && (
         <ApproveDialog
           pending={pending}

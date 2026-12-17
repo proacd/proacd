@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router-dom'
+import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
@@ -9,12 +9,16 @@ import { Page } from '../components/Page'
 import { ProjectDialog } from '../components/ProjectDialog'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
+import type { Project } from '../types'
 
+export interface ProjectContext { project: Project; canEdit: boolean }
+
+/** The frame of a project: its name, its icon, and the sections that belong to it. */
 export function ProjectDetail() {
   const { t } = useTranslation()
   const { namespace = '', name = '' } = useParams()
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
-  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState(false)
   const back = { to: '/projects', label: t('projects.title') }
@@ -24,7 +28,9 @@ export function ProjectDetail() {
   const p = projects.data?.find((x) => x.metadata.namespace === namespace && x.metadata.name === name)
   if (!p) return <Page title={name} back={back}><div className="panel"><Empty title={t('projects.notFound')} /></div></Page>
   const canEdit = me.data?.admin || me.data?.projects.some((x) => x.namespace === namespace && x.name === name && x.permissions.includes('admin'))
-  const mine = (apps.data ?? []).filter((a) => a.metadata.namespace === namespace && a.spec.project === name)
+  const waiting = (pipelines.data ?? []).filter((x) => x.metadata.namespace === namespace && x.spec.project === name)
+    .flatMap((x) => x.status?.stages ?? []).filter((s) => s.phase === 'WaitingApproval').length
+  const base = `/projects/${namespace}/${name}`
 
   return (
     <Page eyebrow={t('projects.title')} title={name} back={back} actions={
@@ -34,7 +40,28 @@ export function ProjectDetail() {
       </>
     }>
       {p.spec.description && <p className="lede">{p.spec.description}</p>}
+      <nav className="ptabs" aria-label={t('projects.tabsLabel')}>
+        <NavLink to={base} end className="ptab">{t('projects.tabOverview')}</NavLink>
+        <NavLink to={`${base}/repositories`} className="ptab">{t('nav.repositories')}</NavLink>
+        <NavLink to={`${base}/environments`} className="ptab">{t('nav.environments')}</NavLink>
+        <NavLink to={`${base}/pipelines`} className="ptab">{t('nav.pipelines')}{waiting > 0 && <span className="ptab__n" aria-label={t('nav.needAttention', { count: waiting })}>{waiting}</span>}</NavLink>
+      </nav>
+      <Outlet context={{ project: p, canEdit: Boolean(canEdit) } satisfies ProjectContext} />
+      {editing && <ProjectDialog project={p} hubAdmin={me.data?.admin === true} onClose={() => setEditing(false)} />}
+    </Page>
+  )
+}
 
+/** What a project holds: its applications, where it may deploy, and who may do what. */
+export function ProjectOverview() {
+  const { t } = useTranslation()
+  const { project: p, canEdit } = useOutletContext<ProjectContext>()
+  const { namespace = '', name = '' } = useParams()
+  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const mine = (apps.data ?? []).filter((a) => a.metadata.namespace === namespace && a.spec.project === name)
+
+  return (
+    <>
       <section className="panel" aria-labelledby="pa-title">
         <div className="panel__head"><h2 className="panel__title" id="pa-title">{t('nav.applications')}</h2><span className="muted mono">{mine.length}</span></div>
         <ul className="recent">
@@ -50,19 +77,12 @@ export function ProjectDetail() {
         </ul>
       </section>
 
-      <div className="split split--even">
+      <div>
         <section className="panel" aria-labelledby="pd-title">
           <div className="panel__head"><h2 className="panel__title" id="pd-title">{t('projects.destinations')}</h2></div>
           <div className="panel__body chips">
             {(p.spec.destinations ?? []).map((d) => <span key={`${d.cluster}/${d.namespace}`} className="tag">{d.cluster} / {d.namespace ?? '*'}</span>)}
             {(p.spec.destinations ?? []).length === 0 && <span className="muted">–</span>}
-          </div>
-        </section>
-        <section className="panel" aria-labelledby="pr-title">
-          <div className="panel__head"><h2 className="panel__title" id="pr-title">{t('projects.repositories')}</h2></div>
-          <div className="panel__body chips">
-            {(p.spec.sourceRepositories ?? []).map((r) => <span key={r} className="tag">{r}</span>)}
-            {(p.spec.sourceRepositories ?? []).length === 0 && <span className="muted">–</span>}
           </div>
         </section>
       </div>
@@ -96,7 +116,6 @@ export function ProjectDetail() {
           )}
         </section>
       )}
-      {editing && <ProjectDialog project={p} hubAdmin={me.data?.admin === true} onClose={() => setEditing(false)} />}
-    </Page>
+    </>
   )
 }
