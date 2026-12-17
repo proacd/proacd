@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -104,7 +105,31 @@ var _ = Describe("Repository Controller", func() {
 		Expect(g.seen.Auth.Token).To(Equal("s3cret"))
 	})
 
+	It("waits for a Secret that is created a little late", func() {
+		secretLookups, secretLookupDelay = 20, 50*time.Millisecond
+		DeferCleanup(func() { secretLookups, secretLookupDelay = 5, 2*time.Second })
+		create("repo-late", gitopsv1alpha1.RepositorySpec{
+			URL:       "https://example.com/late.git",
+			SecretRef: &gitopsv1alpha1.SecretReference{Name: "late-creds"},
+		})
+		go func() {
+			defer GinkgoRecover()
+			time.Sleep(200 * time.Millisecond)
+			Expect(k8sClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "late-creds", Namespace: "default"},
+				Data:       map[string][]byte{"token": []byte("t")},
+			})).To(Succeed())
+		}()
+		g := &fakeGit{}
+		got := reconcileRepo("repo-late", g)
+
+		Expect(meta.FindStatusCondition(got.Status.Conditions, ConditionReady).Status).To(Equal(metav1.ConditionTrue))
+		Expect(g.seen.Auth.Token).To(Equal("t"))
+	})
+
 	It("fails when the referenced Secret does not exist", func() {
+		secretLookups, secretLookupDelay = 3, 10*time.Millisecond
+		DeferCleanup(func() { secretLookups, secretLookupDelay = 5, 2*time.Second })
 		create("repo-nosecret", gitopsv1alpha1.RepositorySpec{
 			URL:       "https://example.com/d.git",
 			SecretRef: &gitopsv1alpha1.SecretReference{Name: "missing"},

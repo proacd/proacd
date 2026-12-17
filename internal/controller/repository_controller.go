@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -44,6 +45,18 @@ const (
 	repositoryRecheckInterval = 5 * time.Minute
 	repositoryRetryInterval   = time.Minute
 )
+
+// A Secret that is created together with its repository (by a tool that makes it, or an operator) may show up a
+// little later. Before reporting it as missing, the check looks for it a few times.
+var (
+	secretLookups     = 5
+	secretLookupDelay = 2 * time.Second
+)
+
+// errSecretNotFound says the Secret a repository refers to does not exist.
+type errSecretNotFound struct{ name string }
+
+func (e errSecretNotFound) Error() string { return fmt.Sprintf("secret %q not found", e.name) }
 
 // GitChecker verifies that a Git repository is reachable.
 type GitChecker interface {
@@ -138,7 +151,18 @@ func (r *RepositoryReconciler) check(ctx context.Context, repo *gitopsv1alpha1.R
 
 // credentials reads username, password and token from the referenced Secret.
 func (r *RepositoryReconciler) credentials(ctx context.Context, repo *gitopsv1alpha1.Repository) (*git.Auth, error) {
-	return LoadGitAuth(ctx, r.Client, repo)
+	for attempt := 1; ; attempt++ {
+		auth, err := LoadGitAuth(ctx, r.Client, repo)
+		var missing errSecretNotFound
+		if !errors.As(err, &missing) || attempt >= secretLookups {
+			return auth, err
+		}
+		select {
+		case <-time.After(secretLookupDelay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // LoadGitAuth reads the credentials of a repository from its Secret, if any.
@@ -151,7 +175,7 @@ func LoadGitAuth(ctx context.Context, c client.Reader, repo *gitopsv1alpha1.Repo
 		key := types.NamespacedName{Namespace: repo.Namespace, Name: ref.Name}
 		if err := c.Get(ctx, key, &secret); err != nil {
 			if apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("secret %q not found", ref.Name)
+				return nil, errSecretNotFound{name: ref.Name}
 			}
 			return nil, err
 		}
