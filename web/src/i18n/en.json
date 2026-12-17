@@ -555,5 +555,18 @@
     "search": "Search emoji",
     "loading": "Loading emoji…",
     "empty": "No emoji found"
+  },
+  "webhook": {
+    "title": "Webhook",
+    "on": "The Git host can tell the hub about pushes, so applications and pipelines look at Git at once.",
+    "off": "Without a webhook the hub looks at Git every 3 minutes. Add one so a push is seen at once.",
+    "create": "Create webhook",
+    "renew": "Make a new secret",
+    "remove": "Remove webhook",
+    "removed": "Webhook removed",
+    "url": "Payload URL",
+    "secret": "Secret",
+    "once": "Copy it now: it is not shown again.",
+    "howto": "On GitHub, add a webhook with content type application/json and only the push event. On GitLab, add a webhook with this URL, paste the secret in Secret token and choose Push events. The hub must be reachable from the Git host."
   }
 }

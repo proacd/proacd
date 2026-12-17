@@ -57,6 +57,9 @@ const (
 	LabelApplicationNamespace = "gitops.proacd.io/application-namespace"
 	// AnnotationSync, set on an Application, requests one sync. The controller removes it.
 	AnnotationSync = "gitops.proacd.io/sync"
+	// AnnotationRefresh is set, on an Application or a Pipeline, to the time Git was told to have changed (a webhook).
+	// Changing it wakes the controller, which looks at Git at once; nothing removes it.
+	AnnotationRefresh = "gitops.proacd.io/refresh"
 
 	// finalizerResources holds an application in deletion until its resources are deleted.
 	finalizerResources = "gitops.proacd.io/resources"

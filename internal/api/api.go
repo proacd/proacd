@@ -81,6 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/repositories", s.createRepository)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/repositories/{name}", s.updateRepository)
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/repositories/{name}", s.deleteRepository)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/repositories/{name}/webhook", s.createWebhook)
+	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/repositories/{name}/webhook", s.deleteWebhook)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications", s.createApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/environments", s.createEnvironment)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/environments/{name}", s.updateEnvironment)
@@ -98,6 +100,8 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/config", s.config)
 	root.HandleFunc("POST /api/v1/login", s.login)
+	// The Git hosts have no session: what they send is checked against the secret of the webhook.
+	root.HandleFunc("POST "+webhookPathPrefix+"{namespace}/{name}", s.receiveWebhook)
 	root.Handle("/api/", s.authenticate(mux))
 	if s.UI != nil {
 		root.Handle("/", spa(s.UI))

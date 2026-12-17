@@ -37,6 +37,8 @@ type repositoryView struct {
 	APIURL                string `json:"apiURL,omitempty"`
 	InsecureSkipTLSVerify bool   `json:"insecureSkipTLSVerify,omitempty"`
 	HasCredentials        bool   `json:"hasCredentials"`
+	// Webhook says the Git host can tell the hub about pushes. Only administrators are told.
+	Webhook bool `json:"webhook,omitempty"`
 	// SSH says the address is reached over SSH, so it needs a key and the known_hosts of the server.
 	SSH bool `json:"ssh,omitempty"`
 	// Managed says the Secret is kept by the hub; the name of one the owner keeps is shown to administrators.
@@ -173,7 +175,12 @@ func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request) {
 	items := []repositoryView{}
 	for i := range list.Items {
 		repo := &list.Items[i]
-		items = append(items, s.viewOf(repo, admin, counts[client.ObjectKeyFromObject(repo)]))
+		v := s.viewOf(repo, admin, counts[client.ObjectKeyFromObject(repo)])
+		if admin {
+			secret, _, err := s.webhookSecret(r.Context(), repo)
+			v.Webhook = err == nil && secret != ""
+		}
+		items = append(items, v)
 	}
 	slices.SortFunc(items, func(a, b repositoryView) int { return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name) })
 	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})

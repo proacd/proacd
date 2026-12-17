@@ -1,5 +1,5 @@
 import { endSession, idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput } from './types'
+import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -58,6 +58,8 @@ export const api = {
     call<RepositoryRef>('POST', `/api/v1/namespaces/${seg(ns)}/repositories`, body),
   updateRepository: (ns: string, name: string, body: RepositoryInput) =>
     call<RepositoryRef>('PUT', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`, body),
+  createWebhook: (ns: string, name: string) => call<WebhookInfo>('POST', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}/webhook`),
+  deleteWebhook: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}/webhook`),
   deleteRepository: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`),
   repositories: async () => (await call<{ items: RepositoryRef[] }>('GET', '/api/v1/repositories')).items,
   createPipeline: (ns: string, body: PipelineInput) => call<Pipeline>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines`, body),

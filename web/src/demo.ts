@@ -227,6 +227,7 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     // The demo keeps nothing: the application it "creates" is the first one, so the page it opens works.
     return applications[0]
   }
+  if (method === 'POST' && /\/repositories\/[^/]+\/webhook$/.test(path)) return { path: '/api/v1/webhooks/proacd-system/shop-config', secret: 'demo-0f3c9a7e51b24d8c9e6a1f40b7d2c385' }
   if ((method === 'POST' || method === 'PUT') && /\/repositories(\/[^/]+)?$/.test(path)) {
     return { namespace: 'proacd-system', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
   }
@@ -238,7 +239,7 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   if (path === '/api/v1/repositories') {
     return {
       items: [
-        { namespace: 'proacd-system', name: 'shop-config', url: 'https://git.acme.dev/shop/config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, ready: 'True', lastCheck: new Date(Date.now() - 120_000).toISOString(), applications: 12 },
+        { namespace: 'proacd-system', name: 'shop-config', url: 'https://git.acme.dev/shop/config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, webhook: true, ready: 'True', lastCheck: new Date(Date.now() - 120_000).toISOString(), applications: 12 },
         { namespace: 'proacd-system', name: 'payments-config', url: 'git@git.acme.dev:payments/config.git', hasCredentials: true, secret: 'payments-deploy-key', ready: 'True', lastCheck: new Date(Date.now() - 300_000).toISOString(), applications: 2 },
         { namespace: 'proacd-system', name: 'legacy-charts', url: 'https://charts.acme.dev/legacy.git', hasCredentials: false, ready: 'False', message: 'authentication required', lastCheck: new Date(Date.now() - 60_000).toISOString(), applications: 0 },
       ],

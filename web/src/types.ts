@@ -53,6 +53,8 @@ export interface RepositoryRef {
   apiURL?: string
   insecureSkipTLSVerify?: boolean
   hasCredentials: boolean
+  /** The Git host can tell the hub about pushes: only administrators are told. */
+  webhook?: boolean
   /** The hub keeps the Secret, from the credentials typed in the form. */
   managedCredentials?: boolean
   /** The Secret its owner keeps: shown to administrators of the hub only. */
@@ -63,6 +65,12 @@ export interface RepositoryRef {
   lastCheck?: string
   applications: number
   resourceVersion?: string
+}
+
+/** What the hub gives when it makes a webhook: the secret is shown only this once. */
+export interface WebhookInfo {
+  path: string
+  secret: string
 }
 
 export interface RepositoryInput {

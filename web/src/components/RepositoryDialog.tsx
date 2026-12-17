@@ -7,6 +7,7 @@ import { Dialog } from './Dialog'
 import { Icon } from './Icon'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
+import { WebhookPanel } from './WebhookPanel'
 
 interface Props {
   /** The repository being edited; without it the dialog creates one. */
@@ -186,6 +187,8 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
           <small className="muted">{ssh ? t('repos.secretHintSSH') : t('repos.secretHint')}</small>
         </label>
       </fieldset>
+
+      {repository && <WebhookPanel repository={repository} />}
 
       {!ssh && (
         <label className="check">
