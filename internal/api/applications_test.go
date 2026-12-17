@@ -97,6 +97,57 @@ func TestApplicationsTakeTheDestinationOfTheirEnvironment(t *testing.T) {
 	}
 }
 
+func TestApplicationsSayHowTheyAreApplied(t *testing.T) {
+	h := newHub(t)
+	pam := h.as(t, "pam")
+	create := func(name string, edit func(src map[string]any)) (int, string) {
+		body := shopApp(name)
+		edit(body["spec"].(map[string]any)["source"].(map[string]any))
+		code, out := h.do(t, "POST", shopApps, pam, body)
+		msg, _ := out["error"].(string)
+		return code, msg
+	}
+	if code, msg := create("shop-helm", func(s map[string]any) {
+		s["type"] = "Helm"
+		s["helm"] = map[string]any{"releaseName": " shop ", "valueFiles": []string{" values-dev.yaml ", ""}}
+	}); code != http.StatusCreated {
+		t.Fatalf("helm: %d %s", code, msg)
+	}
+	var app gitopsv1alpha1.Application
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-helm"}, &app)
+	if app.Spec.Source.Type != "Helm" || app.Spec.Source.Helm == nil || app.Spec.Source.Helm.ReleaseName != "shop" ||
+		len(app.Spec.Source.Helm.ValueFiles) != 1 || app.Spec.Source.Helm.ValueFiles[0] != "values-dev.yaml" {
+		t.Fatalf("source = %+v", app.Spec.Source)
+	}
+	// Helm options mean nothing to the other renderers: they are dropped.
+	if code, msg := create("shop-kust", func(s map[string]any) {
+		s["type"] = "Kustomize"
+		s["helm"] = map[string]any{"releaseName": "x"}
+	}); code != http.StatusCreated {
+		t.Fatalf("kustomize: %d %s", code, msg)
+	}
+	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "shop-kust"}, &app)
+	if app.Spec.Source.Helm != nil {
+		t.Errorf("helm kept: %+v", app.Spec.Source.Helm)
+	}
+	for name, edit := range map[string]func(map[string]any){
+		"an unknown renderer": func(s map[string]any) { s["type"] = "Jsonnet" },
+		"a values file outside": func(s map[string]any) {
+			s["type"] = "Helm"
+			s["helm"] = map[string]any{"valueFiles": []string{"../x.yaml"}}
+		},
+		"an absolute values file": func(s map[string]any) {
+			s["type"] = "Helm"
+			s["helm"] = map[string]any{"valueFiles": []string{"/etc/x.yaml"}}
+		},
+		"a bad release name": func(s map[string]any) { s["type"] = "Helm"; s["helm"] = map[string]any{"releaseName": "My Release"} },
+	} {
+		if code, _ := create("shop-bad", edit); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+}
+
 func TestApplicationsAreCheckedAgainstTheProject(t *testing.T) {
 	h := newHub(t)
 	pam := h.as(t, "pam")

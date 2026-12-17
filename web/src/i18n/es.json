@@ -141,7 +141,20 @@
       "targetHint": "Despliega en {{cluster}} / {{namespace}}, como define el entorno.",
       "targetAllNamespaces": "los namespaces de los manifiestos",
       "targetNone": "Este proyecto aún no tiene entornos. Crea uno en el proyecto, o elige aquí el clúster y el namespace.",
-      "targetOtherHint": "Elige el clúster y el namespace a mano, para una aplicación que no forma parte de un entorno."
+      "targetOtherHint": "Elige el clúster y el namespace a mano, para una aplicación que no forma parte de un entorno.",
+      "render": "Cómo aplicar",
+      "renderAuto": "Detectar por la carpeta",
+      "renderDirectory": "YAML plano",
+      "renderKustomize": "Kustomize",
+      "renderHelm": "Helm",
+      "renderAutoHint": "Usa Kustomize si la carpeta tiene kustomization.yaml, Helm si tiene Chart.yaml, y aplica los archivos YAML en los demás casos.",
+      "renderDirectoryHint": "Aplica los archivos YAML de la carpeta tal cual, como kubectl apply.",
+      "renderKustomizeHint": "Construye la carpeta con Kustomize, que necesita un kustomization.yaml en ella.",
+      "renderHelmHint": "Renderiza el chart de Helm de la carpeta, que necesita un Chart.yaml.",
+      "helmValues": "Archivos de values",
+      "helmValuesHint": "Relativos a la carpeta, como values-dev.yaml. Si hay varios, gana el último.",
+      "helmRelease": "Nombre de la release",
+      "helmReleaseHint": "Vacío usa el nombre de la aplicación."
     }
   },
   "pipelines": {

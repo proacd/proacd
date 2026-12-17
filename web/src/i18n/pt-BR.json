@@ -141,7 +141,20 @@
       "targetHint": "Faz o deploy em {{cluster}} / {{namespace}}, como o ambiente define.",
       "targetAllNamespaces": "os namespaces dos manifestos",
       "targetNone": "Este projeto ainda não tem ambientes. Crie um no projeto, ou escolha o cluster e o namespace aqui.",
-      "targetOtherHint": "Escolha o cluster e o namespace manualmente, para uma aplicação que não faz parte de um ambiente."
+      "targetOtherHint": "Escolha o cluster e o namespace manualmente, para uma aplicação que não faz parte de um ambiente.",
+      "render": "Como aplicar",
+      "renderAuto": "Detectar pela pasta",
+      "renderDirectory": "YAML puro",
+      "renderKustomize": "Kustomize",
+      "renderHelm": "Helm",
+      "renderAutoHint": "Usa Kustomize quando a pasta tem kustomization.yaml, Helm quando tem Chart.yaml, e aplica os arquivos YAML nos outros casos.",
+      "renderDirectoryHint": "Aplica os arquivos YAML da pasta como estão, como um kubectl apply.",
+      "renderKustomizeHint": "Monta a pasta com o Kustomize, que precisa de um kustomization.yaml nela.",
+      "renderHelmHint": "Renderiza o chart do Helm que está na pasta, que precisa de um Chart.yaml.",
+      "helmValues": "Arquivos de values",
+      "helmValuesHint": "Relativos à pasta, como values-dev.yaml. Quando há vários, o último vence.",
+      "helmRelease": "Nome da release",
+      "helmReleaseHint": "Vazio usa o nome da aplicação."
     }
   },
   "pipelines": {

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"path"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -13,6 +14,7 @@ import (
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
 	"github.com/proacd/proacd/internal/controller"
+	"github.com/proacd/proacd/internal/render"
 )
 
 type applicationBody struct {
@@ -52,6 +54,9 @@ func (s *Server) checkApplication(ctx context.Context, project *gitopsv1alpha1.P
 	spec.Source.Repository = strings.TrimSpace(spec.Source.Repository)
 	spec.Source.Path = strings.TrimSpace(spec.Source.Path)
 	spec.Source.TargetRevision = strings.TrimSpace(spec.Source.TargetRevision)
+	if err := checkRendering(&spec.Source); err != nil {
+		return err
+	}
 	spec.Environment = strings.TrimSpace(spec.Environment)
 	if spec.Environment != "" {
 		// The environment says where to deploy: what came in the destination is not used.
@@ -218,4 +223,46 @@ func (s *Server) deleteApplication(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "Deleted Application", "application", name, "deletionPolicy", app.Spec.DeletionPolicy)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// checkRendering cleans how the manifests are made: the renderer, and the Helm options, which only
+// mean something to Helm.
+func checkRendering(src *gitopsv1alpha1.ApplicationSource) error {
+	switch src.Type {
+	case "", render.TypeDirectory, render.TypeKustomize, render.TypeHelm:
+	default:
+		return &fieldError{"the way to apply must be Directory, Kustomize or Helm"}
+	}
+	if src.Type != render.TypeHelm && (src.Type != "" || src.Helm == nil) {
+		src.Helm = nil
+		return nil
+	}
+	if src.Helm == nil {
+		return nil
+	}
+	src.Helm.ReleaseName = strings.TrimSpace(src.Helm.ReleaseName)
+	if src.Helm.ReleaseName != "" {
+		if len(src.Helm.ReleaseName) > 53 {
+			return &fieldError{"the release name can have at most 53 characters"}
+		}
+		if errs := validation.IsDNS1123Label(src.Helm.ReleaseName); len(errs) > 0 {
+			return &fieldError{"the release name must be lowercase letters, digits and dashes: " + errs[0]}
+		}
+	}
+	files := make([]string, 0, len(src.Helm.ValueFiles))
+	for _, f := range src.Helm.ValueFiles {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if clean := path.Clean(f); path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+			return &fieldError{"the values file " + f + " must be inside the folder of the application"}
+		}
+		files = append(files, f)
+	}
+	src.Helm.ValueFiles = files
+	if src.Helm.ReleaseName == "" && len(files) == 0 {
+		src.Helm = nil
+	}
+	return nil
 }

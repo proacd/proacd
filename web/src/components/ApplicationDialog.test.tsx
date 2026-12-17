@@ -81,6 +81,29 @@ describe('ApplicationDialog', () => {
     expect(spec.destination).toEqual({ cluster: 'dev', namespace: 'shop' })
   })
 
+  it('says how to apply, and asks for the Helm options only with Helm', async () => {
+    createApplication.mockResolvedValue({ metadata: meta('shop-chart') })
+    const dialog = await setup()
+    await waitFor(() => expect(within(dialog).getByLabelText('Project')).toHaveValue('shop'))
+    expect(within(dialog).getByLabelText('How to apply')).toHaveValue('Detect from the folder')
+    expect(within(dialog).queryByLabelText(/^Release name/)).not.toBeInTheDocument()
+    await userEvent.click(within(dialog).getByLabelText('How to apply'))
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'Helm' }))
+    await userEvent.type(within(dialog).getByLabelText(/^Release name/), 'shop')
+    await userEvent.type(within(dialog).getByLabelText('Values files'), 'values-dev.yaml{Enter}')
+    await userEvent.type(within(dialog).getByLabelText(/^Name(?!space)/), 'shop-chart')
+    await userEvent.type(within(dialog).getByLabelText(/^Namespace/), 'shop')
+    await waitFor(async () => {
+      await userEvent.click(within(dialog).getByLabelText('Repository'))
+      expect(within(dialog).queryAllByRole('option').length).toBeGreaterThan(0)
+      await userEvent.keyboard('{Escape}')
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create application' }))
+    await waitFor(() => expect(createApplication).toHaveBeenCalled())
+    const source = createApplication.mock.calls[0][2].source
+    expect(source).toMatchObject({ type: 'Helm', helm: { releaseName: 'shop', valueFiles: ['values-dev.yaml'] } })
+  })
+
   it('lets the person choose the cluster and the namespace instead of an environment', async () => {
     environments = [{ metadata: meta('shop-dev'), spec: { project: 'shop', cluster: 'dev', namespace: 'shop' } }]
     const dialog = await setup()

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import type { Application } from '../types'
+import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
 import { SelectInput } from './SelectInput'
@@ -15,6 +16,7 @@ interface Props {
   onClose: () => void
 }
 
+type Render = '' | 'Directory' | 'Kustomize' | 'Helm'
 const IN_CLUSTER = 'in-cluster'
 /** The choice of "where to deploy" that is not an environment: a cluster and a namespace. */
 const OTHER = '\u0000other'
@@ -43,6 +45,10 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const [projectKey, setProjectKey] = useState(application ? `${application.metadata.namespace}/${spec?.project}` : '')
   const [repository, setRepository] = useState(spec?.source.repository ?? '')
   const [path, setPath] = useState(spec?.source.path ?? '')
+  // How the manifests are made. Empty looks at the folder: kustomization.yaml is Kustomize, Chart.yaml is Helm.
+  const [render, setRender] = useState<Render>(spec?.source.type ?? (spec?.source.helm ? 'Helm' : ''))
+  const [release, setRelease] = useState(spec?.source.helm?.releaseName ?? '')
+  const [valueFiles, setValueFiles] = useState<string[]>(spec?.source.helm?.valueFiles ?? [])
   const [revision, setRevision] = useState(spec?.source.targetRevision ?? '')
   const [target, setTarget] = useState(application ? (spec?.environment ?? OTHER) : '')
   const [cluster, setCluster] = useState(spec?.destination.cluster ?? '')
@@ -86,7 +92,12 @@ export function ApplicationDialog({ application, onClose }: Props) {
     // What this form does not edit (the renderer, Helm options) stays as it is.
     ...spec,
     project: project?.metadata.name ?? '',
-    source: { ...spec?.source, repository: repoValue, path: path.trim() || undefined, targetRevision: revision.trim() || undefined },
+    source: {
+      ...spec?.source, repository: repoValue, path: path.trim() || undefined, targetRevision: revision.trim() || undefined,
+      type: render || undefined,
+      // Helm options only mean something to Helm.
+      helm: render === 'Helm' && (release.trim() || valueFiles.length > 0) ? { releaseName: release.trim() || undefined, valueFiles: valueFiles.length > 0 ? valueFiles : undefined } : undefined,
+    },
     // The hub fills the destination from the environment, and keeps it in line when the environment changes.
     environment: byEnvironment ? targetValue : undefined,
     destination: byEnvironment
@@ -180,6 +191,29 @@ export function ApplicationDialog({ application, onClose }: Props) {
         <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="." spellCheck={false} autoCapitalize="none" />
         <small className="muted">{t('apps.form.pathHint')}</small>
       </label>
+
+      <div className="field">
+        <span>{t('apps.form.render')}</span>
+        <SelectInput
+          label={t('apps.form.render')} value={render} onChange={(v) => setRender(v as Render)}
+          options={(['', 'Directory', 'Kustomize', 'Helm'] as const).map((r) => ({ value: r, label: t(`apps.form.render${r || 'Auto'}`) }))}
+        />
+        <small className="muted">{t(`apps.form.render${render || 'Auto'}Hint`)}</small>
+      </div>
+      {render === 'Helm' && (
+        <div className="fields fields--2">
+          <div className="field">
+            <span>{t('apps.form.helmValues')}</span>
+            <ChipsInput value={valueFiles} onChange={setValueFiles} label={t('apps.form.helmValues')} placeholder="values-dev.yaml" suggestions={['values.yaml']} />
+            <small className="muted">{t('apps.form.helmValuesHint')}</small>
+          </div>
+          <label className="field">
+            <span>{t('apps.form.helmRelease')}</span>
+            <input value={release} onChange={(e) => setRelease(e.target.value)} maxLength={53} spellCheck={false} autoCapitalize="none" pattern="[a-z0-9]([\-a-z0-9]*[a-z0-9])?" />
+            <small className="muted">{t('apps.form.helmReleaseHint')}</small>
+          </label>
+        </div>
+      )}
 
       <div className="field">
         <span>{t('apps.form.target')}</span>

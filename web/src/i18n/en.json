@@ -141,7 +141,20 @@
       "targetHint": "Deploys to {{cluster}} / {{namespace}}, as the environment says.",
       "targetAllNamespaces": "the namespaces of the manifests",
       "targetNone": "This project has no environments yet. Create one in the project, or choose the cluster and the namespace here.",
-      "targetOtherHint": "Choose the cluster and the namespace by hand, for an application that is not part of an environment."
+      "targetOtherHint": "Choose the cluster and the namespace by hand, for an application that is not part of an environment.",
+      "render": "How to apply",
+      "renderAuto": "Detect from the folder",
+      "renderDirectory": "Plain YAML",
+      "renderKustomize": "Kustomize",
+      "renderHelm": "Helm",
+      "renderAutoHint": "Uses Kustomize when the folder has a kustomization.yaml, Helm when it has a Chart.yaml, and applies the YAML files otherwise.",
+      "renderDirectoryHint": "Applies the YAML files of the folder as they are, like kubectl apply.",
+      "renderKustomizeHint": "Builds the folder with Kustomize, which needs a kustomization.yaml there.",
+      "renderHelmHint": "Renders the Helm chart in the folder, which needs a Chart.yaml there.",
+      "helmValues": "Values files",
+      "helmValuesHint": "Relative to the folder, such as values-dev.yaml. When there are several, the last one wins.",
+      "helmRelease": "Release name",
+      "helmReleaseHint": "Empty uses the name of the application."
     }
   },
   "pipelines": {
