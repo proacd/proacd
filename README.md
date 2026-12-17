@@ -43,7 +43,10 @@ cd web && yarn install && yarn dev        # development server, proxies /api to 
 
 ## Command line
 
-`proa` signs in through the browser (authorization code with PKCE on a random local port, so the provider must allow loopback redirects such as `http://127.0.0.1:<port>/callback`) and keeps the session in your user config directory, readable only by you. It refreshes the token on its own.
+`proa` signs in with the user name and password of a `User` of the hub, or through your identity provider, and keeps the session in your user config directory, readable only by you.
+
+- **Password.** `proa login --server <url> --username <name>` asks for the password without showing it. It is the default when the hub has no identity provider. For scripts, pipe it with `--password-stdin` or set `PROA_PASSWORD`; the password itself is never saved, only the session token the hub answers with. That session lasts as long as the hub's `--session-ttl` (12 hours by default) and ends sooner if the password changes or the user is disabled; then run `proa login` again. After five wrong passwords the hub makes you wait a minute.
+- **Identity provider.** `proa login --sso` (the default when the hub has one and you give no user name) opens the browser: authorization code with PKCE on a random local port, so the provider must allow loopback redirects such as `http://127.0.0.1:<port>/callback`. The token is refreshed on its own.
 
 ```bash
 go build -o proa ./cmd/proa
@@ -230,6 +233,8 @@ make run                  # run the controller against your current kubeconfig
 The repository is scaffolded with [Kubebuilder](https://book.kubebuilder.io/). See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks that CI runs and how releases are made: pushing a `vX.Y.Z` tag publishes the container images, the `proa` CLI binaries and the install manifest.
 
 ## Documentation
+
+- [Installing ProaCD](docs/install.md): requirements, install, first sign-in, exposing the hub, configuration, upgrade and uninstall.
 
 Documentation is written in English, with translations to Brazilian Portuguese and Spanish. The UI is internationalized; the CLI is English only.
 
