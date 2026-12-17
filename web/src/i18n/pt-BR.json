@@ -230,7 +230,6 @@
     "statusDisabled": "Desativada",
     "statusProblem": "Precisa de atenção",
     "passwordIn": "Senha em",
-    "accountCount": "{{count}} contas",
     "new": "Novo usuário",
     "newTitle": "Novo usuário",
     "create": "Criar usuário",
@@ -268,7 +267,9 @@
     "created": "Usuário {{name}} criado",
     "updated": "Usuário {{name}} salvo",
     "deleted": "Usuário {{name}} apagado",
-    "passwordChanged": "Senha de {{name}} alterada"
+    "passwordChanged": "Senha de {{name}} alterada",
+    "accountCount_one": "{{count}} conta",
+    "accountCount_other": "{{count}} contas"
   },
   "login": {
     "title": "Entrar",
@@ -298,7 +299,6 @@
     "name": "Nome do grupo",
     "nameHint": "O nome que os papéis dos projetos usam. Não pode ser mudado depois.",
     "exists": "O grupo {{name}} já existe: edite-o.",
-    "count": "{{count}} grupos",
     "intro": "Um grupo existe enquanto um usuário está nele ou um papel de projeto o cita. Aqui você gerencia os dois lados num só lugar.",
     "none": "Ainda não há grupos. Crie o primeiro.",
     "everything": "tudo",
@@ -309,6 +309,8 @@
     "saved": "Grupo {{name}} salvo",
     "deleted": "Grupo {{name}} apagado",
     "deleteTitle": "Apagar {{name}}?",
-    "deleteText": "O grupo é retirado de {{members}} usuário(s) e dos papéis de {{projects}} projeto(s). Um papel que nenhum grupo tenha é removido. Não dá para desfazer."
+    "deleteText": "O grupo é retirado de {{members}} usuário(s) e dos papéis de {{projects}} projeto(s). Um papel que nenhum grupo tenha é removido. Não dá para desfazer.",
+    "count_one": "{{count}} grupo",
+    "count_other": "{{count}} grupos"
   }
 }

@@ -230,7 +230,6 @@
     "statusDisabled": "Desactivada",
     "statusProblem": "Requiere atención",
     "passwordIn": "Contraseña en",
-    "accountCount": "{{count}} cuentas",
     "new": "Nuevo usuario",
     "newTitle": "Nuevo usuario",
     "create": "Crear usuario",
@@ -268,7 +267,9 @@
     "created": "Usuario {{name}} creado",
     "updated": "Usuario {{name}} guardado",
     "deleted": "Usuario {{name}} eliminado",
-    "passwordChanged": "Contraseña de {{name}} cambiada"
+    "passwordChanged": "Contraseña de {{name}} cambiada",
+    "accountCount_one": "{{count}} cuenta",
+    "accountCount_other": "{{count}} cuentas"
   },
   "login": {
     "title": "Iniciar sesión",
@@ -298,7 +299,6 @@
     "name": "Nombre del grupo",
     "nameHint": "El nombre que usan los roles de los proyectos. No se puede cambiar después.",
     "exists": "El grupo {{name}} ya existe: edítalo.",
-    "count": "{{count}} grupos",
     "intro": "Un grupo existe mientras un usuario está en él o un rol de proyecto lo nombra. Aquí gestionas ambos lados en un solo lugar.",
     "none": "Todavía no hay grupos. Crea el primero.",
     "everything": "todo",
@@ -309,6 +309,8 @@
     "saved": "Grupo {{name}} guardado",
     "deleted": "Grupo {{name}} eliminado",
     "deleteTitle": "¿Eliminar {{name}}?",
-    "deleteText": "El grupo se quita de {{members}} usuario(s) y de los roles de {{projects}} proyecto(s). Un rol que ningún grupo tenga se elimina. No se puede deshacer."
+    "deleteText": "El grupo se quita de {{members}} usuario(s) y de los roles de {{projects}} proyecto(s). Un rol que ningún grupo tenga se elimina. No se puede deshacer.",
+    "count_one": "{{count}} grupo",
+    "count_other": "{{count}} grupos"
   }
 }

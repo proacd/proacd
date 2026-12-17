@@ -230,7 +230,6 @@
     "statusDisabled": "Disabled",
     "statusProblem": "Needs attention",
     "passwordIn": "Password in",
-    "accountCount": "{{count}} accounts",
     "new": "New user",
     "newTitle": "New user",
     "create": "Create user",
@@ -268,7 +267,9 @@
     "created": "User {{name}} created",
     "updated": "User {{name}} saved",
     "deleted": "User {{name}} deleted",
-    "passwordChanged": "Password of {{name}} changed"
+    "passwordChanged": "Password of {{name}} changed",
+    "accountCount_one": "{{count}} account",
+    "accountCount_other": "{{count}} accounts"
   },
   "login": {
     "title": "Sign in",
@@ -298,7 +299,6 @@
     "name": "Group name",
     "nameHint": "The name the roles of projects refer to. It cannot be changed later.",
     "exists": "The group {{name}} already exists: edit it instead.",
-    "count": "{{count}} groups",
     "intro": "A group exists while a user is in it or a project role names it. Here you manage both sides in one place.",
     "none": "There are no groups yet. Create the first one.",
     "everything": "everything",
@@ -309,6 +309,8 @@
     "saved": "Group {{name}} saved",
     "deleted": "Group {{name}} deleted",
     "deleteTitle": "Delete {{name}}?",
-    "deleteText": "The group is taken from {{members}} user(s) and from the roles of {{projects}} project(s). A role that no group holds is removed. This cannot be undone."
+    "deleteText": "The group is taken from {{members}} user(s) and from the roles of {{projects}} project(s). A role that no group holds is removed. This cannot be undone.",
+    "count_one": "{{count}} group",
+    "count_other": "{{count}} groups"
   }
 }

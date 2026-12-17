@@ -488,11 +488,13 @@ func comparable(obj *unstructured.Unstructured) map[string]any {
 }
 
 func (r *ApplicationReconciler) shouldSync(app *gitopsv1alpha1.Application, ev *evaluation, revision string, manual bool) bool {
-	if ev.inSync() {
-		return false
-	}
+	// A sync someone asked for is applied even when nothing differs, as in Argo CD: it confirms the
+	// state, restarts nothing and records when it happened.
 	if manual {
 		return true
+	}
+	if ev.inSync() {
+		return false
 	}
 	auto := app.Spec.SyncPolicy
 	if auto == nil || auto.Automated == nil {
