@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 )
@@ -26,6 +28,8 @@ type Env struct {
 	Err    io.Writer
 	// Open shows a page in the browser during login. Nil uses the system browser.
 	Open func(url string) error
+	// ReadPassword asks for a password without showing it. Nil reads it from the terminal.
+	ReadPassword func(prompt string) (string, error)
 }
 
 // DefaultEnv uses the saved session of the current user.
@@ -84,12 +88,18 @@ func NewRootCommand(e *Env, version string) *cobra.Command {
 }
 
 func loginCmd(e *Env) *cobra.Command {
-	var server string
+	var server, username string
 	var scopes []string
+	var sso, passwordStdin bool
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in with your identity provider",
-		Args:  cobra.NoArgs,
+		Short: "Sign in with a password or with your identity provider",
+		Long: `Signs in to a ProaCD hub.
+
+With --username (or when the hub has no identity provider) you sign in with the user name and password of a
+User of the hub. The password is asked for without echo; for scripts, use --password-stdin or the PROA_PASSWORD
+environment variable. Otherwise, or with --sso, your browser opens the sign-in page of the identity provider.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if server == "" {
 				if s, err := e.Store.Load(); err == nil {
@@ -98,6 +108,23 @@ func loginCmd(e *Env) *cobra.Command {
 			}
 			if server == "" {
 				return errors.New("--server is required the first time")
+			}
+			cfg, err := fetchConfig(cmd.Context(), http.DefaultClient, strings.TrimRight(server, "/"))
+			if err != nil {
+				return err
+			}
+			usePassword := username != "" || passwordStdin || (!sso && !cfg.hasOIDC())
+			if sso && !cfg.hasOIDC() {
+				return errors.New("the server has no OIDC provider configured")
+			}
+			if usePassword && !cfg.PasswordLogin {
+				return errors.New("the server does not accept passwords: use --sso")
+			}
+			if !usePassword && !cfg.hasOIDC() {
+				return errors.New("the server accepts neither passwords nor an identity provider")
+			}
+			if usePassword {
+				return passwordLogin(cmd.Context(), e, server, username, passwordStdin)
 			}
 			sess, err := Login(cmd.Context(), e.Store, LoginOptions{Server: server, Open: e.Open, Out: e.Err, Scopes: scopes})
 			if err != nil {
@@ -108,8 +135,67 @@ func loginCmd(e *Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&server, "server", "", "Address of the ProaCD hub, for example https://proacd.example.com")
+	cmd.Flags().StringVarP(&username, "username", "u", "", "Sign in with this user name and a password")
+	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "Read the password from the first line of the standard input")
+	cmd.Flags().BoolVar(&sso, "sso", false, "Sign in with the identity provider, even if you could use a password")
 	cmd.Flags().StringSliceVar(&scopes, "scopes", nil, "OIDC scopes to request (default openid,profile,email,groups,offline_access)")
 	return cmd
+}
+
+// passwordLogin collects the user name and the password, and signs in.
+func passwordLogin(ctx context.Context, e *Env, server, username string, fromStdin bool) error {
+	in := bufio.NewReader(e.In)
+	if username == "" {
+		_, _ = fmt.Fprint(e.Err, "User name: ")
+		line, err := in.ReadString('\n')
+		if err != nil && line == "" {
+			return errors.New("no user name given: use --username")
+		}
+		username = strings.TrimSpace(line)
+	}
+	if username == "" {
+		return errors.New("no user name given: use --username")
+	}
+	var password string
+	switch {
+	case fromStdin:
+		line, err := in.ReadString('\n')
+		if err != nil && line == "" {
+			return errors.New("no password on the standard input")
+		}
+		password = strings.TrimRight(line, "\r\n")
+	case os.Getenv("PROA_PASSWORD") != "":
+		password = os.Getenv("PROA_PASSWORD")
+	default:
+		read := e.ReadPassword
+		if read == nil {
+			read = readPasswordFromTerminal
+		}
+		var err error
+		if password, err = read("Password: "); err != nil {
+			return err
+		}
+	}
+	if password == "" {
+		return errors.New("the password is empty")
+	}
+	sess, err := PasswordLogin(ctx, e.Store, PasswordOptions{Server: server, Username: username, Password: password})
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(e.Out, "Signed in to %s as %s\n", sess.Server, username)
+	return nil
+}
+
+func readPasswordFromTerminal(prompt string) (string, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return "", errors.New("there is no terminal to ask for the password: use --password-stdin or PROA_PASSWORD")
+	}
+	_, _ = fmt.Fprint(os.Stderr, prompt)
+	b, err := term.ReadPassword(fd)
+	_, _ = fmt.Fprintln(os.Stderr)
+	return string(b), err
 }
 
 func logoutCmd(e *Env) *cobra.Command {

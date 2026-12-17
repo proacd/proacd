@@ -23,9 +23,12 @@ const refreshMargin = time.Minute
 
 // serverConfig is what the hub tells clients about signing in.
 type serverConfig struct {
-	Issuer   string `json:"issuer"`
-	ClientID string `json:"clientId"`
+	Issuer        string `json:"issuer"`
+	ClientID      string `json:"clientId"`
+	PasswordLogin bool   `json:"passwordLogin"`
 }
+
+func (c *serverConfig) hasOIDC() bool { return c.Issuer != "" && c.ClientID != "" }
 
 // fetchConfig asks the hub which identity provider to use.
 func fetchConfig(ctx context.Context, hc *http.Client, server string) (*serverConfig, error) {
@@ -44,9 +47,6 @@ func fetchConfig(ctx context.Context, hc *http.Client, server string) (*serverCo
 	var cfg serverConfig
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&cfg); err != nil {
 		return nil, err
-	}
-	if cfg.Issuer == "" || cfg.ClientID == "" {
-		return nil, errors.New("the server has no OIDC provider configured")
 	}
 	return &cfg, nil
 }
@@ -71,6 +71,9 @@ func Login(ctx context.Context, store *Store, o LoginOptions) (*Session, error) 
 	cfg, err := fetchConfig(ctx, http.DefaultClient, server)
 	if err != nil {
 		return nil, err
+	}
+	if !cfg.hasOIDC() {
+		return nil, errors.New("the server has no OIDC provider configured")
 	}
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
@@ -187,6 +190,13 @@ func Token(ctx context.Context, store *Store) (*Session, error) {
 	sess, err := store.Load()
 	if err != nil {
 		return nil, err
+	}
+	if sess.Issuer == "" {
+		// A session of a user with a password: it cannot be renewed without the password.
+		if time.Now().After(sess.Expiry) {
+			return nil, errors.New("the session expired: run `proa login` again")
+		}
+		return sess, nil
 	}
 	if time.Until(sess.Expiry) > refreshMargin {
 		return sess, nil
