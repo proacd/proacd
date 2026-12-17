@@ -1,0 +1,71 @@
+import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ErrorBox } from './State'
+
+interface Props {
+  title: string
+  onClose: () => void
+  children: ReactNode
+  /** Makes the dialog a form: Enter submits. Without it, only `actions` are shown. */
+  onSubmit?: () => void
+  submitLabel?: string
+  /** The submit button warns instead of inviting: for things that cannot be undone. */
+  danger?: boolean
+  busy?: boolean
+  error?: unknown
+  wide?: boolean
+  /** Extra buttons on the left of the footer. */
+  extra?: ReactNode
+}
+
+/** A modal dialog. Esc and a click outside close it; the first field gets the focus. */
+export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger, busy, error, wide, extra }: Props) {
+  const { t } = useTranslation()
+  const box = useRef<HTMLDivElement>(null)
+  const down = useRef(false)
+
+  useEffect(() => {
+    const first = box.current?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled), select, textarea, button.btn')
+    first?.focus()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // The first field is focused once, when the dialog opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!busy) onSubmit?.()
+  }
+
+  const body = (
+    <>
+      <h2 className="dialog__title" id="dialog-title">{title}</h2>
+      {children}
+      {error != null && <ErrorBox error={error} />}
+      <div className="dialog__actions">
+        {extra && <div className="dialog__extra">{extra}</div>}
+        <button type="button" className="btn" onClick={onClose}>{onSubmit ? t('common.cancel') : t('common.close')}</button>
+        {onSubmit && (
+          <button type="submit" className={`btn ${danger ? 'btn--warn' : 'btn--primary'}`} disabled={busy}>
+            {submitLabel ?? t('common.save')}
+          </button>
+        )}
+      </div>
+    </>
+  )
+
+  return (
+    <div
+      className="overlay"
+      // Only a click that starts and ends outside closes it: selecting text in a field must not.
+      onMouseDown={(e) => { down.current = e.target === e.currentTarget }}
+      onClick={(e) => { if (down.current && e.target === e.currentTarget) onClose() }}
+    >
+      <div ref={box} className={`dialog${wide ? ' dialog--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        {onSubmit ? <form className="dialog__form" onSubmit={submit}>{body}</form> : body}
+      </div>
+    </div>
+  )
+}

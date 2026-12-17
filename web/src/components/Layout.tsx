@@ -46,6 +46,7 @@ export function Layout() {
 
   // What needs a person is counted next to the pages where it can be dealt with.
   const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
   const outOfSync = (apps.data ?? []).filter((a) => a.status?.syncStatus === 'OutOfSync').length
   const waiting = (pipelines.data ?? []).flatMap((p) => p.status?.stages ?? []).filter((s) => s.phase === 'WaitingApproval').length
@@ -59,6 +60,7 @@ export function Layout() {
   const access: typeof nav = [
     { to: '/projects', icon: 'folder', label: t('nav.projects') },
     { to: '/users', icon: 'users', label: t('nav.users') },
+    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }] : []),
   ]
 
   return (

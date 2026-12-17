@@ -1,0 +1,22 @@
+# Two people for the nginx example. Their passwords are generated; read one with
+#   kubectl -n proacd-system get secret dana-password -o jsonpath='{.data.password}' | base64 -d
+# They live in the namespace of the hub, which is where users are looked up.
+apiVersion: gitops.proacd.io/v1alpha1
+kind: User
+metadata:
+  name: dana
+  namespace: proacd-system
+spec:
+  displayName: Dana Developer
+  email: dana@example.com
+  groups: [nginx-devs]       # view and sync nginx-dev
+---
+apiVersion: gitops.proacd.io/v1alpha1
+kind: User
+metadata:
+  name: rita
+  namespace: proacd-system
+spec:
+  displayName: Rita Release
+  email: rita@example.com
+  groups: [nginx-release]    # view and approve nginx-prod

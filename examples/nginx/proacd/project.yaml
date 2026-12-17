@@ -4,6 +4,9 @@ metadata:
   name: nginx
 spec:
   description: A plain nginx, promoted from dev to prod
+  display:
+    icon: "🌐"
+    color: "#2f7d6b"
   sourceRepositories: [nginx-config]
   destinations:
     - cluster: in-cluster

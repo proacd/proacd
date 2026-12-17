@@ -1,0 +1,223 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router-dom'
+import { api } from '../api'
+import type { Project, ProjectRole } from '../types'
+import { ChipsInput } from './ChipsInput'
+import { Dialog } from './Dialog'
+import { Icon } from './Icon'
+import { useToast } from './Toast'
+
+const PERMISSIONS = ['view', 'sync', 'promote', 'approve', 'admin'] as const
+type Destination = { cluster: string; namespace: string }
+
+interface Props {
+  /** The project being edited; without it the dialog creates one. */
+  project?: Project
+  /** An administrator of the hub: the only one who changes repositories and destinations, and who creates or deletes. */
+  hubAdmin: boolean
+  namespace?: string
+  onClose: () => void
+}
+
+/** Creates a project, or changes its description, look, repositories, destinations and roles. */
+export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClose }: Props) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const spec = project?.spec
+  const [name, setName] = useState(project?.metadata.name ?? '')
+  const [description, setDescription] = useState(spec?.description ?? '')
+  const [icon, setIcon] = useState(spec?.display?.icon ?? '')
+  const [iconURL, setIconURL] = useState(spec?.display?.iconURL ?? '')
+  const [color, setColor] = useState(spec?.display?.color ?? '')
+  const [repos, setRepos] = useState(spec?.sourceRepositories ?? [])
+  const [destinations, setDestinations] = useState<Destination[]>(
+    (spec?.destinations ?? []).map((d) => ({ cluster: d.cluster, namespace: d.namespace ?? '*' })),
+  )
+  const [roles, setRoles] = useState<ProjectRole[]>(() => (spec?.roles ?? []).map((r) => ({ ...r })))
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
+  const accounts = useQuery({ queryKey: ['hub-users'], queryFn: api.users, enabled: hubAdmin, retry: false })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
+  const envNames = (environments.data ?? []).filter((e) => !project || e.spec.project === project.metadata.name).map((e) => e.metadata.name)
+  const groupNames = [...new Set([
+    ...(accounts.data ?? []).flatMap((u) => u.groups),
+    ...(projects.data ?? []).flatMap((p) => (p.spec.roles ?? []).flatMap((r) => r.groups ?? [])),
+  ])].sort()
+
+  const done = (message: string) => {
+    void qc.invalidateQueries({ queryKey: ['projects'] })
+    void qc.invalidateQueries({ queryKey: ['me'] })
+    toast(message)
+    onClose()
+  }
+  const buildSpec = (): Project['spec'] => {
+    const display = { icon: icon.trim(), iconURL: iconURL.trim(), color: color.trim() }
+    return {
+      // What this form does not edit (cluster resources) stays as it is.
+      ...spec,
+      description: description.trim() || undefined,
+      display: display.icon || display.iconURL || display.color
+        ? { icon: display.icon || undefined, iconURL: display.iconURL || undefined, color: display.color || undefined }
+        : undefined,
+      sourceRepositories: repos,
+      destinations: destinations.filter((d) => d.cluster.trim()).map((d) => ({ cluster: d.cluster.trim(), namespace: d.namespace.trim() || '*' })),
+      roles: roles.map((r) => ({
+        name: r.name.trim(), groups: r.groups ?? [], permissions: r.permissions ?? [],
+        environments: (r.environments ?? []).length > 0 ? r.environments : undefined,
+      })),
+    }
+  }
+  const save = useMutation({
+    mutationFn: () => project
+      ? api.updateProject(project.metadata.namespace, project.metadata.name, buildSpec(), project.metadata.resourceVersion)
+      : api.createProject(namespace, name.trim(), buildSpec()),
+    onSuccess: (saved) => {
+      if (project) return done(t('projects.saved', { name: project.metadata.name }))
+      done(t('projects.created', { name: saved.metadata.name }))
+      navigate(`/projects/${saved.metadata.namespace}/${saved.metadata.name}`)
+    },
+  })
+  const remove = useMutation({
+    mutationFn: () => api.deleteProject(project!.metadata.namespace, project!.metadata.name),
+    onSuccess: () => { done(t('projects.deleted', { name: project!.metadata.name })); navigate('/projects') },
+  })
+
+  const setRole = (i: number, patch: Partial<ProjectRole>) => setRoles(roles.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const togglePerm = (i: number, p: string) => {
+    const has = roles[i].permissions?.includes(p)
+    setRole(i, { permissions: has ? roles[i].permissions?.filter((x) => x !== p) : [...(roles[i].permissions ?? []), p] })
+  }
+
+  if (confirmDelete && project) {
+    return (
+      <Dialog
+        title={t('projects.deleteTitle', { name: project.metadata.name })} onClose={() => setConfirmDelete(false)}
+        onSubmit={() => remove.mutate()} submitLabel={t('common.delete')} danger busy={remove.isPending} error={remove.error}
+      >
+        <p className="muted">{t('projects.deleteText')}</p>
+      </Dialog>
+    )
+  }
+
+  return (
+    <Dialog
+      wide busy={save.isPending} error={save.error} onClose={onClose} onSubmit={() => save.mutate()}
+      title={project ? t('projects.editTitle', { name: project.metadata.name }) : t('projects.newTitle')}
+      submitLabel={project ? t('common.save') : t('projects.create')}
+      extra={project && hubAdmin && (
+        <button type="button" className="btn btn--small" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={15} />{t('projects.delete')}</button>
+      )}
+    >
+      {!project && (
+        <label className="field">
+          <span>{t('projects.name')}</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={63} pattern="[a-z0-9]([\-a-z0-9]*[a-z0-9])?" autoCapitalize="none" spellCheck={false} />
+          <small className="muted">{t('projects.nameHint')}</small>
+        </label>
+      )}
+      <label className="field">
+        <span>{t('projects.description')}</span>
+        <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} />
+      </label>
+      <div className="fields fields--3">
+        <label className="field">
+          <span>{t('projects.icon')}</span>
+          <input value={icon} onChange={(e) => setIcon(e.target.value)} maxLength={16} />
+          <small className="muted">{t('projects.iconHint')}</small>
+        </label>
+        <label className="field">
+          <span>{t('projects.color')}</span>
+          <span className="colorrow">
+            <input type="color" value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#2f7d6b'} onChange={(e) => setColor(e.target.value)} aria-label={t('projects.color')} />
+            <input value={color} onChange={(e) => setColor(e.target.value)} pattern="#[0-9a-fA-F]{6}" placeholder="#rrggbb" maxLength={7} spellCheck={false} />
+          </span>
+        </label>
+        <label className="field">
+          <span>{t('projects.iconURL')}</span>
+          <input type="url" value={iconURL} onChange={(e) => setIconURL(e.target.value)} pattern="https://.*" placeholder="https://" maxLength={2048} />
+          <small className="muted">{t('projects.iconURLHint')}</small>
+        </label>
+      </div>
+
+      <div className="field">
+        <span>{t('projects.repositories')}</span>
+        <ChipsInput value={repos} onChange={setRepos} label={t('projects.repositories')} placeholder={t('projects.repositoriesPlaceholder')} disabled={!hubAdmin} />
+        <small className="muted">{hubAdmin ? t('projects.repositoriesHint') : t('projects.hubAdminOnly')}</small>
+      </div>
+
+      <div className="field">
+        <span>{t('projects.destinations')}</span>
+        {destinations.map((d, i) => (
+          <div key={i} className="destrow">
+            <input
+              aria-label={t('projects.cluster')} placeholder={t('projects.cluster')} value={d.cluster} disabled={!hubAdmin} spellCheck={false}
+              onChange={(e) => setDestinations(destinations.map((x, j) => (j === i ? { ...x, cluster: e.target.value } : x)))}
+            />
+            <input
+              aria-label={t('projects.namespace')} placeholder={t('projects.namespace')} value={d.namespace} disabled={!hubAdmin} spellCheck={false}
+              onChange={(e) => setDestinations(destinations.map((x, j) => (j === i ? { ...x, namespace: e.target.value } : x)))}
+            />
+            {hubAdmin && (
+              <button type="button" className="icon-tab" data-tip={t('projects.removeDestination')} aria-label={t('projects.removeDestination')} onClick={() => setDestinations(destinations.filter((_, j) => j !== i))}>
+                <Icon name="x" size={14} />
+              </button>
+            )}
+          </div>
+        ))}
+        {hubAdmin ? (
+          <button type="button" className="btn btn--small addbtn" onClick={() => setDestinations([...destinations, { cluster: '', namespace: '*' }])}>
+            <Icon name="plus" size={14} />{t('projects.addDestination')}
+          </button>
+        ) : (
+          <small className="muted">{t('projects.hubAdminOnly')}</small>
+        )}
+        {hubAdmin && <small className="muted">{t('projects.destinationsHint')}</small>}
+      </div>
+
+      <div className="field">
+        <span>{t('projects.roles')}</span>
+        <small className="muted">{t('projects.rolesHint')}</small>
+        {roles.length === 0 && <p className="muted">{t('projects.noRoles')}</p>}
+        {roles.map((r, i) => (
+          <fieldset key={i} className="rolebox">
+            <legend className="sr-only">{r.name || t('projects.rolesTitle')}</legend>
+            <div className="rolebox__head">
+              <input aria-label={t('projects.roleName')} placeholder={t('projects.roleName')} value={r.name} required maxLength={63} onChange={(e) => setRole(i, { name: e.target.value })} />
+              <button type="button" className="icon-tab" data-tip={t('projects.removeRole')} aria-label={`${t('projects.removeRole')}: ${r.name}`} onClick={() => setRoles(roles.filter((_, j) => j !== i))}>
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+            <div className="field">
+              <span>{t('projects.roleGroups')}</span>
+              <ChipsInput value={r.groups ?? []} onChange={(groups) => setRole(i, { groups })} label={`${t('projects.roleGroups')} ${r.name}`} placeholder={t('projects.roleGroupsPlaceholder')} suggestions={groupNames} />
+            </div>
+            <div className="field">
+              <span>{t('projects.rolePermissions')}</span>
+              <div className="perms">
+                {PERMISSIONS.map((p) => (
+                  <label key={p} className="check">
+                    <input type="checkbox" checked={r.permissions?.includes(p) ?? false} onChange={() => togglePerm(i, p)} />
+                    <span>{t(`users.perm.${p}`)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <span>{t('projects.roleEnvironments')}</span>
+              <ChipsInput value={r.environments ?? []} onChange={(environments) => setRole(i, { environments })} label={`${t('projects.roleEnvironments')} ${r.name}`} placeholder={t('projects.roleEnvironmentsPlaceholder')} suggestions={envNames} />
+              <small className="muted">{t('projects.roleEnvironmentsHint')}</small>
+            </div>
+          </fieldset>
+        ))}
+        <button type="button" className="btn btn--small addbtn" onClick={() => setRoles([...roles, { name: '', groups: [], permissions: ['view'] }])}>
+          <Icon name="plus" size={14} />{t('projects.addRole')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}

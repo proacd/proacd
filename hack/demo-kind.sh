@@ -207,6 +207,12 @@ Now promote a change:
        kubectl get pipeline nginx -o jsonpath='{.status.stages[1].pullRequest}{"\n"}'
      Merge it in GitLab and nginx-prod rolls out the new image.
 
+The UI (the hub signs in the User resources by default; leave this running):
+  kubectl -n proacd-system port-forward svc/proacd-hub 8082:8082
+Open http://localhost:8082 and sign in as admin with the password from:
+  kubectl -n proacd-system get secret admin-password -o jsonpath='{.data.password}' | base64 -d; echo
+Add a person: kubectl apply -f examples/nginx/proacd/users.yaml   (passwords are generated, see the README)
+
 Hub logs:  kubectl -n proacd-system logs deploy/proacd-controller-manager -f
 Clean up:  $0 --delete --name ${name}
 DONE

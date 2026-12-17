@@ -34,6 +34,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
@@ -72,7 +73,9 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var agentAddr, agentCertFile, agentKeyFile string
-	var apiAddr, oidcIssuer, oidcClientID, oidcGroupsClaim, adminGroups string
+	var apiAddr, oidcIssuer, oidcClientID, oidcGroupsClaim, adminGroups, usersNamespace string
+	var localUsers bool
+	var sessionTTL time.Duration
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -106,6 +109,12 @@ func main() {
 	flag.StringVar(&oidcGroupsClaim, "oidc-groups-claim", "groups", "The ID token claim that lists the groups of a user.")
 	flag.StringVar(&adminGroups, "admin-groups", "",
 		"Comma separated groups that hold every permission in every project.")
+	flag.BoolVar(&localUsers, "local-users", true,
+		"Let the User resources of the hub sign in with a user name and a password. "+
+			"A new installation gets an administrator called admin, with a generated password in the Secret admin-password.")
+	flag.StringVar(&usersNamespace, "users-namespace", "",
+		"The namespace of the User resources and their Secrets. Defaults to the namespace the hub runs in.")
+	flag.DurationVar(&sessionTTL, "session-ttl", 12*time.Hour, "How long a signed in User stays signed in.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
@@ -253,23 +262,61 @@ func main() {
 		os.Exit(1)
 	}
 	ctx := ctrl.SetupSignalHandler()
-	if apiAddr != "0" && oidcIssuer != "" && oidcClientID != "" {
-		verifier, err := auth.NewOIDCVerifier(ctx, auth.OIDCConfig{
-			Issuer: oidcIssuer, ClientID: oidcClientID, GroupsClaim: oidcGroupsClaim,
-		})
-		if err != nil {
-			setupLog.Error(err, "Failed to set up OIDC")
-			os.Exit(1)
-		}
+	oidcOn := oidcIssuer != "" && oidcClientID != ""
+	if apiAddr != "0" && (oidcOn || localUsers) {
+		var verifiers auth.Chain
+		admins := splitList(adminGroups)
 		server := &api.Server{
 			Client:     mgr.GetClient(),
-			Verifier:   verifier,
-			Authorizer: auth.Authorizer{AdminGroups: splitList(adminGroups)},
+			Authorizer: auth.Authorizer{AdminGroups: admins},
 
 			OIDCIssuer:   oidcIssuer,
 			OIDCClientID: oidcClientID,
 			UI:           web.FS(),
 		}
+		if oidcOn {
+			verifier, err := auth.NewOIDCVerifier(ctx, auth.OIDCConfig{
+				Issuer: oidcIssuer, ClientID: oidcClientID, GroupsClaim: oidcGroupsClaim,
+			})
+			if err != nil {
+				setupLog.Error(err, "Failed to set up OIDC")
+				os.Exit(1)
+			}
+			verifiers = append(verifiers, verifier)
+		}
+		if localUsers {
+			ns := hubNamespace(usersNamespace)
+			// A client of its own: the manager's reads come from a cache that could be late about a password change.
+			direct, err := client.New(mgr.GetConfig(), client.Options{Scheme: scheme})
+			if err != nil {
+				setupLog.Error(err, "Failed to create a client for users")
+				os.Exit(1)
+			}
+			key, err := auth.LoadOrCreateKey(ctx, direct, ns)
+			if err != nil {
+				setupLog.Error(err, "Failed to load the session key", "namespace", ns)
+				os.Exit(1)
+			}
+			local := &auth.Local{Client: direct, Namespace: ns, Key: key, TTL: sessionTTL}
+			verifiers = append(verifiers, local)
+			server.Local, server.Namespace = local, ns
+			server.Authorizer.AdminGroups = append(server.Authorizer.AdminGroups, auth.AdminGroup)
+			if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+				created, err := controller.EnsureAdminUser(ctx, mgr.GetClient(), ns)
+				if err != nil {
+					return err
+				}
+				if created {
+					setupLog.Info("Created the User admin; read its password with: "+
+						"kubectl -n "+ns+" get secret admin-password -o jsonpath='{.data.password}' | base64 -d", "namespace", ns)
+				}
+				return nil
+			})); err != nil {
+				setupLog.Error(err, "Failed to add the first administrator")
+				os.Exit(1)
+			}
+		}
+		server.Verifier = verifiers
 		if server.UI == nil {
 			setupLog.Info("The UI was not built into this binary; serving only the API")
 		}
@@ -278,7 +325,14 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
-		setupLog.Info("The REST API is disabled: set --oidc-issuer and --oidc-client-id to enable it")
+		setupLog.Info("The REST API is disabled: set --oidc-issuer and --oidc-client-id, or --local-users, to enable it")
+	}
+	if err := (&controller.UserReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "user")
+		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
 
@@ -320,6 +374,19 @@ func httpServer(name, addr, certFile, keyFile string, handler http.Handler) mana
 		}
 		return err
 	})
+}
+
+// hubNamespace is where the hub keeps its Users: the namespace it runs in, unless told otherwise.
+func hubNamespace(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	if b, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace"); err == nil {
+		if ns := strings.TrimSpace(string(b)); ns != "" {
+			return ns
+		}
+	}
+	return "proacd-system"
 }
 
 func splitList(s string) []string {

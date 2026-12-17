@@ -8,6 +8,7 @@ resources:
 - bases/gitops.proacd.io_clusters.yaml
 - bases/gitops.proacd.io_repositories.yaml
 - bases/gitops.proacd.io_projects.yaml
+- bases/gitops.proacd.io_users.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

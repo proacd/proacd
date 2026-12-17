@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
+import { ProjectDialog } from '../components/ProjectDialog'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { countApps } from '../format'
@@ -11,9 +14,16 @@ export function Projects() {
   const { t } = useTranslation()
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects, refetchInterval: 30_000 })
   const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const [creating, setCreating] = useState(false)
 
   return (
-    <Page eyebrow={t('nav.fleet')} title={t('projects.title')}>
+    <Page
+      eyebrow={t('nav.fleet')} title={t('projects.title')}
+      actions={me.data?.admin && (
+        <button className="btn btn--primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('projects.new')}</button>
+      )}
+    >
       {projects.isLoading && <Loading />}
       {projects.isError && <ErrorBox error={projects.error} onRetry={() => void projects.refetch()} />}
       {projects.data?.length === 0 && (
@@ -52,6 +62,7 @@ export function Projects() {
           )
         })}
       </div>
+      {creating && <ProjectDialog hubAdmin onClose={() => setCreating(false)} />}
     </Page>
   )
 }

@@ -3,6 +3,7 @@
 export interface Meta {
   name: string
   namespace: string
+  resourceVersion?: string
 }
 
 export interface Condition {
@@ -94,8 +95,63 @@ export interface Project {
   spec: {
     description?: string
     sourceRepositories?: string[]
+    clusterResources?: string[]
     destinations?: { cluster: string; namespace?: string }[]
     display?: ProjectDisplay
     roles?: ProjectRole[]
   }
+}
+
+/** A User of the hub, who signs in with a password. The password itself is never sent. */
+export interface HubUser {
+  name: string
+  displayName?: string
+  email?: string
+  groups: string[]
+  disabled: boolean
+  ready: boolean
+  message?: string
+  passwordSecret?: string
+  /** The password is in a Secret the owner manages, so it cannot be changed here. */
+  ownSecret: boolean
+}
+
+export interface Environment {
+  metadata: Meta
+  spec: { project: string; cluster?: string; namespace?: string; path?: string }
+}
+
+/** What the UI sends to create or change a user. The name cannot change. */
+export interface UserInput {
+  name?: string
+  displayName: string
+  email: string
+  groups: string[]
+  disabled: boolean
+  password?: string
+}
+
+export interface GroupAccess {
+  namespace: string
+  project: string
+  role: string
+  permissions: string[]
+  environments: string[]
+  /** The role names other groups too, so it is changed in the project, not here. */
+  shared: boolean
+}
+
+export interface Group {
+  name: string
+  members: string[]
+  access: GroupAccess[]
+  /** Gives administrator access to the hub. */
+  admin: boolean
+}
+
+export interface GroupGrant {
+  namespace: string
+  project: string
+  permissions: string[]
+  environments: string[]
 }

@@ -61,4 +61,13 @@ resources:
   kind: Project
   path: github.com/proacd/proacd/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: proacd.io
+  group: gitops
+  kind: User
+  path: github.com/proacd/proacd/api/v1alpha1
+  version: v1alpha1
 version: "3"

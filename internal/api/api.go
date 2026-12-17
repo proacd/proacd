@@ -1,15 +1,18 @@
 // Package api is the REST API of the hub. Every call is made by a user who
-// proved their identity with an OIDC token, and is checked against the roles
-// of the project the call touches.
+// proved their identity with an OIDC token or with a user name and password,
+// and is checked against the roles of the project the call touches.
 package api
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,6 +25,8 @@ import (
 )
 
 const (
+	keyName    = "name"
+	jsonType   = "application/json"
 	maxBody    = 1 << 20
 	fieldAdmin = "admin"
 )
@@ -35,6 +40,10 @@ type Server struct {
 	// OIDCIssuer and OIDCClientID are handed to the UI and the CLI so they can sign users in.
 	OIDCIssuer   string
 	OIDCClientID string
+	// Namespace is where the User resources of the hub live.
+	Namespace string
+	// Local, when set, lets the User resources of the hub sign in with a password.
+	Local *auth.Local
 	// UI, when set, is served at "/". Unknown paths answer with index.html.
 	UI fs.FS
 }
@@ -51,11 +60,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}", s.getPipeline)
 	mux.HandleFunc("GET /api/v1/clusters", s.listClusters)
 	mux.HandleFunc("GET /api/v1/projects", s.listProjects)
+	mux.HandleFunc("GET /api/v1/users", s.listUsers)
+	mux.HandleFunc("POST /api/v1/users", s.createUser)
+	mux.HandleFunc("PUT /api/v1/users/{name}", s.updateUser)
+	mux.HandleFunc("DELETE /api/v1/users/{name}", s.deleteUser)
+	mux.HandleFunc("POST /api/v1/users/{name}/password", s.resetPassword)
+	mux.HandleFunc("GET /api/v1/environments", s.listEnvironments)
+	mux.HandleFunc("GET /api/v1/groups", s.listGroups)
+	mux.HandleFunc("PUT /api/v1/groups/{name}", s.putGroup)
+	mux.HandleFunc("DELETE /api/v1/groups/{name}", s.deleteGroup)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/projects", s.createProject)
+	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/projects/{name}", s.updateProject)
+	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/projects/{name}", s.deleteProject)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/sync", s.sync)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/config", s.config)
+	root.HandleFunc("POST /api/v1/login", s.login)
 	root.Handle("/api/", s.authenticate(mux))
 	if s.UI != nil {
 		root.Handle("/", spa(s.UI))
@@ -65,7 +87,45 @@ func (s *Server) Handler() http.Handler {
 
 // config tells clients how to sign in. It holds nothing secret.
 func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"issuer": s.OIDCIssuer, "clientId": s.OIDCClientID})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer": s.OIDCIssuer, "clientId": s.OIDCClientID, "passwordLogin": s.Local != nil,
+	})
+}
+
+// login starts a session for a User of the hub. It is the only call that needs no token.
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if s.Local == nil {
+		writeError(w, http.StatusNotFound, "signing in with a password is not enabled")
+		return
+	}
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != jsonType {
+		writeError(w, http.StatusUnsupportedMediaType, "send the user name and password as JSON")
+		return
+	}
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil || in.Username == "" || in.Password == "" {
+		writeError(w, http.StatusBadRequest, "a user name and a password are required")
+		return
+	}
+	session, err := s.Local.Login(r.Context(), in.Username, in.Password)
+	var throttled *auth.ThrottledError
+	switch {
+	case errors.As(err, &throttled):
+		w.Header().Set("Retry-After", strconv.Itoa(int(throttled.RetryAfter.Seconds())+1))
+		writeError(w, http.StatusTooManyRequests, throttled.Error())
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, err.Error())
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not sign in")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"token": session.Token, "expiresAt": session.ExpiresAt, "subject": session.Identity.Subject,
+			keyName: session.Identity.Name, "email": session.Identity.Email,
+		})
+	}
 }
 
 // securityHeaders keeps browsers from sniffing, framing or caching API answers.
@@ -79,7 +139,7 @@ func securityHeaders(next http.Handler) http.Handler {
 			h.Set("Cache-Control", "no-store")
 		} else {
 			h.Set("Content-Security-Policy",
-				"default-src 'self'; connect-src 'self' https: http:; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+				"default-src 'self'; connect-src 'self' https: http:; img-src 'self' data: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -345,7 +405,7 @@ func (s *Server) deny(w http.ResponseWriter, id auth.Identity, action, target st
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", jsonType)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

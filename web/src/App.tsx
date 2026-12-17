@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from './auth'
+import { Login } from './pages/Login'
 import { Logo } from './components/Icon'
 import { Layout } from './components/Layout'
 import { Loading } from './components/State'
@@ -12,6 +13,7 @@ import { Overview } from './pages/Overview'
 import { Pipelines } from './pages/Pipelines'
 import { ProjectDetail } from './pages/ProjectDetail'
 import { Projects } from './pages/Projects'
+import { Groups } from './pages/Groups'
 import { Users } from './pages/Users'
 
 /** The screen before the app: signing in, or why that did not work. */
@@ -36,6 +38,9 @@ export function App() {
   if (auth.status === 'unconfigured') {
     return <Boot><div className="alert alert--warn"><p>{t('common.notConfigured')}</p></div></Boot>
   }
+  if (auth.status === 'signedOut') {
+    return <Login signIn={auth.signIn} sso={auth.sso} />
+  }
   if (auth.status === 'error') {
     return <Boot><div className="alert alert--bad" role="alert"><p>{t('common.signInFailed', { message: auth.message })}</p></div></Boot>
   }
@@ -52,6 +57,7 @@ export function App() {
         <Route path="pipelines" element={<Pipelines />} />
         <Route path="clusters" element={<Clusters />} />
         <Route path="users" element={<Users />} />
+        <Route path="groups" element={<Groups />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>

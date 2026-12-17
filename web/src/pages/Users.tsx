@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
+import { Accounts } from '../components/Accounts'
 import { Page } from '../components/Page'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { ErrorBox, Loading } from '../components/State'
@@ -54,6 +55,8 @@ export function Users() {
           </div>
         </section>
       )}
+
+      {me.data?.admin && <Accounts me={me.data.identity.subject} />}
 
       <section className="panel list" aria-labelledby="roles-title">
         <div className="panel__head">

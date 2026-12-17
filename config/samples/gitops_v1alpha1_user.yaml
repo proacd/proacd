@@ -1,0 +1,11 @@
+# The password is created for you: read it with
+#   kubectl get secret dana-password -o jsonpath='{.data.password}' | base64 -d
+# or bring your own with spec.passwordSecretRef.
+apiVersion: gitops.proacd.io/v1alpha1
+kind: User
+metadata:
+  name: dana
+spec:
+  displayName: Dana Developer
+  email: dana@example.com
+  groups: [nginx-devs]

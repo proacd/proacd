@@ -131,7 +131,7 @@ The host is detected from the repository URL (`github.com`, or a host with `gitl
 
 ## Users and permissions
 
-ProaCD does not store users. An OIDC provider proves who a person is and which groups they belong to, and each `Project` maps groups to roles:
+ProaCD can sign people in in two ways, alone or together: an OIDC provider, which proves who a person is and which groups they belong to, or `User` resources of the hub itself (see below). Either way, each `Project` maps groups to roles:
 
 ```yaml
 roles:
@@ -147,7 +147,28 @@ roles:
 
 Permissions are `view`, `sync`, `promote`, `approve` and `admin`. `admin` includes the others, and any permission also lets the user view. Groups named in `--admin-groups` hold every permission in every project.
 
-Enable the REST API by giving the hub an OIDC provider:
+**Users with a password.** Without an identity provider, people sign in to the UI with a user name and a password that you manage with `kubectl`. The hub does this by default (`--local-users`, on):
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: User
+metadata:
+  name: dana                  # the user name
+spec:
+  displayName: Dana Developer
+  email: dana@example.com
+  groups: [shop-devs]         # matched against the groups of the Project roles
+  # passwordSecretRef: {name: dana-pw, key: password}   # bring your own; at least 8 characters
+  # disabled: true
+```
+
+ProaCD creates the password for you, as a random 24 character string in the Secret `<name>-password`, next to the User in the hub's namespace. Read it with `kubectl -n proacd-system get secret dana-password -o jsonpath='{.data.password}' | base64 -d`. To choose it yourself, create a Secret and point `passwordSecretRef` at it. Changing the password, disabling the user or deleting it ends their sessions at once, and their groups are read from the `User` on every call, so a change of groups applies without signing in again.
+
+A new installation has no users, so the hub creates one, **`admin`**, in the group `proacd-admins` (which holds every permission, like `--admin-groups`), with a generated password in the Secret `admin-password`; the hub's log tells you the command to read it. It is created only when no `User` exists at all, so deleting it later is final. Anyone who can read Secrets in the hub's namespace can read these passwords, as they could read any other credential there.
+
+A session lasts 12 hours (`--session-ttl`) and is signed with a key the hub keeps in the Secret `proacd-session-key`. After five wrong passwords for a user name, that name waits a minute before it is tried again. Serve the hub over TLS: the password travels once, in the sign in request. `proa` signs in with OIDC only for now. Turn the feature off with `--local-users=false`.
+
+Enable the REST API with an OIDC provider, with local users, or with both. For OIDC, give the hub the provider:
 
 ```
 --oidc-issuer=https://idp.example.com
@@ -157,7 +178,7 @@ Enable the REST API by giving the hub an OIDC provider:
 --api-bind-address=:8082          # default
 ```
 
-Callers send an ID token as `Authorization: Bearer <token>`. The token must be issued for the client ID, by the issuer, and unexpired.
+Callers send an ID token, or the session token of a user with a password, as `Authorization: Bearer <token>`. An ID token must be issued for the client ID, by the issuer, and unexpired. `POST /api/v1/login` with `{"username": "...", "password": "..."}` answers with a session token; it is the only call that needs no token besides `GET /api/v1/config`.
 
 | Call | Needs |
 | --- | --- |
@@ -167,7 +188,14 @@ Callers send an ID token as `Authorization: Bearer <token>`. The token must be i
 
 An approval names the exact proposal that was reviewed, so it stops being valid if the files change. The approver is written to the commit message (`Approved-by:`).
 
-Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines`, `/clusters` and `/projects`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/config` is public and only tells clients which identity provider to use.
+Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines`, `/clusters` and `/projects`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/users` lists the users with a password, to administrators only (never their passwords). `GET /api/v1/config` is public and only tells clients which identity provider to use, and whether passwords are accepted.
+
+Administrators of the hub (and, for their own project, its administrators) also manage access through the API, and the UI uses the same calls:
+
+- `POST /api/v1/users` creates a user (`name`, and optionally `displayName`, `email`, `groups`, `disabled`, `password`). Without a password the hub generates one and returns it once, in the answer. `PUT /api/v1/users/{name}` changes the display name, email, groups and `disabled`; `DELETE /api/v1/users/{name}` removes the user. `POST /api/v1/users/{name}/password` sets a new password (or generates one). The hub refuses to disable, delete or take the administrator groups from the user making the call, so nobody locks themselves out. Changing a password, disabling or deleting a user ends their sessions.
+- `POST /api/v1/namespaces/{ns}/projects` creates a project (`name`, `spec`); `DELETE` removes one, and is refused with 409 while applications, environments or pipelines still use it. `PUT /api/v1/namespaces/{ns}/projects/{name}` changes one. An administrator of the project may change its description, look and roles; repositories, destinations and cluster resources are for administrators of the hub only. Roles need a unique name, at least one group and at least one permission (`view`, `sync`, `promote`, `approve`, `admin`).
+- `GET /api/v1/groups` lists the groups with their members and what they may do in each project. A group has no resource of its own: it exists while a user is in it or a project role names it. `PUT /api/v1/groups/{name}` (hub administrators) sets the members and the access of a group, creating it if it is new; the access is kept in one role per project, named like the group, and roles shared with other groups are not touched. `DELETE /api/v1/groups/{name}` takes the group from every user and role, and removes the roles nobody holds anymore. Groups that give administrator access to the hub are not deleted here.
+- `GET /api/v1/environments` lists the environments of the projects the caller may view, which the roles editor offers for scoping a role.
 
 `GET /api/v1/projects` lists the projects the caller can view. The `roles` of a project, which name groups, are returned only to its administrators; the UI shows them under Users.
 

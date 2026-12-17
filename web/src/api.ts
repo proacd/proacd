@@ -1,5 +1,5 @@
-import { idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline } from './types'
+import { endSession, idToken } from './auth'
+import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -27,6 +27,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body ? JSON.stringify(body) : undefined,
   })
   const text = await res.text()
+  if (res.status === 401) endSession()
   if (!res.ok) {
     let message = text
     try {
@@ -54,5 +55,21 @@ export const api = {
       proposal,
     }),
   projects: async () => (await call<{ items: Project[] }>('GET', '/api/v1/projects')).items,
+  users: async () => (await call<{ items: HubUser[] }>('GET', '/api/v1/users')).items,
+  environments: async () => (await call<{ items: Environment[] }>('GET', '/api/v1/environments')).items,
+  createUser: (u: UserInput) => call<{ name: string; password?: string }>('POST', '/api/v1/users', u),
+  updateUser: (name: string, u: UserInput) => call<{ name: string }>('PUT', `/api/v1/users/${seg(name)}`, u),
+  deleteUser: (name: string) => call<void>('DELETE', `/api/v1/users/${seg(name)}`),
+  /** Without a password, the hub generates one and returns it once. */
+  resetPassword: (name: string, password?: string) =>
+    call<{ name: string; password?: string }>('POST', `/api/v1/users/${seg(name)}/password`, password ? { password } : undefined),
+  groups: async () => (await call<{ items: Group[] }>('GET', '/api/v1/groups')).items,
+  saveGroup: (name: string, body: { members: string[]; access: GroupGrant[] }) => call<{ name: string }>('PUT', `/api/v1/groups/${seg(name)}`, body),
+  deleteGroup: (name: string) => call<void>('DELETE', `/api/v1/groups/${seg(name)}`),
+  createProject: (ns: string, name: string, spec: Project['spec']) =>
+    call<Project>('POST', `/api/v1/namespaces/${seg(ns)}/projects`, { name, spec }),
+  updateProject: (ns: string, name: string, spec: Project['spec'], resourceVersion?: string) =>
+    call<Project>('PUT', `/api/v1/namespaces/${seg(ns)}/projects/${seg(name)}`, { spec, resourceVersion }),
+  deleteProject: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/projects/${seg(name)}`),
   clusters: async () => (await call<{ items: Cluster[] }>('GET', '/api/v1/clusters')).items,
 }

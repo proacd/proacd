@@ -3,12 +3,15 @@ package api
 import (
 	"net/http"
 	"slices"
+	"strings"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/controller"
 )
 
 const keyItems = "items"
@@ -179,6 +182,47 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []gitopsv1alpha1.Cluster{}
 	}
+	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+}
+
+// listUsers shows the users of the hub to its administrators. Passwords are never part of the answer:
+// only the name of the Secret that holds each one.
+func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
+	if !s.Authorizer.IsAdmin(identity(r)) {
+		writeError(w, http.StatusForbidden, "only administrators can list users")
+		return
+	}
+	var list gitopsv1alpha1.UserList
+	if err := s.Client.List(r.Context(), &list, client.InNamespace(s.Namespace)); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list users")
+		return
+	}
+	type user struct {
+		Name           string   `json:"name"`
+		DisplayName    string   `json:"displayName,omitempty"`
+		Email          string   `json:"email,omitempty"`
+		Groups         []string `json:"groups"`
+		Disabled       bool     `json:"disabled"`
+		Ready          bool     `json:"ready"`
+		Message        string   `json:"message,omitempty"`
+		PasswordSecret string   `json:"passwordSecret,omitempty"`
+		OwnSecret      bool     `json:"ownSecret"`
+	}
+	items := make([]user, 0, len(list.Items))
+	for _, u := range list.Items {
+		item := user{
+			Name: u.Name, DisplayName: u.Spec.DisplayName, Email: u.Spec.Email, Groups: slices.Clone(u.Spec.Groups),
+			Disabled: u.Spec.Disabled, PasswordSecret: u.Status.PasswordSecret, OwnSecret: u.Spec.PasswordSecretRef != nil,
+		}
+		if item.Groups == nil {
+			item.Groups = []string{}
+		}
+		if c := meta.FindStatusCondition(u.Status.Conditions, controller.ConditionReady); c != nil {
+			item.Ready, item.Message = c.Status == metav1.ConditionTrue, c.Message
+		}
+		items = append(items, item)
+	}
+	slices.SortFunc(items, func(a, b user) int { return strings.Compare(a.Name, b.Name) })
 	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
 }
 

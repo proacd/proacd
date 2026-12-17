@@ -132,7 +132,7 @@ const clusters: Cluster[] = [
 
 const me: Me = {
   identity: { subject: 'rita', email: 'rita@acme.dev', name: 'Rita Alves', groups: ['shop-release', 'everyone'] },
-  admin: false,
+  admin: true,
   projects: [{ namespace: 'default', name: 'shop', permissions: ['view', 'approve'] }],
 }
 
@@ -169,12 +169,33 @@ const projects: Project[] = [
 /** Answers an API call from the sample data. */
 export async function demoCall(method: string, path: string): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120))
-  if (method === 'POST') return undefined
+  if (method === 'POST' && path === '/api/v1/users') return { name: 'new-user', password: 'demo-Password-1234' }
+  if (method === 'POST' && path.endsWith('/password')) return { password: 'demo-Password-1234' }
+  if (method !== 'GET') return undefined
   if (path === '/api/v1/me') return me
   if (path === '/api/v1/applications') return { items: applications }
   if (path === '/api/v1/pipelines') return { items: pipelines }
   if (path === '/api/v1/clusters') return { items: clusters }
   if (path === '/api/v1/projects') return { items: projects }
+  if (path === '/api/v1/groups') {
+    return {
+      items: [
+        { name: 'proacd-admins', members: ['admin'], access: [], admin: true },
+        { name: 'shop-devs', members: ['dana', 'rita'], access: [{ namespace: 'default', project: 'shop', role: 'developer', permissions: ['sync'], environments: ['shop-dev', 'shop-stg'], shared: false }], admin: false },
+        { name: 'shop-release', members: ['rita'], access: [{ namespace: 'default', project: 'shop', role: 'release-manager', permissions: ['approve', 'promote'], environments: ['shop-prod'], shared: false }], admin: false },
+      ],
+    }
+  }
+  if (path === '/api/v1/environments') return { items: ['shop-dev', 'shop-stg', 'shop-prod'].map((n) => ({ metadata: meta(n), spec: { project: 'shop' } })) }
+  if (path === '/api/v1/users') {
+    return {
+      items: [
+        { name: 'admin', displayName: 'Administrator', groups: ['proacd-admins'], disabled: false, ready: true, passwordSecret: 'admin-password' },
+        { name: 'dana', displayName: 'Dana Developer', email: 'dana@acme.dev', groups: ['shop-devs'], disabled: false, ready: true, passwordSecret: 'dana-password' },
+        { name: 'rita', displayName: 'Rita Release', email: 'rita@acme.dev', groups: ['shop-release'], disabled: true, ready: false, passwordSecret: 'rita-password' },
+      ],
+    }
+  }
   const m = /\/namespaces\/([^/]+)\/applications\/([^/]+)$/.exec(path)
   if (m) {
     const found = applications.find((a) => a.metadata.name === decodeURIComponent(m[2]))
