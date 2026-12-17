@@ -294,7 +294,7 @@
     "nameHint": "Letras minúsculas, números e hífens. Não pode ser mudado depois.",
     "description": "Descrição",
     "icon": "Ícone",
-    "iconHint": "Um emoji, até 16 caracteres.",
+    "iconHint": "Um emoji, até 16 caracteres. Escolha um ou cole.",
     "color": "Cor",
     "iconURL": "Imagem do ícone",
     "iconURLHint": "Um endereço https. Substitui o ícone quando carrega.",
@@ -526,5 +526,12 @@
     "noCluster": "O projeto ainda não permite nenhum cluster.",
     "namespace": "Namespace",
     "namespaceHint": "Onde as aplicações dele são implantadas. Opcional."
+  },
+  "emoji": {
+    "choose": "Escolher um emoji",
+    "clear": "Remover o emoji",
+    "search": "Buscar emoji",
+    "loading": "Carregando emojis…",
+    "empty": "Nenhum emoji encontrado"
   }
 }

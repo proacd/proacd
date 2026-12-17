@@ -6,6 +6,7 @@ import { api } from '../api'
 import type { Project, ProjectRole } from '../types'
 import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
+import { EmojiInput } from './EmojiInput'
 import { Icon } from './Icon'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
@@ -23,7 +24,7 @@ interface Props {
 }
 
 /** Creates a project, or changes its description, look, repositories, destinations and roles. */
-export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClose }: Props) {
+export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -41,6 +42,10 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
   const [roles, setRoles] = useState<ProjectRole[]>(() => (spec?.roles ?? []).map((r) => ({ ...r })))
   const [confirmDelete, setConfirmDelete] = useState(false)
 
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  // Repositories and clusters are shared by the hub: they live in its namespace, which the hub tells.
+  const namespace = given ?? me.data?.hubNamespace
+  const inHub = (o: { namespace?: string }) => !namespace || o.namespace === namespace
   const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
   const accounts = useQuery({ queryKey: ['hub-users'], queryFn: api.users, enabled: hubAdmin, retry: false })
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
@@ -54,7 +59,7 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
 
   // Every cluster the hub knows, the one it runs in, and "all"; a value saved before is kept even if it is none of those.
   const clusterChoices = (current: string) => {
-    const names = ['*', 'in-cluster', ...(clusters.data ?? []).filter((c) => c.metadata.namespace === namespace).map((c) => c.metadata.name)]
+    const names = ['*', 'in-cluster', ...(clusters.data ?? []).filter((c) => inHub(c.metadata)).map((c) => c.metadata.name)]
     return [...new Set(current && !names.includes(current) ? [...names, current] : names)]
       .map((c) => ({ value: c, label: c === '*' ? t('projects.allOption') : c }))
   }
@@ -85,7 +90,7 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
   const save = useMutation({
     mutationFn: () => project
       ? api.updateProject(project.metadata.namespace, project.metadata.name, buildSpec(), project.metadata.resourceVersion)
-      : api.createProject(namespace, name.trim(), buildSpec()),
+      : api.createProject(namespace ?? '', name.trim(), buildSpec()),
     onSuccess: (saved) => {
       if (project) return done(t('projects.saved', { name: project.metadata.name }))
       done(t('projects.created', { name: saved.metadata.name }))
@@ -137,7 +142,7 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
       <div className="fields fields--3">
         <label className="field">
           <span>{t('projects.icon')}</span>
-          <input value={icon} onChange={(e) => setIcon(e.target.value)} maxLength={16} />
+          <EmojiInput value={icon} onChange={setIcon} label={t('projects.icon')} />
           <small className="muted">{t('projects.iconHint')}</small>
         </label>
         <label className="field">
@@ -158,7 +163,7 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
         <span>{t('projects.repositories')}</span>
         <ChipsInput
           value={repos} onChange={setRepos} label={t('projects.repositories')} placeholder={t('projects.repositoriesPlaceholder')} disabled={!hubAdmin}
-          suggestions={['*', ...(repositories.data ?? []).filter((r) => r.namespace === namespace).map((r) => r.name)]} labels={{ '*': t('projects.allOption') }}
+          suggestions={['*', ...(repositories.data ?? []).filter((r) => inHub(r)).map((r) => r.name)]} labels={{ '*': t('projects.allOption') }}
         />
         <small className="muted">{hubAdmin ? t('projects.repositoriesHint') : t('projects.hubAdminOnly')}</small>
       </div>

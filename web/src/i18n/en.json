@@ -294,7 +294,7 @@
     "nameHint": "Lowercase letters, digits and dashes. It cannot be changed later.",
     "description": "Description",
     "icon": "Icon",
-    "iconHint": "An emoji, up to 16 characters.",
+    "iconHint": "An emoji, up to 16 characters. Pick one or paste it.",
     "color": "Color",
     "iconURL": "Icon image",
     "iconURLHint": "An https address. It replaces the icon when it loads.",
@@ -526,5 +526,12 @@
     "noCluster": "The project does not allow any cluster yet.",
     "namespace": "Namespace",
     "namespaceHint": "Where its applications deploy. Optional."
+  },
+  "emoji": {
+    "choose": "Choose an emoji",
+    "clear": "Remove the emoji",
+    "search": "Search emoji",
+    "loading": "Loading emoji…",
+    "empty": "No emoji found"
   }
 }

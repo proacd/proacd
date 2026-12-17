@@ -609,7 +609,7 @@ button, select, input { font: inherit; color: inherit; }
 .secret__value { flex: 1; font: 600 1.05rem/1.2 var(--font-mono); letter-spacing: 0.04em; word-break: break-all; user-select: all; }
 .panel__head .head__actions { display: flex; align-items: center; gap: 0.8rem; }
 .fields { display: grid; gap: 0.8rem; }
-.fields--3 { grid-template-columns: 5rem 1fr 1.6fr; }
+.fields--3 { grid-template-columns: 9.5rem 1fr 1.4fr; }
 .fields--2 { grid-template-columns: 1fr 1fr; }
 @media (max-width: 40rem) { .fields--3, .fields--2 { grid-template-columns: 1fr; } }
 .colorrow { display: flex; gap: 0.4rem; align-items: center; }
@@ -739,3 +739,19 @@ button.tree__twist:hover { background: var(--line); color: var(--ink); }
   .shell--slim .who { flex-direction: column; gap: 0.4rem; }
 }
 @media (max-width: 52rem) { .nav__text, .brand__name { max-width: none; } }
+
+/* Emoji field: a button that shows the emoji, the text field, and the picker in a popover. */
+.emoji { position: relative; }
+.emoji__row { display: flex; gap: 0.4rem; align-items: center; }
+.emoji__row input { flex: 1; min-width: 0; text-align: center; }
+.emoji__pick { flex: none; width: 2.4rem; height: 2.4rem; display: inline-grid; place-items: center; font-size: 1.25rem; line-height: 1; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); cursor: pointer; }
+.emoji__pick:hover { background: var(--surface-2); }
+.emoji__pop { position: absolute; z-index: 60; left: 0; top: calc(100% + 4px); width: 19rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden; }
+.emojipicker { display: flex; flex-direction: column; height: 20rem; }
+.emojipicker .emojipicker__search { margin: 0.5rem; width: auto; padding: 0.45rem 0.7rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 0.9rem; }
+.emojipicker__viewport { position: relative; flex: 1; outline: none; }
+.emojipicker__note { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); font-size: 0.88rem; }
+.emojipicker__cat { padding: 0.45rem 0.6rem 0.25rem; background: var(--surface); color: var(--ink-2); font-size: 0.72rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+.emojipicker__row { padding: 0 0.3rem; scroll-snap-align: start; }
+.emojipicker__emoji { display: grid; place-items: center; width: 100%; aspect-ratio: 1; font-size: 1.3rem; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.emojipicker__emoji[data-active] { background: var(--surface-2); }
