@@ -144,6 +144,18 @@ func (c *Client) Approve(ctx context.Context, namespace, name, stage, proposal s
 	return c.do(ctx, http.MethodPost, path, map[string]string{"proposal": proposal}, nil)
 }
 
+// PromoteNow skips the wait before a stage receives its pending change.
+func (c *Client) PromoteNow(ctx context.Context, namespace, name, stage, proposal string) error {
+	path := fmt.Sprintf("/api/v1/namespaces/%s/pipelines/%s/stages/%s/promote", esc(namespace), esc(name), esc(stage))
+	return c.do(ctx, http.MethodPost, path, map[string]string{"proposal": proposal}, nil)
+}
+
+// Pause freezes a pipeline, or resumes it.
+func (c *Client) Pause(ctx context.Context, namespace, name string, paused bool) error {
+	path := fmt.Sprintf("/api/v1/namespaces/%s/pipelines/%s/pause", esc(namespace), esc(name))
+	return c.do(ctx, http.MethodPost, path, map[string]bool{"paused": paused}, nil)
+}
+
 // Clusters lists the registered clusters.
 func (c *Client) Clusters(ctx context.Context) ([]gitopsv1alpha1.Cluster, error) {
 	var out struct {

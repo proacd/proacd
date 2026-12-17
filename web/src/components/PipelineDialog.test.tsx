@@ -88,6 +88,28 @@ describe('PipelineDialog', () => {
     ])
   })
 
+  it('sends the wait before a promotion as hours, and none for the first stage', async () => {
+    createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })
+    const dialog = await setup()
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'shop')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add stage' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add stage' }))
+    const names = within(dialog).getAllByLabelText('Stage name (dev, stg, prod)')
+    await userEvent.type(names[0], 'dev')
+    await userEvent.type(names[1], 'prod')
+    await userEvent.type(within(dialog).getByLabelText('Folder dev'), 'envs/dev')
+    await userEvent.type(within(dialog).getByLabelText('Folder prod'), 'envs/prod')
+    await pick(dialog, 'Environment prod', 'shop-prod')
+    expect(within(dialog).queryByLabelText('Wait before promoting dev')).not.toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText('Wait before promoting prod'), '3')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
+
+    await waitFor(() => expect(createPipeline).toHaveBeenCalled())
+    const stages = createPipeline.mock.calls[0][1].spec.stages
+    expect(stages[0].promoteAfter).toBeUndefined()
+    expect(stages[1].promoteAfter).toBe('72h')
+  })
+
   it('promotes one file per stage with the File layout, and sends no list of files', async () => {
     createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'helm' }, spec: {} })
     const dialog = await setup()

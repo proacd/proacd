@@ -63,6 +63,11 @@ spec:
                 - Directory
                 - File
                 type: string
+              paused:
+                description: |-
+                  paused freezes the pipeline: nothing is promoted into any stage while it is true. Applications keep
+                  syncing; only promotions stop. Use it during an incident.
+                type: boolean
               project:
                 description: project is the name of the Project this pipeline belongs
                   to.
@@ -104,6 +109,14 @@ spec:
                         path says where this stage keeps what is promoted: its folder with the Directory layout, its file with
                         the File layout. It is relative to the root of the repository.
                       minLength: 1
+                      type: string
+                    promoteAfter:
+                      description: |-
+                        promoteAfter makes the change wait before it is promoted into this stage: it must have been healthy in the
+                        previous stage for this long. The wait starts when the previous stage runs exactly this change and is healthy,
+                        and starts again if the change is replaced or the previous stage stops being healthy. When it ends the
+                        promotion goes on as usual, so an approval, when required, is still asked for. A person with the promote
+                        permission can skip the wait. For example 72h.
                       type: string
                     requireHealthy:
                       default: true
@@ -217,8 +230,13 @@ spec:
                       description: name is the stage name.
                       type: string
                     phase:
-                      description: phase is Idle, WaitingApproval, Promoting, Healthy
-                        or Failed.
+                      description: phase is Idle, Scheduled, WaitingApproval, Promoting,
+                        Healthy or Failed.
+                      type: string
+                    promoteAt:
+                      description: promoteAt is when the pending change is promoted
+                        into this stage, when the stage has a promoteAfter time.
+                      format: date-time
                       type: string
                     proposal:
                       description: |-
@@ -232,6 +250,11 @@ spec:
                     revision:
                       description: revision is the revision currently deployed in
                         this stage.
+                      type: string
+                    waitingSince:
+                      description: waitingSince is when the change pending for this
+                        stage began to wait for its promoteAfter time.
+                      format: date-time
                       type: string
                   required:
                   - name

@@ -59,8 +59,10 @@ func DefaultEnv() (*Env, error) {
 }
 
 const (
-	formatJSON = "json"
-	cmdList    = "list"
+	// phaseScheduled is the phase of a stage whose change waits for its promoteAfter time.
+	phaseScheduled = "Scheduled"
+	formatJSON     = "json"
+	cmdList        = "list"
 )
 
 type flags struct {
@@ -404,7 +406,7 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 			for _, st := range p.Spec.Stages {
 				s := stageStatus(p, st.Name)
 				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", st.Name, st.Environment,
-					dash(s.Phase), short(s.Revision), dash(s.Proposal), s.Message)
+					dash(s.Phase), short(s.Revision), dash(s.Proposal), stageNote(s))
 			}
 			return tw.Flush()
 		},
@@ -453,7 +455,67 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 	approve.Flags().StringVar(&proposal, "proposal", "", "Id of the change to approve (default: the pending one, after asking)")
 	approve.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
 
-	pl.AddCommand(list, get, approve)
+	promote := &cobra.Command{
+		Use:   "promote NAME STAGE",
+		Short: "Promote the change a stage is waiting to receive, without waiting for its time",
+		Long: "A stage can wait (promoteAfter) before it receives a change. This promotes the change now.\n" +
+			"It is for one exact change: pass its --proposal id, or confirm the one shown.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			found, err := findPipeline(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			stage, id := args[1], proposal
+			if id == "" {
+				s := stageStatus(found, stage)
+				if s.Phase != phaseScheduled || s.Proposal == "" {
+					return fmt.Errorf("stage %q has no change waiting for its time", stage)
+				}
+				_, _ = fmt.Fprintf(e.Out, "Change %s for stage %q is due at %s\n", s.Proposal, stage, s.PromoteAt.UTC().Format(time.RFC3339))
+				if !yes && !confirm(e, "Promote it now?") {
+					return errors.New("not promoted")
+				}
+				id = s.Proposal
+			}
+			if err := c.PromoteNow(cmd.Context(), found.Namespace, found.Name, stage, id); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "Promoting %s into stage %s of %s\n", id, stage, found.Name)
+			return nil
+		},
+	}
+	promote.Flags().StringVar(&proposal, "proposal", "", "Id of the change to promote (default: the one waiting, after asking)")
+	promote.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
+
+	pauseCmd := func(use, short string, paused bool, done string) *cobra.Command {
+		return &cobra.Command{
+			Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				c, err := e.Client(cmd.Context())
+				if err != nil {
+					return err
+				}
+				found, err := findPipeline(cmd.Context(), c, f, args[0])
+				if err != nil {
+					return err
+				}
+				if err := c.Pause(cmd.Context(), found.Namespace, found.Name, paused); err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintf(e.Out, "%s %s\n", done, found.Name)
+				return nil
+			},
+		}
+	}
+
+	pl.AddCommand(list, get, approve, promote,
+		pauseCmd("pause", "Stop all promotions of a pipeline until it is resumed", true, "Paused"),
+		pauseCmd("resume", "Let a paused pipeline promote again", false, "Resumed"))
 	return pl
 }
 
@@ -586,4 +648,12 @@ func projectsOf[T any](items []T, project func(T) string) string {
 		names = append(names, project(it))
 	}
 	return strings.Join(names, ", ")
+}
+
+// stageNote is what the table says about a stage: its message, and when it is promoted if it waits for its time.
+func stageNote(s gitopsv1alpha1.StageStatus) string {
+	if s.Phase == phaseScheduled && s.PromoteAt != nil {
+		return fmt.Sprintf("Promotes at %s", s.PromoteAt.UTC().Format(time.RFC3339))
+	}
+	return s.Message
 }

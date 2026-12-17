@@ -50,6 +50,7 @@ import (
 const (
 	PhaseIdle            = "Idle"
 	PhaseWaitingApproval = "WaitingApproval"
+	PhaseScheduled       = "Scheduled"
 	PhasePromoting       = "Promoting"
 	PhaseHealthy         = "Healthy"
 	PhaseFailed          = "Failed"
@@ -58,6 +59,10 @@ const (
 // ApprovalAnnotationPrefix starts the annotation that approves a promotion into a stage.
 // The full key is approve.gitops.proacd.io/<stage> and the value is the proposal shown in the stage status.
 const ApprovalAnnotationPrefix = "approve.gitops.proacd.io/"
+
+// PromoteNowAnnotationPrefix starts the annotation that skips the promoteAfter wait of a stage. Its value is the
+// proposal it is for, like an approval, and the API is the only one that sets it.
+const PromoteNowAnnotationPrefix = "promote.gitops.proacd.io/"
 
 // ApproverAnnotationPrefix starts the annotation that records who approved a promotion
 // into a stage. It is written by the API together with the approval and is only informative.
@@ -82,6 +87,9 @@ type PipelineReconciler struct {
 
 	// Forge opens pull requests. Defaults to forge.NewClient.
 	Forge func(forge.Options) (forge.Client, error)
+
+	// Now tells the time. Defaults to time.Now; tests change it.
+	Now func() time.Time
 }
 
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines,verbs=get;list;watch;create;update;patch;delete
@@ -233,6 +241,16 @@ type pipelineRun struct {
 
 	repo     gitopsv1alpha1.Repository
 	newForge func(forge.Options) (forge.Client, error)
+
+	now time.Time
+	old map[string]gitopsv1alpha1.StageStatus // what the last reconciliation saw, by stage name
+}
+
+func (r *PipelineReconciler) clock() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1alpha1.Pipeline, consumed *[]string) ([]gitopsv1alpha1.StageStatus, *reasonError) {
@@ -287,6 +305,10 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		gitOpts: git.Options{URL: repo.Spec.URL, Auth: auth, InsecureSkipTLSVerify: repo.Spec.InsecureSkipTLSVerify},
 		branch:  spec.Branch,
 		repo:    repo, newForge: r.Forge,
+		now: r.clock(), old: map[string]gitopsv1alpha1.StageStatus{},
+	}
+	for _, s := range p.Status.Stages {
+		run.old[s.Name] = s
 	}
 	if run.newForge == nil {
 		run.newForge = forge.NewClient
@@ -384,6 +406,16 @@ func (run *pipelineRun) promote(i int, st *gitopsv1alpha1.StageStatus) {
 		}
 	}
 
+	if run.p.Spec.Paused {
+		st.Message = fmt.Sprintf("Promotions are paused: %d file(s) wait to go from stage %q", len(plan.Changes), prev.Name)
+		return
+	}
+	skipKey := PromoteNowAnnotationPrefix + stage.Name
+	skipped := run.p.Annotations[skipKey] == plan.ID
+	if !skipped && !run.soaked(i, st, plan.ID) {
+		return
+	}
+
 	key := ApprovalAnnotationPrefix + stage.Name
 	needsApproval := stage.Approval != nil && stage.Approval.Required
 	if needsApproval && run.p.Annotations[key] != plan.ID {
@@ -414,7 +446,33 @@ func (run *pipelineRun) promote(i int, st *gitopsv1alpha1.StageStatus) {
 		if needsApproval {
 			*run.consumed = append(*run.consumed, key, ApproverAnnotationPrefix+stage.Name)
 		}
+		if skipped {
+			*run.consumed = append(*run.consumed, skipKey)
+		}
 	}
+}
+
+// soaked tells whether the change pending for stage i has waited its promoteAfter time, and records the wait in st.
+// The wait began when this exact change (the proposal) was first seen with the previous stage healthy; a stage
+// that is not ready never gets here, so it starts again whenever the previous stage stops being healthy.
+func (run *pipelineRun) soaked(i int, st *gitopsv1alpha1.StageStatus, proposal string) bool {
+	stage, prev := run.p.Spec.Stages[i], run.p.Spec.Stages[i-1]
+	if stage.PromoteAfter == nil || stage.PromoteAfter.Duration <= 0 {
+		return true
+	}
+	since := run.now
+	if old, ok := run.old[stage.Name]; ok && old.WaitingSince != nil && old.Proposal == proposal {
+		since = old.WaitingSince.Time
+	}
+	due := since.Add(stage.PromoteAfter.Duration)
+	st.WaitingSince, st.PromoteAt = &metav1.Time{Time: since}, &metav1.Time{Time: due}
+	if run.now.Before(due) {
+		st.Phase = PhaseScheduled
+		st.Message = fmt.Sprintf("Promotes the change from stage %q at %s, after %s of being healthy there (proposal %s)",
+			prev.Name, due.UTC().Format(time.RFC3339), stage.PromoteAfter.Duration, proposal)
+		return false
+	}
+	return true
 }
 
 func gitCommit(p *gitopsv1alpha1.Pipeline, from, to string, plan promotion.Plan, base, push, approver string) git.CommitOptions {

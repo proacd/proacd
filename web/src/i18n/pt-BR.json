@@ -177,7 +177,8 @@
       "failed": "Um estágio falhou",
       "moving": "Promovendo agora",
       "ahead": "Não iniciado",
-      "done": "Tudo saudável"
+      "done": "Tudo saudável",
+      "scheduled": "Esperando o prazo"
     },
     "tabGate": "Precisam de aprovação",
     "progress": "{{done}} de {{total}} estágios saudáveis",
@@ -236,8 +237,24 @@
       "stageFolder": "Pasta",
       "stageFolderHint": "A pasta do repositório onde este estágio guarda os arquivos dele.",
       "stageFile": "Arquivo",
-      "stageFileHint": "O arquivo do repositório com os values deste estágio."
-    }
+      "stageFileHint": "O arquivo do repositório com os values deste estágio.",
+      "wait": "Esperar antes de promover",
+      "waitHint": "Quanto tempo a mudança precisa estar saudável no estágio anterior antes. 0 promove na hora.",
+      "waitUnitHours": "horas",
+      "waitUnitDays": "dias",
+      "waitUnit": "Unidade da espera"
+    },
+    "promoteNow": "Promover agora",
+    "promoteIn": "Promove em {{time}}",
+    "waitAfter": "Espera {{time}} após {{prev}}",
+    "pause": "Pausar",
+    "resume": "Retomar",
+    "paused": "Pausada",
+    "pausedHint": "Pausada: nada é promovido até ser retomada.",
+    "pauseTitle": "Parar as promoções desta pipeline",
+    "resumeTitle": "Deixar esta pipeline promover de novo",
+    "promoteNowTitle": "Promover a mudança agora, sem esperar",
+    "promotingNow": "Promovendo {{stage}} de {{pipeline}} agora"
   },
   "clusters": {
     "title": "Clusters",
@@ -260,7 +277,8 @@
     "Idle": "Parado",
     "WaitingApproval": "Aguardando aprovação",
     "Promoting": "Promovendo",
-    "Failed": "Falhou"
+    "Failed": "Falhou",
+    "Scheduled": "Agendado"
   },
   "overview": {
     "title": "Visão geral",

@@ -121,6 +121,28 @@ const pipelines: Pipeline[] = [
       ],
     },
   },
+  {
+    metadata: inProject('nginx', 'nginx-site'),
+    spec: {
+      project: 'nginx',
+      stages: [
+        { name: 'dev', environment: 'nginx-dev' },
+        { name: 'stg', environment: 'nginx-stg', approval: { required: true } },
+        { name: 'prod', environment: 'nginx-prod', promoteAfter: '72h0m0s' },
+      ],
+    },
+    status: {
+      stages: [
+        { name: 'dev', phase: 'Healthy', revision: sha('42f5c75') },
+        { name: 'stg', phase: 'Healthy', revision: sha('42f5c75') },
+        {
+          name: 'prod', phase: 'Scheduled', revision: sha('c02d9aa'), proposal: '5be0a77c91d3',
+          promoteAt: new Date(Date.now() + (2 * 24 + 4) * 3600_000).toISOString(),
+          message: 'Promotes the change from stage "stg" after 72h0m0s of being healthy there',
+        },
+      ],
+    },
+  },
 ]
 
 const cluster = (name: string, displayName: string, connected: boolean, k8s: string, beat: number): Cluster => ({

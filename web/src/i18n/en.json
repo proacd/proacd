@@ -177,7 +177,8 @@
       "failed": "A stage failed",
       "moving": "Promoting now",
       "ahead": "Not started",
-      "done": "All healthy"
+      "done": "All healthy",
+      "scheduled": "Waiting for its time"
     },
     "tabGate": "Needs approval",
     "progress": "{{done}} of {{total}} stages healthy",
@@ -236,8 +237,24 @@
       "stageFolder": "Folder",
       "stageFolderHint": "The folder of the repository where this stage keeps its files.",
       "stageFile": "File",
-      "stageFileHint": "The file of the repository that holds this stage's values."
-    }
+      "stageFileHint": "The file of the repository that holds this stage's values.",
+      "wait": "Wait before promoting",
+      "waitHint": "How long the change must be healthy in the previous stage first. 0 promotes at once.",
+      "waitUnitHours": "hours",
+      "waitUnitDays": "days",
+      "waitUnit": "Unit of the wait"
+    },
+    "promoteNow": "Promote now",
+    "promoteIn": "Promotes in {{time}}",
+    "waitAfter": "Waits {{time}} after {{prev}}",
+    "pause": "Pause",
+    "resume": "Resume",
+    "paused": "Paused",
+    "pausedHint": "Paused: nothing is promoted until it is resumed.",
+    "pauseTitle": "Stop promotions in this pipeline",
+    "resumeTitle": "Let this pipeline promote again",
+    "promoteNowTitle": "Promote the change now, without waiting",
+    "promotingNow": "Promoting {{stage}} of {{pipeline}} now"
   },
   "clusters": {
     "title": "Clusters",
@@ -260,7 +277,8 @@
     "Idle": "Idle",
     "WaitingApproval": "Waiting for approval",
     "Promoting": "Promoting",
-    "Failed": "Failed"
+    "Failed": "Failed",
+    "Scheduled": "Scheduled"
   },
   "overview": {
     "title": "Overview",

@@ -15,6 +15,7 @@ spec:
   files:
     - image.yaml
   strategy: Commit
+  # paused: true freezes the pipeline: nothing is promoted until it is false again (proa pipeline pause|resume).
   stages:
     - name: dev
       environment: dev
@@ -28,6 +29,10 @@ spec:
       environment: prod
       path: environments/prod
       requireHealthy: true
+      # What was promoted into stg must have been healthy there for 3 days before it is promoted into prod.
+      # The wait starts again if stg gets another change or stops being healthy. A person with the promote
+      # permission can skip it (proa pipeline promote shop-api prod). Approval, below, is still asked for after it.
+      promoteAfter: 72h
       approval:
         required: true
         groups: [shop-release]

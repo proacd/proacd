@@ -13,6 +13,7 @@ export function tone(status?: string): 'good' | 'warn' | 'bad' | 'muted' {
     case 'OutOfSync':
     case 'Progressing':
     case 'WaitingApproval':
+    case 'Scheduled':
     case 'Promoting':
       return 'warn'
     case 'Degraded':
@@ -28,6 +29,24 @@ export function formatTime(iso: string | undefined, locale: string): string {
   if (!iso) return '–'
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '–' : d.toLocaleString(locale)
+}
+
+/** A Go duration such as "72h0m0s" in seconds; 0 when there is none. */
+export function durationSeconds(d?: string): number {
+  if (!d) return 0
+  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/.exec(d)
+  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0
+}
+
+/** "2d 4h", "5h 10m", "12m": how long until a time, or 0 seconds ago. */
+export function until(iso: string | undefined, now = Date.now()): string {
+  const t = iso ? new Date(iso).getTime() : NaN
+  if (Number.isNaN(t)) return ''
+  const mins = Math.max(0, Math.ceil((t - now) / 60000))
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60
+  if (d > 0) return h > 0 ? `${d}d ${h}h` : `${d}d`
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`
+  return `${Math.max(m, 1)}m`
 }
 
 /** Drops the kubectl instructions the controller adds to a message: the UI has a button for that. */

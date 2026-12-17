@@ -73,6 +73,10 @@ export const api = {
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/approve`, {
       proposal,
     }),
+  promoteNow: (ns: string, name: string, stage: string, proposal: string) =>
+    call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/promote`, { proposal }),
+  pausePipeline: (ns: string, name: string, paused: boolean) =>
+    call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/pause`, { paused }),
   projects: async () => (await call<{ items: Project[] }>('GET', '/api/v1/projects')).items,
   users: async () => (await call<{ items: HubUser[] }>('GET', '/api/v1/users')).items,
   environments: async () => (await call<{ items: Environment[] }>('GET', '/api/v1/environments')).items,

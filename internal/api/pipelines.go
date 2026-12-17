@@ -274,6 +274,16 @@ func (s *Server) checkStages(ctx context.Context, project *gitopsv1alpha1.Projec
 		}
 		paths[stagePath] = true
 		st.Path = stagePath
+		if st.PromoteAfter != nil {
+			switch {
+			case st.PromoteAfter.Duration < 0:
+				return &fieldError{"the wait of the stage " + st.Name + " cannot be negative"}
+			case st.PromoteAfter.Duration > 0 && i == 0:
+				return &fieldError{"the first stage receives no promotion, so it has no wait"}
+			case st.PromoteAfter.Duration == 0:
+				st.PromoteAfter = nil
+			}
+		}
 		if envs[st.Environment] {
 			return &fieldError{"the environment " + st.Environment + " is used by two stages"}
 		}

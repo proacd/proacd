@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -116,6 +117,7 @@ var _ = Describe("Pipeline Controller", func() {
 		git   *fakePromoter
 		pipe  types.NamespacedName
 		forge *fakeForge
+		now   func() time.Time
 	}
 
 	image := func(tag string) string { return "tag: " + tag + "\n" }
@@ -205,6 +207,7 @@ var _ = Describe("Pipeline Controller", func() {
 		if e.forge != nil {
 			r.Forge = e.forge.factory
 		}
+		r.Now = e.now
 		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: e.pipe})
 		Expect(err).NotTo(HaveOccurred())
 		got := &gitopsv1alpha1.Pipeline{}
@@ -303,6 +306,124 @@ var _ = Describe("Pipeline Controller", func() {
 		p := reconcilePipeline(e)
 		Expect(e.git.pushes).To(BeEmpty())
 		Expect(stage(p, "stg").Message).To(ContainSubstring(`Waiting for stage "dev" to deploy sha-1`))
+	})
+
+	Context("with a promoteAfter time", func() {
+		start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+		withWait := func(p *gitopsv1alpha1.Pipeline) {
+			p.Spec.Stages[1].PromoteAfter = &metav1.Duration{Duration: 72 * time.Hour}
+		}
+		at := func(e *env, t time.Time) { e.now = func() time.Time { return t } }
+
+		It("holds the change for the time, then promotes it", func() {
+			e := setup()
+			healthyAll(e, "sha-1")
+			pipeline(e, withWait)
+
+			at(e, start)
+			p := reconcilePipeline(e)
+			Expect(e.git.pushes).To(BeEmpty())
+			stg := stage(p, "stg")
+			Expect(stg.Phase).To(Equal(PhaseScheduled))
+			Expect(stg.PromoteAt.Time).To(BeTemporally("==", start.Add(72*time.Hour)))
+			Expect(stg.WaitingSince.Time).To(BeTemporally("==", start))
+
+			By("two days later, the wait goes on from the same start")
+			at(e, start.Add(48*time.Hour))
+			p = reconcilePipeline(e)
+			Expect(e.git.pushes).To(BeEmpty())
+			Expect(stage(p, "stg").WaitingSince.Time).To(BeTemporally("==", start))
+
+			By("after three days it is promoted")
+			at(e, start.Add(72*time.Hour))
+			p = reconcilePipeline(e)
+			Expect(e.git.pushes).To(HaveLen(1))
+			Expect(stage(p, "stg").Phase).To(Equal(PhasePromoting))
+		})
+
+		It("starts again when the change is replaced", func() {
+			e := setup()
+			healthyAll(e, "sha-1")
+			pipeline(e, withWait)
+			at(e, start)
+			first := stage(reconcilePipeline(e), "stg").Proposal
+
+			e.git.files["envs/dev/image.yaml"] = image("v3")
+			at(e, start.Add(48*time.Hour))
+			stg := stage(reconcilePipeline(e), "stg")
+			Expect(stg.Proposal).NotTo(Equal(first))
+			Expect(stg.WaitingSince.Time).To(BeTemporally("==", start.Add(48*time.Hour)))
+			Expect(stg.PromoteAt.Time).To(BeTemporally("==", start.Add(120*time.Hour)))
+		})
+
+		It("starts again when the previous stage stops being healthy", func() {
+			e := setup()
+			app(e, "dev", "Synced", "Healthy", "sha-1")
+			app(e, "stg", "Synced", "Healthy", "sha-1")
+			app(e, "prod", "Synced", "Healthy", "sha-1")
+			pipeline(e, withWait)
+			at(e, start)
+			Expect(stage(reconcilePipeline(e), "stg").WaitingSince).NotTo(BeNil())
+
+			dev := &gitopsv1alpha1.Application{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ProjectNamespace(e.id), Name: e.id + "-dev"}, dev)).To(Succeed())
+			dev.Status.HealthStatus = "Degraded"
+			Expect(k8sClient.Status().Update(ctx, dev)).To(Succeed())
+			at(e, start.Add(24*time.Hour))
+			Expect(stage(reconcilePipeline(e), "stg").WaitingSince).To(BeNil())
+
+			dev.Status.HealthStatus = "Healthy"
+			Expect(k8sClient.Status().Update(ctx, dev)).To(Succeed())
+			at(e, start.Add(60*time.Hour))
+			Expect(stage(reconcilePipeline(e), "stg").WaitingSince.Time).To(BeTemporally("==", start.Add(60*time.Hour)))
+		})
+
+		It("is skipped by a person, for that exact change only", func() {
+			e := setup()
+			healthyAll(e, "sha-1")
+			pipeline(e, withWait)
+			at(e, start)
+			p := reconcilePipeline(e)
+			proposal := stage(p, "stg").Proposal
+			key := PromoteNowAnnotationPrefix + "stg"
+
+			Expect(k8sClient.Get(ctx, e.pipe, p)).To(Succeed())
+			p.Annotations = map[string]string{key: "000000000000"}
+			Expect(k8sClient.Update(ctx, p)).To(Succeed())
+			p = reconcilePipeline(e)
+			Expect(e.git.pushes).To(BeEmpty())
+
+			Expect(k8sClient.Get(ctx, e.pipe, p)).To(Succeed())
+			p.Annotations[key] = proposal
+			Expect(k8sClient.Update(ctx, p)).To(Succeed())
+			p = reconcilePipeline(e)
+			Expect(e.git.pushes).To(HaveLen(1))
+			Expect(p.Annotations).NotTo(HaveKey(key), "skipping the wait is used once")
+		})
+
+		It("still asks for approval when the time has passed", func() {
+			e := setup()
+			healthyAll(e, "sha-1")
+			pipeline(e, func(p *gitopsv1alpha1.Pipeline) {
+				withWait(p)
+				p.Spec.Stages[1].Approval = &gitopsv1alpha1.Approval{Required: true}
+			})
+			at(e, start)
+			reconcilePipeline(e)
+			at(e, start.Add(73*time.Hour))
+			p := reconcilePipeline(e)
+			Expect(e.git.pushes).To(BeEmpty())
+			Expect(stage(p, "stg").Phase).To(Equal(PhaseWaitingApproval))
+		})
+	})
+
+	It("promotes nothing while the pipeline is paused", func() {
+		e := setup()
+		healthyAll(e, "sha-1")
+		pipeline(e, func(p *gitopsv1alpha1.Pipeline) { p.Spec.Paused = true })
+		p := reconcilePipeline(e)
+		Expect(e.git.pushes).To(BeEmpty())
+		Expect(stage(p, "stg").Message).To(ContainSubstring("paused"))
 	})
 
 	It("holds a promotion until it is approved, and only that exact change", func() {

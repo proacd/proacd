@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -383,4 +384,102 @@ func TestListProjectsHidesRolesFromNonAdmins(t *testing.T) {
 	if roles, _ := spec["roles"].([]any); len(roles) != 3 {
 		t.Errorf("an admin sees the roles: %v", spec["roles"])
 	}
+}
+
+func TestPromoteNowAndPause(t *testing.T) {
+	ctx := context.Background()
+	stagePath := "/api/v1/namespaces/proj-shop/pipelines/shop/stages/prod/promote"
+	pausePath := "/api/v1/namespaces/proj-shop/pipelines/shop/pause"
+	key := types.NamespacedName{Namespace: ns, Name: "shop"}
+
+	// prepare gives the pipeline a wait on prod, with a change waiting for its time, and two promoters:
+	// lia for prod only, ana for the whole project.
+	prepare := func(t *testing.T, mutate func(*gitopsv1alpha1.Pipeline)) (*httptest.Server, client.Client) {
+		srv, c := setup(t)
+		var proj gitopsv1alpha1.Project
+		if err := c.Get(ctx, types.NamespacedName{Namespace: hubNS, Name: "shop"}, &proj); err != nil {
+			t.Fatal(err)
+		}
+		proj.Spec.Roles = append(proj.Spec.Roles,
+			gitopsv1alpha1.ProjectRole{Name: "prod-promoter", Groups: []string{"release"}, Permissions: []string{"promote"}, Environments: []string{"prod"}},
+			gitopsv1alpha1.ProjectRole{Name: "promoter", Groups: []string{"devs"}, Permissions: []string{"promote"}},
+		)
+		if err := c.Update(ctx, &proj); err != nil {
+			t.Fatal(err)
+		}
+		var p gitopsv1alpha1.Pipeline
+		if err := c.Get(ctx, key, &p); err != nil {
+			t.Fatal(err)
+		}
+		p.Spec.Stages[1].PromoteAfter = &metav1.Duration{Duration: 72 * time.Hour}
+		p.Status.Stages = []gitopsv1alpha1.StageStatus{{Name: "prod", Proposal: "abc123", Phase: controller.PhaseScheduled}}
+		if mutate != nil {
+			mutate(&p)
+		}
+		if err := c.Update(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		return srv, c
+	}
+	get := func(c client.Client) gitopsv1alpha1.Pipeline {
+		var p gitopsv1alpha1.Pipeline
+		if err := c.Get(ctx, key, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	t.Run("a promoter skips the wait for that exact change", func(t *testing.T) {
+		srv, c := prepare(t, nil)
+		if code, _ := call(t, srv, "POST", stagePath, "lia", `{"proposal":"abc123"}`); code != 202 {
+			t.Fatalf("status = %d", code)
+		}
+		if got := get(c).Annotations[controller.PromoteNowAnnotationPrefix+"prod"]; got != "abc123" {
+			t.Errorf("annotation = %q", got)
+		}
+	})
+	for _, tt := range []struct {
+		name, token, body string
+		code              int
+		mutate            func(*gitopsv1alpha1.Pipeline)
+	}{
+		{"someone without promote cannot", "eva", `{"proposal":"abc123"}`, 403, nil},
+		{"another change", "lia", `{"proposal":"other"}`, 409, nil},
+		{"no proposal", "lia", `{}`, 400, nil},
+		{"a stage that is not waiting", "lia", `{"proposal":"abc123"}`, 409, func(p *gitopsv1alpha1.Pipeline) { p.Status.Stages[0].Phase = controller.PhaseHealthy }},
+		{"a stage without a wait", "lia", `{"proposal":"abc123"}`, 409, func(p *gitopsv1alpha1.Pipeline) { p.Spec.Stages[1].PromoteAfter = nil }},
+		{"a paused pipeline", "lia", `{"proposal":"abc123"}`, 409, func(p *gitopsv1alpha1.Pipeline) { p.Spec.Paused = true }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, c := prepare(t, tt.mutate)
+			if code, _ := call(t, srv, "POST", stagePath, tt.token, tt.body); code != tt.code {
+				t.Fatalf("status = %d, want %d", code, tt.code)
+			}
+			if got := get(c).Annotations[controller.PromoteNowAnnotationPrefix+"prod"]; got != "" {
+				t.Errorf("annotation = %q, want none", got)
+			}
+		})
+	}
+
+	t.Run("a promoter of the whole project pauses and resumes", func(t *testing.T) {
+		srv, c := prepare(t, nil)
+		if code, _ := call(t, srv, "POST", pausePath, "ana", `{"paused":true}`); code != 200 || !get(c).Spec.Paused {
+			t.Fatalf("pause: status = %d, paused = %v", code, get(c).Spec.Paused)
+		}
+		if code, _ := call(t, srv, "POST", pausePath, "ana", `{"paused":false}`); code != 200 || get(c).Spec.Paused {
+			t.Fatalf("resume: status = %d, paused = %v", code, get(c).Spec.Paused)
+		}
+	})
+	t.Run("a promoter of one environment cannot freeze the whole pipeline", func(t *testing.T) {
+		srv, c := prepare(t, nil)
+		if code, _ := call(t, srv, "POST", pausePath, "lia", `{"paused":true}`); code != 403 || get(c).Spec.Paused {
+			t.Errorf("status = %d, paused = %v", code, get(c).Spec.Paused)
+		}
+	})
+	t.Run("a bad body", func(t *testing.T) {
+		srv, _ := prepare(t, nil)
+		if code, _ := call(t, srv, "POST", pausePath, "ana", `{"stop":true}`); code != 400 {
+			t.Errorf("status = %d", code)
+		}
+	})
 }

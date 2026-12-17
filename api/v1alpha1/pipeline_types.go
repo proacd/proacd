@@ -64,6 +64,11 @@ type PipelineSpec struct {
 	// +optional
 	Strategy string `json:"strategy,omitempty"`
 
+	// paused freezes the pipeline: nothing is promoted into any stage while it is true. Applications keep
+	// syncing; only promotions stop. Use it during an incident.
+	// +optional
+	Paused bool `json:"paused,omitempty"`
+
 	// stages are the ordered environments, for example dev, stg and prod.
 	// +kubebuilder:validation:MinItems=1
 	// +listType=map
@@ -93,6 +98,14 @@ type Stage struct {
 	// approval configures manual approval before promoting into this stage.
 	// +optional
 	Approval *Approval `json:"approval,omitempty"`
+
+	// promoteAfter makes the change wait before it is promoted into this stage: it must have been healthy in the
+	// previous stage for this long. The wait starts when the previous stage runs exactly this change and is healthy,
+	// and starts again if the change is replaced or the previous stage stops being healthy. When it ends the
+	// promotion goes on as usual, so an approval, when required, is still asked for. A person with the promote
+	// permission can skip the wait. For example 72h.
+	// +optional
+	PromoteAfter *metav1.Duration `json:"promoteAfter,omitempty"`
 
 	// requireHealthy blocks promotion to the next stage until the applications are healthy.
 	// +kubebuilder:default=true
@@ -135,9 +148,17 @@ type StageStatus struct {
 	// +optional
 	Revision string `json:"revision,omitempty"`
 
-	// phase is Idle, WaitingApproval, Promoting, Healthy or Failed.
+	// phase is Idle, Scheduled, WaitingApproval, Promoting, Healthy or Failed.
 	// +optional
 	Phase string `json:"phase,omitempty"`
+
+	// waitingSince is when the change pending for this stage began to wait for its promoteAfter time.
+	// +optional
+	WaitingSince *metav1.Time `json:"waitingSince,omitempty"`
+
+	// promoteAt is when the pending change is promoted into this stage, when the stage has a promoteAfter time.
+	// +optional
+	PromoteAt *metav1.Time `json:"promoteAt,omitempty"`
 
 	// message explains the phase in plain words.
 	// +optional

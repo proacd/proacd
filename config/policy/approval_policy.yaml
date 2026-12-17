@@ -1,5 +1,7 @@
 # Only the hub may grant an approval.
 #
+# The same goes for promote.gitops.proacd.io/<stage>=<proposal>, which skips the promoteAfter wait of a stage.
+#
 # A promotion that needs approval proceeds when the Pipeline carries the annotation
 # approve.gitops.proacd.io/<stage>=<proposal>. The hub's API only sets it for people in the groups
 # that may approve, but without this policy anyone who can edit a Pipeline could set it directly.
@@ -32,7 +34,7 @@ spec:
   - name: granted
     expression: >-
       variables.after.filter(k,
-        (k.startsWith('approve.gitops.proacd.io/') || k.startsWith('approver.gitops.proacd.io/')) &&
+        (k.startsWith('approve.gitops.proacd.io/') || k.startsWith('approver.gitops.proacd.io/') || k.startsWith('promote.gitops.proacd.io/')) &&
         (!(k in variables.before) || variables.before[k] != variables.after[k]))
   validations:
   - expression: "request.userInfo.username == variables.hub || size(variables.granted) == 0"

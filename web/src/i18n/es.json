@@ -177,7 +177,8 @@
       "failed": "Un paso falló",
       "moving": "Promoviendo ahora",
       "ahead": "No iniciado",
-      "done": "Todo saludable"
+      "done": "Todo saludable",
+      "scheduled": "Esperando su plazo"
     },
     "tabGate": "Requieren aprobación",
     "progress": "{{done}} de {{total}} pasos saludables",
@@ -236,8 +237,24 @@
       "stageFolder": "Carpeta",
       "stageFolderHint": "La carpeta del repositorio donde esta etapa guarda sus archivos.",
       "stageFile": "Archivo",
-      "stageFileHint": "El archivo del repositorio con los values de esta etapa."
-    }
+      "stageFileHint": "El archivo del repositorio con los values de esta etapa.",
+      "wait": "Esperar antes de promover",
+      "waitHint": "Cuánto tiempo debe estar sano el cambio en la etapa anterior antes. 0 promueve al instante.",
+      "waitUnitHours": "horas",
+      "waitUnitDays": "días",
+      "waitUnit": "Unidad de la espera"
+    },
+    "promoteNow": "Promover ahora",
+    "promoteIn": "Promueve en {{time}}",
+    "waitAfter": "Espera {{time}} tras {{prev}}",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "paused": "Pausada",
+    "pausedHint": "Pausada: no se promueve nada hasta reanudarla.",
+    "pauseTitle": "Detener las promociones de este pipeline",
+    "resumeTitle": "Dejar que este pipeline promueva de nuevo",
+    "promoteNowTitle": "Promover el cambio ahora, sin esperar",
+    "promotingNow": "Promoviendo {{stage}} de {{pipeline}} ahora"
   },
   "clusters": {
     "title": "Clústeres",
@@ -260,7 +277,8 @@
     "Idle": "Inactivo",
     "WaitingApproval": "Esperando aprobación",
     "Promoting": "Promoviendo",
-    "Failed": "Falló"
+    "Failed": "Falló",
+    "Scheduled": "Programado"
   },
   "overview": {
     "title": "Resumen",

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { allows, manageableProjects, projectKey, projectNamespace, withCurrent } from '../manageable'
+import { durationSeconds } from '../format'
 import type { Pipeline, Stage } from '../types'
 import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
@@ -25,9 +26,25 @@ interface StageForm {
   path: string
   required: boolean
   groups: string[]
+  /** The wait before promoting into the stage: a number of hours or days; empty or 0 is none. */
+  wait: string
+  unit: 'h' | 'd'
 }
 
-const fromStage = (s: Stage): StageForm => ({ name: s.name, environment: s.environment, path: s.path ?? '', required: Boolean(s.approval?.required), groups: s.approval?.groups ?? [] })
+const fromStage = (s: Stage): StageForm => {
+  const seconds = durationSeconds(s.promoteAfter)
+  const days = seconds > 0 && seconds % 86400 === 0
+  return {
+    name: s.name, environment: s.environment, path: s.path ?? '', required: Boolean(s.approval?.required), groups: s.approval?.groups ?? [],
+    wait: seconds > 0 ? String(days ? seconds / 86400 : Math.ceil(seconds / 3600)) : '', unit: days || seconds === 0 ? 'd' : 'h',
+  }
+}
+
+/** The wait of a stage as a Go duration, or nothing. */
+const promoteAfter = (s: StageForm): string | undefined => {
+  const n = Number(s.wait)
+  return Number.isFinite(n) && n > 0 ? `${Math.round(n * (s.unit === 'd' ? 24 : 1))}h` : undefined
+}
 
 /** Creates a pipeline, or changes where it writes, how it promotes and the stages it goes through. */
 export function PipelineDialog({ pipeline, project: initialProject, onClose }: Props) {
@@ -77,7 +94,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
     ;[next[i], next[i + by]] = [next[i + by], next[i]]
     setStages(next)
   }
-  const addStage = () => setStages([...stages, { name: '', environment: envNames.find((e) => !stages.some((s) => s.environment === e)) ?? '', path: '', required: false, groups: [] }])
+  const addStage = () => setStages([...stages, { name: '', environment: envNames.find((e) => !stages.some((s) => s.environment === e)) ?? '', path: '', required: false, groups: [], wait: '', unit: 'd' }])
 
   const body = () => ({
     spec: {
@@ -90,13 +107,15 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
       layout,
       // A file is copied whole: there are no patterns to list.
       files: layout === 'File' ? undefined : files,
-      stages: stages.map((s) => ({
+      stages: stages.map((s, i) => ({
         // requireHealthy and anything else of a stage that this form does not show stays as it was.
         ...spec?.stages.find((o) => o.name === s.name),
         name: s.name.trim(),
         environment: s.environment,
         path: s.path.trim(),
         approval: s.required || s.groups.length > 0 ? { required: s.required, groups: s.groups } : undefined,
+        // The first stage receives no promotion, so it has no wait.
+        promoteAfter: i > 0 ? promoteAfter(s) : undefined,
       })),
     },
     resourceVersion: pipeline?.metadata.resourceVersion,
@@ -231,6 +250,22 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
                   options={withCurrent(envNames, s.environment || undefined).map((e) => ({ value: e, label: e }))}
                 />
               </div>
+              {i > 0 && (
+                <div className="field">
+                  <span>{t('pipelines.form.wait')}</span>
+                  <span className="waitrow">
+                    <input
+                      type="number" min={0} step={1} inputMode="numeric" value={s.wait} placeholder="0"
+                      aria-label={`${t('pipelines.form.wait')} ${s.name}`} onChange={(e) => setStage(i, { wait: e.target.value })}
+                    />
+                    <select value={s.unit} aria-label={`${t('pipelines.form.waitUnit')} ${s.name}`} onChange={(e) => setStage(i, { unit: e.target.value as 'h' | 'd' })}>
+                      <option value="h">{t('pipelines.form.waitUnitHours')}</option>
+                      <option value="d">{t('pipelines.form.waitUnitDays')}</option>
+                    </select>
+                  </span>
+                  <small className="muted">{t('pipelines.form.waitHint')}</small>
+                </div>
+              )}
               <label className="check">
                 <input type="checkbox" checked={s.required} onChange={(e) => setStage(i, { required: e.target.checked })} />
                 <span>{t('pipelines.form.approval')}<small className="muted"> {t('pipelines.form.approvalHint')}</small></span>
@@ -262,7 +297,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
             // The environment just made goes to the first stage that has none, or to a new stage.
             const free = stages.findIndex((s) => !s.environment)
             if (free >= 0) setStage(free, { environment: e.metadata.name })
-            else setStages([...stages, { name: e.metadata.name.replace(/^.*-/, '') || e.metadata.name, environment: e.metadata.name, path: '', required: false, groups: [] }])
+            else setStages([...stages, { name: e.metadata.name.replace(/^.*-/, '') || e.metadata.name, environment: e.metadata.name, path: '', required: false, groups: [], wait: '', unit: 'd' }])
           }}
         />
       )}

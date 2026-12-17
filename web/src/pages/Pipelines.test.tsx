@@ -25,9 +25,35 @@ const pipeline: Pipeline = {
   },
 }
 
+const scheduled: Pipeline = {
+  metadata: { name: 'shop', namespace: 'default' },
+  spec: {
+    project: 'shop',
+    stages: [
+      { name: 'dev', environment: 'dev' },
+      { name: 'prod', environment: 'prod', promoteAfter: '72h0m0s' },
+    ],
+  },
+  status: {
+    stages: [
+      { name: 'dev', phase: 'Healthy', revision: 'main' },
+      { name: 'prod', phase: 'Scheduled', proposal: 'abc123def456', promoteAt: new Date(Date.now() + 50 * 3600_000).toISOString(), message: 'long text' },
+    ],
+  },
+}
+
+let current: Pipeline[] = [pipeline]
 const approve = vi.fn().mockResolvedValue(undefined)
+const promoteNow = vi.fn().mockResolvedValue(undefined)
+const pausePipeline = vi.fn().mockResolvedValue(undefined)
 vi.mock('../api', () => ({
-  api: { pipelines: () => Promise.resolve([pipeline]), approve: (...a: unknown[]) => approve(...a) },
+  api: {
+    pipelines: () => Promise.resolve(current),
+    me: () => Promise.resolve({ admin: false, identity: { subject: 'rita' }, projects: [{ namespace: 'proacd-system', name: 'shop', permissions: ['promote'] }] }),
+    approve: (...a: unknown[]) => approve(...a),
+    promoteNow: (...a: unknown[]) => promoteNow(...a),
+    pausePipeline: (...a: unknown[]) => pausePipeline(...a),
+  },
 }))
 
 async function setup(lang: string) {
@@ -43,7 +69,35 @@ async function setup(lang: string) {
 }
 
 describe('Pipelines', () => {
-  beforeEach(() => approve.mockClear())
+  beforeEach(() => {
+    current = [pipeline]
+    vi.clearAllMocks()
+  })
+
+  it('counts down to a scheduled promotion and promotes the change that is shown now', async () => {
+    current = [scheduled]
+    await setup('en')
+    expect(await screen.findByText('Scheduled')).toBeInTheDocument()
+    expect(screen.getByText(/Promotes in 2d 1h|Promotes in 2d 2h/)).toBeInTheDocument()
+    expect(screen.queryByText('long text')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Promote now' }))
+    await waitFor(() => expect(promoteNow).toHaveBeenCalledWith('default', 'shop', 'prod', 'abc123def456'))
+  })
+
+  it('pauses and resumes a pipeline', async () => {
+    current = [scheduled]
+    await setup('en')
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause: shop' }))
+    await waitFor(() => expect(pausePipeline).toHaveBeenCalledWith('default', 'shop', true))
+  })
+
+  it('does not offer to skip the wait while the pipeline is paused', async () => {
+    current = [{ ...scheduled, spec: { ...scheduled.spec, paused: true } }]
+    await setup('en')
+    expect(await screen.findByText('Paused')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Promote now' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resume: shop' })).toBeInTheDocument()
+  })
 
   it('shows the stages and approves exactly the proposal that is shown', async () => {
     await setup('en')

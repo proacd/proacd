@@ -79,6 +79,8 @@ export interface Stage {
   /** Where the stage keeps what is promoted: its folder, or its file with the File layout. */
   path?: string
   approval?: { required?: boolean; groups?: string[] }
+  /** How long what is promoted must have been healthy in the previous stage, as a Go duration: "72h0m0s". */
+  promoteAfter?: string
   requireHealthy?: boolean
 }
 
@@ -89,6 +91,8 @@ export interface StageStatus {
   message?: string
   proposal?: string
   branch?: string
+  /** When the change pending for this stage is promoted into it, when the stage has a wait. */
+  promoteAt?: string
 }
 
 export interface Pipeline {
@@ -100,6 +104,8 @@ export interface Pipeline {
     layout?: 'Directory' | 'File'
     files?: string[]
     strategy?: 'Commit' | 'PullRequest'
+    /** Frozen: nothing is promoted while it is true. */
+    paused?: boolean
     stages: Stage[]
   }
   status?: { stages?: StageStatus[] }

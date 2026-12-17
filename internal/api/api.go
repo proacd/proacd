@@ -92,6 +92,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/applications/{name}", s.deleteApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/sync", s.sync)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/promote", s.promoteNow)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/pause", s.pause)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/config", s.config)
@@ -329,7 +331,7 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not request the sync")
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "requested", "by": id.Display()})
+	writeJSON(w, http.StatusAccepted, map[string]string{fieldStatus: "requested", "by": id.Display()})
 }
 
 type approveRequest struct {
@@ -403,7 +405,115 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not record the approval")
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "approved", "by": id.Display(), "proposal": body.Proposal})
+	writeJSON(w, http.StatusAccepted, map[string]string{fieldStatus: "approved", "by": id.Display(), "proposal": body.Proposal})
+}
+
+// promoteNow skips the wait (promoteAfter) of the change pending for a stage.
+func (s *Server) promoteNow(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	ctx := r.Context()
+	var body approveRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.Proposal == "" {
+		writeError(w, http.StatusBadRequest, `the body must be {"proposal": "<id>"}`)
+		return
+	}
+	var p gitopsv1alpha1.Pipeline
+	key := types.NamespacedName{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
+	if err := s.Client.Get(ctx, key, &p); err != nil {
+		notFoundOrFail(w, err)
+		return
+	}
+	stageName := r.PathValue("stage")
+	stage, ok := findStage(&p, stageName)
+	if !ok {
+		writeError(w, http.StatusNotFound, "stage not found")
+		return
+	}
+	project, err := s.getProject(ctx, p.Spec.Project)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the project")
+		return
+	}
+	// Promoting is checked for the environment the change is going into, as the approval is.
+	if !s.Authorizer.Allowed(id, project, auth.PermPromote, stage.Environment) {
+		s.deny(w, id, "promote", key.String()+"/"+stageName)
+		return
+	}
+	if p.Spec.Paused {
+		writeError(w, http.StatusConflict, "the pipeline is paused: resume it first")
+		return
+	}
+	if stage.PromoteAfter == nil {
+		writeError(w, http.StatusConflict, "this stage has no wait to skip")
+		return
+	}
+	pending, phase := "", ""
+	for _, st := range p.Status.Stages {
+		if st.Name == stageName {
+			pending, phase = st.Proposal, st.Phase
+		}
+	}
+	if phase != controller.PhaseScheduled || pending != body.Proposal {
+		// Like an approval, skipping the wait is bound to the exact change that was shown.
+		writeError(w, http.StatusConflict, fmt.Sprintf("the change waiting for its time is %q", pending))
+		return
+	}
+	orig := p.DeepCopy()
+	if p.Annotations == nil {
+		p.Annotations = map[string]string{}
+	}
+	p.Annotations[controller.PromoteNowAnnotationPrefix+stageName] = body.Proposal
+	if err := s.Client.Patch(ctx, &p, client.MergeFrom(orig)); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not record the request")
+		return
+	}
+	s.audit(r, "Skipped the wait of a stage", "pipeline", key.String(), "stage", stageName, "proposal", body.Proposal)
+	writeJSON(w, http.StatusAccepted, map[string]string{fieldStatus: "promoting", "by": id.Display(), "proposal": body.Proposal})
+}
+
+type pauseRequest struct {
+	Paused bool `json:"paused"`
+}
+
+// pause freezes a pipeline, or resumes it: while it is paused nothing is promoted.
+func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	ctx := r.Context()
+	var body pauseRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, `the body must be {"paused": true} or {"paused": false}`)
+		return
+	}
+	var p gitopsv1alpha1.Pipeline
+	key := types.NamespacedName{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
+	if err := s.Client.Get(ctx, key, &p); err != nil {
+		notFoundOrFail(w, err)
+		return
+	}
+	project, err := s.getProject(ctx, p.Spec.Project)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the project")
+		return
+	}
+	// A freeze stops every stage, so it takes the promote permission for the whole project, not for some environments.
+	if !s.Authorizer.Allowed(id, project, auth.PermPromote) {
+		s.deny(w, id, "pause or resume", key.String())
+		return
+	}
+	if p.Spec.Paused != body.Paused {
+		orig := p.DeepCopy()
+		p.Spec.Paused = body.Paused
+		if err := s.Client.Patch(ctx, &p, client.MergeFrom(orig)); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not change the pipeline")
+			return
+		}
+		s.audit(r, "Changed the pause of a pipeline", "pipeline", key.String(), "paused", body.Paused)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paused": body.Paused, "by": id.Display()})
 }
 
 func findStage(p *gitopsv1alpha1.Pipeline, name string) (gitopsv1alpha1.Stage, bool) {
@@ -427,6 +537,9 @@ func notFoundOrFail(w http.ResponseWriter, err error) {
 func (s *Server) deny(w http.ResponseWriter, id auth.Identity, action, target string) {
 	writeError(w, http.StatusForbidden, fmt.Sprintf("%s is not allowed to %s %s", id.Display(), action, target))
 }
+
+// fieldStatus is the key of the answer that says what was done.
+const fieldStatus = "status"
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", jsonType)

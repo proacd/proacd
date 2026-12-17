@@ -75,6 +75,12 @@ func pipelineSpec(stages ...map[string]any) map[string]any {
 	return map[string]any{"project": "shop", "repository": "shop-config", "branch": "main", "files": []string{"image.yaml"}, "stages": stages}
 }
 
+// wait gives a stage a promoteAfter time.
+func wait(stage map[string]any, d string) map[string]any {
+	stage["promoteAfter"] = d
+	return stage
+}
+
 func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 	h := newHub(t)
 	pam, dana := h.as(t, "pam"), h.as(t, "dana")
@@ -83,7 +89,7 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 			t.Fatal(code, out)
 		}
 	}
-	good := pipelineSpec(stage("dev", "shop-dev-env"), stage("stg", "shop-stg-env"))
+	good := pipelineSpec(stage("dev", "shop-dev-env"), wait(stage("stg", "shop-stg-env"), "72h"))
 
 	if code, _ := h.do(t, "POST", pipelines, dana, map[string]any{"name": "shop", "spec": good}); code != http.StatusForbidden {
 		t.Errorf("a developer cannot create: %d", code)
@@ -115,6 +121,8 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 		"a path outside":                          pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env", "path": "../x"}),
 		"an absolute path":                        pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env", "path": "/etc"}),
 		"two stages on one path":                  pipelineSpec(stage("dev", "shop-dev-env"), map[string]any{"name": "stg", "environment": "shop-stg-env", "path": "envs//dev/"}),
+		"a wait on the first stage":               pipelineSpec(wait(stage("dev", "shop-dev-env"), "72h")),
+		"a negative wait":                         pipelineSpec(stage("dev", "shop-dev-env"), wait(stage("stg", "shop-stg-env"), "-1h")),
 		"a bad layout":                            mut(func(s map[string]any) { s["layout"] = "Tree" }),
 	} {
 		if code, out := h.do(t, "POST", pipelines, pam, map[string]any{"name": "bad", "spec": spec}); code != http.StatusBadRequest {

@@ -9,7 +9,7 @@ import { PipelineDialog } from '../components/PipelineDialog'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { useToast } from '../components/Toast'
-import { shortRevision, stageMessage } from '../format'
+import { shortRevision, stageMessage, until } from '../format'
 import { administers } from './Environments'
 import type { Pipeline, Stage, StageStatus } from '../types'
 
@@ -19,19 +19,20 @@ interface Pending {
   status: StageStatus
 }
 
-type Urgency = 'gate' | 'failed' | 'moving' | 'done' | 'ahead'
+type Urgency = 'gate' | 'failed' | 'moving' | 'scheduled' | 'done' | 'ahead'
 
 function urgency(phase?: string): Urgency {
   switch (phase) {
     case 'WaitingApproval': return 'gate'
     case 'Failed': return 'failed'
     case 'Promoting': return 'moving'
+    case 'Scheduled': return 'scheduled'
     case 'Healthy': return 'done'
     default: return 'ahead'
   }
 }
 
-const order: Urgency[] = ['gate', 'failed', 'moving', 'ahead', 'done']
+const order: Urgency[] = ['gate', 'failed', 'moving', 'scheduled', 'ahead', 'done']
 type Filter = 'all' | 'gate' | 'moving' | 'failed'
 
 function statusOf(p: Pipeline, stage: string): StageStatus {
@@ -44,9 +45,9 @@ function worst(p: Pipeline): Urgency {
   return order.find((u) => states.includes(u)) ?? 'ahead'
 }
 
-const stateIcon: Record<Urgency, 'check' | 'lock' | 'alert' | 'sync' | null> = { done: 'check', gate: 'lock', failed: 'alert', moving: 'sync', ahead: null }
+const stateIcon: Record<Urgency, 'check' | 'lock' | 'alert' | 'sync' | 'clock' | null> = { done: 'check', gate: 'lock', failed: 'alert', moving: 'sync', scheduled: 'clock', ahead: null }
 
-const summaryTone: Record<Urgency, string> = { gate: 'warn', failed: 'bad', moving: 'move', ahead: 'muted', done: 'good' }
+const summaryTone: Record<Urgency, string> = { gate: 'warn', failed: 'bad', moving: 'move', scheduled: 'muted', ahead: 'muted', done: 'good' }
 
 const link = /(https?:\/\/\S+)/
 
@@ -71,6 +72,22 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
       setPending(null)
       void qc.invalidateQueries({ queryKey: ['pipelines'] })
     },
+  })
+
+  // The server decides; this only decides whether to offer the buttons.
+  const mayPromote = (project: string) => Boolean(me.data?.admin || me.data?.projects.some((x) => x.name === project && (x.permissions.includes('promote') || x.permissions.includes('admin'))))
+  const promoteNow = useMutation({
+    mutationFn: (v: { p: Pipeline; stage: string; proposal: string }) => api.promoteNow(v.p.metadata.namespace, v.p.metadata.name, v.stage, v.proposal),
+    onSuccess: (_, v) => {
+      toast(t('pipelines.promotingNow', { pipeline: v.p.metadata.name, stage: v.stage }))
+      void qc.invalidateQueries({ queryKey: ['pipelines'] })
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : String(e)),
+  })
+  const pause = useMutation({
+    mutationFn: (v: { p: Pipeline; paused: boolean }) => api.pausePipeline(v.p.metadata.namespace, v.p.metadata.name, v.paused),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['pipelines'] }),
+    onError: (e) => toast(e instanceof Error ? e.message : String(e)),
   })
 
   const all = (q.data ?? []).filter((p) => !project || p.spec.project === project.name)
@@ -128,6 +145,16 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
                   <span className="chip__dot" aria-hidden="true" />
                   {t(`pipelines.summary.${w}`)}
                 </span>
+                {p.spec.paused && <span className="chip chip--warn"><Icon name="pause" size={12} />{t('pipelines.paused')}</span>}
+                {mayPromote(p.spec.project) && (
+                  <button
+                    className="icon-tab" data-tip={t(p.spec.paused ? 'pipelines.resumeTitle' : 'pipelines.pauseTitle')}
+                    aria-label={`${t(p.spec.paused ? 'pipelines.resume' : 'pipelines.pause')}: ${p.metadata.name}`}
+                    disabled={pause.isPending} onClick={() => pause.mutate({ p, paused: !p.spec.paused })}
+                  >
+                    <Icon name={p.spec.paused ? 'play' : 'pause'} size={15} />
+                  </button>
+                )}
                 {administers(me.data, p.spec.project) && (
                   <button className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`} onClick={() => setEditing(p)}>
                     <Icon name="edit" size={15} />
@@ -141,6 +168,8 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
                     <StageCard
                       stage={stage}
                       status={statusOf(p, stage.name)}
+                      canPromote={mayPromote(p.spec.project) && !p.spec.paused}
+                      onPromoteNow={(proposal) => promoteNow.mutate({ p, stage: stage.name, proposal })}
                       onApprove={(status) => setPending({ pipeline: p, stage: stage.name, status })}
                     />
                   </Fragment>
@@ -181,14 +210,18 @@ function Message({ text }: { text: string }) {
   )
 }
 
-function StageCard({ stage, status, onApprove }: {
+function StageCard({ stage, status, canPromote, onPromoteNow, onApprove }: {
   stage: Stage
   status: StageStatus
+  canPromote: boolean
+  onPromoteNow: (proposal: string) => void
   onApprove: (s: StageStatus) => void
 }) {
   const { t } = useTranslation()
   const state = urgency(status.phase)
-  const message = stageMessage(status.message)
+  const scheduled = status.phase === 'Scheduled'
+  // The countdown says what the long message of a scheduled stage says.
+  const message = scheduled ? '' : stageMessage(status.message)
   return (
     <li className={`flow__stage flow__stage--${state}`}>
       <div className="flow__top">
@@ -204,8 +237,18 @@ function StageCard({ stage, status, onApprove }: {
         <Badge status={status.phase ?? 'Idle'} />
         {status.revision && <span className="pennant">{shortRevision(status.revision)}</span>}
       </div>
-      {stage.approval?.required && state !== 'gate' && (
+      {stage.approval?.required && state !== 'gate' && !scheduled && (
         <span className="flow__gate"><Icon name="lock" size={13} />{t('pipelines.approvalRequired')}</span>
+      )}
+      {scheduled && status.promoteAt && (
+        <span className="flow__gate" title={new Date(status.promoteAt).toLocaleString()}>
+          <Icon name="clock" size={13} />{t('pipelines.promoteIn', { time: until(status.promoteAt) })}
+        </span>
+      )}
+      {scheduled && status.proposal && canPromote && (
+        <button className="btn btn--small flow__approve" data-tip={t('pipelines.promoteNowTitle')} onClick={() => onPromoteNow(status.proposal!)}>
+          <Icon name="arrow" size={14} />{t('pipelines.promoteNow')}
+        </button>
       )}
       {message && <Message text={message} />}
       {status.phase === 'WaitingApproval' && status.proposal && (

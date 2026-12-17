@@ -48,7 +48,7 @@ func hub(t *testing.T) *httptest.Server {
 	inProject := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "proj-shop"} }
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		&gitopsv1alpha1.Project{ObjectMeta: meta("shop"), Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
-			{Name: "all", Groups: []string{"team"}, Permissions: []string{"sync", "approve"}},
+			{Name: "all", Groups: []string{"team"}, Permissions: []string{"sync", "approve", "promote"}},
 		}}},
 		&gitopsv1alpha1.Application{ObjectMeta: inProject("web"), Spec: gitopsv1alpha1.ApplicationSpec{
 			Project: "shop", Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "dev", Namespace: "shop"},
@@ -61,6 +61,12 @@ func hub(t *testing.T) *httptest.Server {
 			{Name: "prod", Environment: "prod", Approval: &gitopsv1alpha1.Approval{Required: true}},
 		}}, Status: gitopsv1alpha1.PipelineStatus{Stages: []gitopsv1alpha1.StageStatus{
 			{Name: "prod", Phase: "WaitingApproval", Proposal: "abc123", Message: "1 file(s) differ"},
+		}}},
+		&gitopsv1alpha1.Pipeline{ObjectMeta: inProject("site"), Spec: gitopsv1alpha1.PipelineSpec{Project: "shop", Stages: []gitopsv1alpha1.Stage{
+			{Name: "stg", Environment: "stg"},
+			{Name: "prod", Environment: "prod", PromoteAfter: &metav1.Duration{Duration: 72 * time.Hour}},
+		}}, Status: gitopsv1alpha1.PipelineStatus{Stages: []gitopsv1alpha1.StageStatus{
+			{Name: "prod", Phase: "Scheduled", Proposal: "def456", PromoteAt: &metav1.Time{Time: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}},
 		}}},
 		&gitopsv1alpha1.Cluster{ObjectMeta: meta("dev"), Status: gitopsv1alpha1.ClusterStatus{Connected: true, KubernetesVersion: "v1.36.0"}},
 	).WithStatusSubresource(&gitopsv1alpha1.Application{}, &gitopsv1alpha1.Pipeline{}, &gitopsv1alpha1.Cluster{}).Build()
@@ -138,6 +144,30 @@ func TestCommands(t *testing.T) {
 	}
 	if out, err = run(t, srv, "tok", "", "cluster", "list"); err != nil || !strings.Contains(out, "true") || !strings.Contains(out, "v1.36.0") {
 		t.Errorf("cluster list: %v\n%s", err, out)
+	}
+}
+
+func TestPromoteAndPause(t *testing.T) {
+	srv := hub(t)
+
+	out, err := run(t, srv, "tok", "", "pipeline", "get", "site")
+	if err != nil || !strings.Contains(out, "Promotes at 2026-12-04T09:00:00Z") {
+		t.Errorf("pipeline get must say when the stage is promoted: %v\n%s", err, out)
+	}
+	if _, err = run(t, srv, "tok", "n\n", "pipeline", "promote", "site", "prod"); err == nil {
+		t.Error("must not promote when the answer is no")
+	}
+	if _, err = run(t, srv, "tok", "", "pipeline", "promote", "shop", "prod", "-y"); err == nil || !strings.Contains(err.Error(), "no change waiting") {
+		t.Errorf("a stage that is not waiting: %v", err)
+	}
+	if out, err = run(t, srv, "tok", "y\n", "pipeline", "promote", "site", "prod"); err != nil || !strings.Contains(out, "Promoting def456 into stage prod of site") {
+		t.Errorf("promote: %v\n%s", err, out)
+	}
+	if out, err = run(t, srv, "tok", "", "pipeline", "pause", "site"); err != nil || !strings.Contains(out, "Paused site") {
+		t.Errorf("pause: %v\n%s", err, out)
+	}
+	if out, err = run(t, srv, "tok", "", "pipeline", "resume", "site"); err != nil || !strings.Contains(out, "Resumed site") {
+		t.Errorf("resume: %v\n%s", err, out)
 	}
 }
 
