@@ -155,3 +155,16 @@ export interface GroupGrant {
   permissions: string[]
   environments: string[]
 }
+
+/** One object of what an application runs in its cluster, with what it owns under it. */
+export interface TreeNode {
+  group?: string
+  version: string
+  kind: string
+  namespace?: string
+  name: string
+  health: string
+  info?: string
+  createdAt?: string
+  children?: TreeNode[]
+}

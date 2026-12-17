@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/app-icon-rounded-1024.png" alt="ProaCD" width="128" height="128">
+</p>
+
 # ProaCD
 
 GitOps with environment promotion built in.
@@ -191,7 +195,7 @@ Callers send an ID token, or the session token of a user with a password, as `Au
 
 An approval names the exact proposal that was reviewed, so it stops being valid if the files change. The approver is written to the commit message (`Approved-by:`).
 
-Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines`, `/clusters` and `/projects`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/users` lists the users with a password, to administrators only (never their passwords). `GET /api/v1/config` is public and only tells clients which identity provider to use, and whether passwords are accepted.
+Besides these, the API has read calls for the UI and the CLI: `GET /api/v1/applications`, `/pipelines`, `/clusters` and `/projects`, and one resource each at `/api/v1/namespaces/{ns}/applications/{name}` and `/pipelines/{name}`. `GET /api/v1/namespaces/{ns}/applications/{name}/tree` reads the application's objects live from its cluster and returns them as a tree (Deployment → ReplicaSet → Pod, Job → Pod, and so on) with health and a short status line for each; it answers 502 when the cluster cannot be reached. They only return what the caller may view; an application or pipeline the caller may not see answers 404. `GET /api/v1/users` lists the users with a password, to administrators only (never their passwords). `GET /api/v1/config` is public and only tells clients which identity provider to use, and whether passwords are accepted.
 
 Administrators of the hub (and, for their own project, its administrators) also manage access through the API, and the UI uses the same calls:
 

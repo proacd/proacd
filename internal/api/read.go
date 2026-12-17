@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -12,9 +14,14 @@ import (
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
 	"github.com/proacd/proacd/internal/controller"
+	"github.com/proacd/proacd/internal/tree"
 )
 
-const keyItems = "items"
+const (
+	keyItems = "items"
+	// treeTimeout bounds the reading of a whole cluster for one tree.
+	treeTimeout = 20 * time.Second
+)
 
 // clean drops what a UI never needs and a user should not have to see.
 func clean(m *metav1.ObjectMeta) {
@@ -78,31 +85,65 @@ func (s *Server) listApplications(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
 }
 
-func (s *Server) getApplication(w http.ResponseWriter, r *http.Request) {
+// visibleApplication reads the application of the request, and answers 404 when it is missing or the
+// caller may not view it (the same answer, so names are not revealed). It returns nil after answering.
+func (s *Server) visibleApplication(w http.ResponseWriter, r *http.Request) *gitopsv1alpha1.Application {
 	id := identity(r)
 	ctx := r.Context()
 	var app gitopsv1alpha1.Application
 	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}, &app); err != nil {
 		notFoundOrFail(w, err)
-		return
+		return nil
 	}
 	project, err := s.getProject(ctx, app.Namespace, app.Spec.Project)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the project")
-		return
+		return nil
 	}
 	var envs gitopsv1alpha1.EnvironmentList
 	if err := s.Client.List(ctx, &envs, client.InNamespace(app.Namespace)); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the environments")
-		return
+		return nil
 	}
 	if !s.canView(id, project, &app, envs.Items) {
-		// The same answer as a missing application, so names are not revealed.
 		writeError(w, http.StatusNotFound, "not found")
+		return nil
+	}
+	return &app
+}
+
+func (s *Server) getApplication(w http.ResponseWriter, r *http.Request) {
+	app := s.visibleApplication(w, r)
+	if app == nil {
 		return
 	}
 	clean(&app.ObjectMeta)
 	writeJSON(w, http.StatusOK, app)
+}
+
+// applicationTree answers with what the application runs in its cluster, read live.
+func (s *Server) applicationTree(w http.ResponseWriter, r *http.Request) {
+	app := s.visibleApplication(w, r)
+	if app == nil {
+		return
+	}
+	if s.Clusters == nil {
+		writeError(w, http.StatusNotImplemented, "this hub cannot read the clusters of applications")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), treeTimeout)
+	defer cancel()
+	target, err := s.Clusters.Resolve(ctx, app.Namespace, app.Spec.Destination.Cluster)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "the cluster is not reachable: "+err.Error())
+		return
+	}
+	nodes, err := tree.Build(ctx, target, app.Status.Resources)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "could not read the cluster: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
 }
 
 func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {

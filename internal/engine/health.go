@@ -42,6 +42,8 @@ func Health(obj *unstructured.Unstructured) string {
 		return statefulSetHealth(obj)
 	case "DaemonSet":
 		return daemonSetHealth(obj)
+	case "ReplicaSet":
+		return replicaSetHealth(obj)
 	case "Pod":
 		return podHealth(obj)
 	case "Job":
@@ -104,6 +106,13 @@ func daemonSetHealth(obj *unstructured.Unstructured) string {
 		return Progressing
 	}
 	if intField(obj, fieldStatus, "numberReady") < intField(obj, fieldStatus, "desiredNumberScheduled") {
+		return Progressing
+	}
+	return Healthy
+}
+
+func replicaSetHealth(obj *unstructured.Unstructured) string {
+	if intField(obj, fieldStatus, "readyReplicas") < specReplicas(obj) {
 		return Progressing
 	}
 	return Healthy

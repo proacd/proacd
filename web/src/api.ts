@@ -1,5 +1,5 @@
 import { endSession, idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant } from './types'
+import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -63,6 +63,8 @@ export const api = {
   /** Without a password, the hub generates one and returns it once. */
   resetPassword: (name: string, password?: string) =>
     call<{ name: string; password?: string }>('POST', `/api/v1/users/${seg(name)}/password`, password ? { password } : undefined),
+  tree: async (ns: string, name: string) =>
+    (await call<{ nodes: TreeNode[] }>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/tree`)).nodes,
   groups: async () => (await call<{ items: Group[] }>('GET', '/api/v1/groups')).items,
   saveGroup: (name: string, body: { members: string[]; access: GroupGrant[] }) => call<{ name: string }>('PUT', `/api/v1/groups/${seg(name)}`, body),
   deleteGroup: (name: string) => call<void>('DELETE', `/api/v1/groups/${seg(name)}`),

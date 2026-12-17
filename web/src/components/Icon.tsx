@@ -57,13 +57,14 @@ export function Icon({ name, size = 18, ...rest }: { name: IconName; size?: numb
   )
 }
 
-/** The mark: a swallowtail pennant, the flag that flies at the bow ("proa"). */
+/** The mark: the bow of a boat, in profile, with a stripe along the hull ("proa" is Portuguese for bow). */
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
       <rect width="32" height="32" rx="8" fill="var(--logo-bg)" />
-      <path d="M9 6v21" stroke="var(--logo-fg)" strokeWidth="2" strokeLinecap="round" />
-      <path d="M11 7.5 26 12l-15 4.5 3.2-4.5L11 7.5Z" fill="var(--logo-flag)" />
+      <path d="M5.6 12.8C12 13.5 20.4 11.8 27.4 6.2C27.4 14 23.2 21.2 16.6 24.6L5.6 24.6Z" fill="var(--logo-fg)" stroke="var(--logo-fg)" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M5.6 18.5C12.6 18.7 20 16.8 25.2 12.4" fill="none" stroke="var(--logo-flag)" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M5.6 28.2q2.4-1.7 4.8 0t4.8 0 4.8 0 4.8 0" fill="none" stroke="var(--logo-fg)" strokeOpacity=".45" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   )
 }

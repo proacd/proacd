@@ -20,6 +20,7 @@ import (
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/controller"
 )
 
 type hub struct {
@@ -28,7 +29,10 @@ type hub struct {
 }
 
 // newHub is a hub with an administrator (admin), a project administrator (pam), a developer (dana) and a project, shop.
-func newHub(t *testing.T) *hub {
+func newHub(t *testing.T) *hub { return newHubWith(t, nil) }
+
+// newHubWith is newHub with a resolver for the clusters of applications.
+func newHubWith(t *testing.T, clusters controller.ClusterResolver) *hub {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -62,7 +66,7 @@ func newHub(t *testing.T) *hub {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	local := &auth.Local{Client: c, Namespace: hubNS, Key: bytes.Repeat([]byte("k"), 32), TTL: time.Hour}
 	s := &Server{
-		Client: c, Verifier: auth.Chain{local}, Local: local, Namespace: hubNS,
+		Client: c, Verifier: auth.Chain{local}, Local: local, Namespace: hubNS, Clusters: clusters,
 		Authorizer: auth.Authorizer{AdminGroups: []string{auth.AdminGroup}},
 	}
 	srv := httptest.NewServer(s.Handler())

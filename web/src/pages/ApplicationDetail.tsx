@@ -5,6 +5,7 @@ import { api, ApiError } from '../api'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
+import { ResourceTree } from '../components/ResourceTree'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { SyncButton } from '../components/SyncButton'
 import { ago, formatTime, shortRevision } from '../format'
@@ -14,6 +15,24 @@ function groupByKind(resources: ResourceRef[]): [string, ResourceRef[]][] {
   const groups = new Map<string, ResourceRef[]>()
   for (const r of resources) groups.set(r.kind, [...(groups.get(r.kind) ?? []), r])
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))
+}
+
+/** The managed objects by kind, with no live state: shown when the cluster cannot be read. */
+function KindList({ groups }: { groups: [string, ResourceRef[]][] }) {
+  return (
+    <div className="kinds">
+      {groups.map(([kind, items]) => (
+        <div key={kind} className="kind">
+          <div className="kind__head"><span className="kind__name">{kind}</span><span className="kind__n">{items.length}</span></div>
+          <ul>
+            {items.map((r) => (
+              <li key={`${r.group}/${r.namespace}/${r.name}`}>{r.name}{r.namespace ? <span> · {r.namespace}</span> : null}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function ApplicationDetail() {
@@ -74,23 +93,14 @@ export function ApplicationDetail() {
         </section>
       )}
 
-      {groups.length > 0 && (
+      {(s.resources ?? []).length > 0 && (
         <section className="panel" aria-labelledby="res-title">
           <div className="panel__head">
             <h2 className="panel__title" id="res-title">{t('apps.resources')}</h2>
             <span className="muted mono">{s.resources?.length}</span>
           </div>
-          <div className="panel__body kinds">
-            {groups.map(([kind, items]) => (
-              <div key={kind} className="kind">
-                <div className="kind__head"><span className="kind__name">{kind}</span><span className="kind__n">{items.length}</span></div>
-                <ul>
-                  {items.map((r) => (
-                    <li key={`${r.group}/${r.namespace}/${r.name}`}>{r.name}{r.namespace ? <span> · {r.namespace}</span> : null}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+          <div className="panel__body">
+            <ResourceTree namespace={namespace} name={name} fallback={<KindList groups={groups} />} />
           </div>
         </section>
       )}

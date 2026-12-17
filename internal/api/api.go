@@ -42,6 +42,8 @@ type Server struct {
 	OIDCClientID string
 	// Namespace is where the User resources of the hub live.
 	Namespace string
+	// Clusters, when set, lets the API read the live resources of applications.
+	Clusters controller.ClusterResolver
 	// Local, when set, lets the User resources of the hub sign in with a password.
 	Local *auth.Local
 	// UI, when set, is served at "/". Unknown paths answer with index.html.
@@ -56,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/me", s.me)
 	mux.HandleFunc("GET /api/v1/applications", s.listApplications)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/applications/{name}", s.getApplication)
+	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/applications/{name}/tree", s.applicationTree)
 	mux.HandleFunc("GET /api/v1/pipelines", s.listPipelines)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}", s.getPipeline)
 	mux.HandleFunc("GET /api/v1/clusters", s.listClusters)

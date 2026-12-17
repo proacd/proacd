@@ -641,3 +641,29 @@ button, select, input { font: inherit; color: inherit; }
 /* The box around the chips is the field: the input inside it has no frame of its own. */
 .field .chipsin .chipsin__input { border: 0; border-radius: 0; background: transparent; padding: 0.3rem 0.25rem; outline: none; }
 .field .chipsin .chipsin__input:focus-visible { outline: none; border: 0; }
+
+/* Resource tree of an application */
+.tree__bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.7rem; }
+.tree__tools { display: inline-flex; align-items: center; gap: 0.5rem; }
+.tree__note { margin: 0 0 0.8rem; font-size: 0.88rem; }
+.tree { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tree__row { display: flex; align-items: center; gap: 0.6rem; min-height: 2.35rem; padding: 0.25rem 0.8rem 0.25rem 0.6rem; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.tree__row:first-child { border-top: 0; }
+.tree__row:hover { background: var(--surface-2); }
+.tree__row--bad { background: var(--bad-soft); }
+.tree__twist { flex: none; width: 1.3rem; height: 1.3rem; display: inline-grid; place-items: center; border: 0; background: transparent; color: var(--ink-3); border-radius: 6px; padding: 0; cursor: pointer; }
+button.tree__twist:hover { background: var(--line); color: var(--ink); }
+.tree__chev { transition: transform 0.12s ease; }
+.tree__chev.is-open { transform: rotate(90deg); }
+.tree__dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--none); }
+.tree__dot--good { background: var(--good); }
+.tree__dot--warn { background: var(--warn); }
+.tree__dot--bad { background: var(--bad); }
+.tree__dot.is-moving { animation: pulse 1.6s ease-in-out infinite; }
+.tree__kind { flex: none; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); min-width: 5.2rem; }
+.tree__name { font-weight: 600; word-break: break-all; }
+.tree__ns { font-size: 0.8rem; }
+.tree__info { margin-left: auto; font-size: 0.82rem; text-align: right; }
+.tree__age { flex: none; min-width: 3.4rem; text-align: right; font-size: 0.78rem; }
+@media (max-width: 40rem) { .tree__kind { min-width: 0; } .tree__age { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tree__dot.is-moving, .tree__chev { animation: none; transition: none; } }

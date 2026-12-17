@@ -1,6 +1,6 @@
 // Sample data for designing and demonstrating the UI without a hub: `yarn dev --mode demo`.
 // The production build never includes this file (VITE_DEMO is only set in that mode).
-import type { Application, Cluster, Me, Pipeline, Project } from './types'
+import type { Application, Cluster, Me, Pipeline, Project, TreeNode } from './types'
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 const meta = (name: string) => ({ name, namespace: 'default' })
@@ -167,12 +167,36 @@ const projects: Project[] = [
 ]
 
 /** Answers an API call from the sample data. */
+/** The live tree of a demo application: its resources, and under the Deployment a ReplicaSet and Pods. */
+function demoTree(name: string): { nodes: TreeNode[] } {
+  const a = applications.find((x) => x.metadata.name === name)
+  const health = a?.status?.healthStatus ?? 'Healthy'
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const pod = (suffix: string, bad: boolean): TreeNode => ({
+    version: 'v1', kind: 'Pod', namespace: a?.spec.destination.namespace, name: `${name}-7d9c6b-${suffix}`,
+    health: bad ? 'Degraded' : health === 'Progressing' ? 'Progressing' : 'Healthy',
+    info: bad ? 'CrashLoopBackOff, 0/1 ready, 7 restarts' : 'Running, 1/1 ready', createdAt: ago(bad ? 95 : 40),
+  })
+  const bad = health === 'Degraded'
+  const nodes = (a?.status?.resources ?? []).map<TreeNode>((r) => ({
+    group: r.group, version: r.version, kind: r.kind, namespace: r.namespace, name: r.name,
+    health: r.kind === 'Deployment' ? health : 'Healthy', createdAt: ago(300),
+    info: r.kind === 'Deployment' ? (bad ? '2/3 ready' : '3/3 ready') : undefined,
+    children: r.kind === 'Deployment'
+      ? [{ group: 'apps', version: 'v1', kind: 'ReplicaSet', namespace: r.namespace, name: `${name}-7d9c6b`, health: bad ? 'Progressing' : health, info: bad ? '2/3 ready' : '3/3 ready', createdAt: ago(95), children: [pod('x4k2p', false), pod('m8q1z', false), pod('c5v7d', bad)] }]
+      : undefined,
+  }))
+  return { nodes }
+}
+
 export async function demoCall(method: string, path: string): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120))
   if (method === 'POST' && path === '/api/v1/users') return { name: 'new-user', password: 'demo-Password-1234' }
   if (method === 'POST' && path.endsWith('/password')) return { password: 'demo-Password-1234' }
   if (method !== 'GET') return undefined
   if (path === '/api/v1/me') return me
+  const tree = /^\/api\/v1\/namespaces\/[^/]+\/applications\/([^/]+)\/tree$/.exec(path)
+  if (tree) return demoTree(tree[1])
   if (path === '/api/v1/applications') return { items: applications }
   if (path === '/api/v1/pipelines') return { items: pipelines }
   if (path === '/api/v1/clusters') return { items: clusters }

@@ -82,12 +82,17 @@
     "sortName": "Nome (A–Z)",
     "sortRecent": "Sincronizadas há menos tempo",
     "sortOldest": "Sincronizadas há mais tempo",
-    "collapse": "Ocultar aplicações",
-    "expand": "Mostrar aplicações",
+    "collapse": "Recolher",
+    "expand": "Expandir",
     "reorder": "Mover {{project}}",
     "reorderHint": "Arraste para reordenar, ou use as setas do teclado",
     "moved": "{{project}} agora é o número {{position}} de {{total}}",
-    "resetOrder": "Restaurar ordem"
+    "resetOrder": "Restaurar ordem",
+    "treeUnavailable": "Não foi possível ler o estado ao vivo ({{message}}). Mostrando o que a aplicação gerencia.",
+    "onlyProblems": "Só o que precisa de atenção",
+    "expandAll": "Expandir tudo",
+    "collapseAll": "Recolher tudo",
+    "noProblems": "Tudo saudável."
   },
   "pipelines": {
     "title": "Pipelines",

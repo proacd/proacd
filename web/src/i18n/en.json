@@ -82,12 +82,17 @@
     "sortName": "Name (A–Z)",
     "sortRecent": "Synced recently",
     "sortOldest": "Synced longest ago",
-    "collapse": "Hide applications",
-    "expand": "Show applications",
+    "collapse": "Collapse",
+    "expand": "Expand",
     "reorder": "Move {{project}}",
     "reorderHint": "Drag to reorder, or use the arrow keys",
     "moved": "{{project}} is now number {{position}} of {{total}}",
-    "resetOrder": "Reset order"
+    "resetOrder": "Reset order",
+    "treeUnavailable": "The live state could not be read ({{message}}). Showing what the application manages.",
+    "onlyProblems": "Only what needs attention",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "noProblems": "Everything is healthy."
   },
   "pipelines": {
     "title": "Pipelines",

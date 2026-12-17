@@ -268,6 +268,7 @@ func main() {
 		admins := splitList(adminGroups)
 		server := &api.Server{
 			Client:     mgr.GetClient(),
+			Clusters:   clusters,
 			Authorizer: auth.Authorizer{AdminGroups: admins},
 
 			OIDCIssuer:   oidcIssuer,
