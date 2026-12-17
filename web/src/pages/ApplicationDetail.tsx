@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
+import { ApplicationDialog } from '../components/ApplicationDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
@@ -44,6 +46,8 @@ export function ApplicationDetail() {
     refetchInterval: 5_000,
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   })
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const [editing, setEditing] = useState(false)
   const back = { to: '/applications', label: t('apps.title') }
 
   if (q.isLoading) return <Page title={name} back={back}><Loading /></Page>
@@ -56,13 +60,20 @@ export function ApplicationDetail() {
   const s = a.status ?? {}
   const problems = (s.conditions ?? []).filter((c) => c.status !== 'True')
   const groups = groupByKind(s.resources ?? [])
+  const canEdit = Boolean(me.data?.admin || me.data?.projects.some((p) => p.namespace === a.metadata.namespace && p.name === a.spec.project && p.permissions.includes('admin')))
 
   return (
     <Page
       eyebrow={a.spec.project}
       title={a.metadata.name}
       back={back}
-      actions={<><Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><SyncButton app={a} /></>}
+      actions={(
+        <>
+          <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} />
+          {canEdit && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={15} />{t('common.edit')}</button>}
+          <SyncButton app={a} />
+        </>
+      )}
     >
       {problems.map((c) => (
         <div key={c.type} className="alert alert--bad" role="alert">
@@ -104,6 +115,7 @@ export function ApplicationDetail() {
           </div>
         </section>
       )}
+      {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>
   )
 }

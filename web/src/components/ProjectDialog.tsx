@@ -7,6 +7,7 @@ import type { Project, ProjectRole } from '../types'
 import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
+import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
 
 const PERMISSIONS = ['view', 'sync', 'promote', 'approve', 'admin'] as const
@@ -43,11 +44,20 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
   const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
   const accounts = useQuery({ queryKey: ['hub-users'], queryFn: api.users, enabled: hubAdmin, retry: false })
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
+  const clusters = useQuery({ queryKey: ['clusters'], queryFn: api.clusters })
+  const repositories = useQuery({ queryKey: ['repositories'], queryFn: api.repositories, enabled: hubAdmin, retry: false })
   const envNames = (environments.data ?? []).filter((e) => !project || e.spec.project === project.metadata.name).map((e) => e.metadata.name)
   const groupNames = [...new Set([
     ...(accounts.data ?? []).flatMap((u) => u.groups),
     ...(projects.data ?? []).flatMap((p) => (p.spec.roles ?? []).flatMap((r) => r.groups ?? [])),
   ])].sort()
+
+  // Every cluster the hub knows, the one it runs in, and "all"; a value saved before is kept even if it is none of those.
+  const clusterChoices = (current: string) => {
+    const names = ['*', 'in-cluster', ...(clusters.data ?? []).filter((c) => c.metadata.namespace === namespace).map((c) => c.metadata.name)]
+    return [...new Set(current && !names.includes(current) ? [...names, current] : names)]
+      .map((c) => ({ value: c, label: c === '*' ? t('projects.allOption') : c }))
+  }
 
   const done = (message: string) => {
     void qc.invalidateQueries({ queryKey: ['projects'] })
@@ -146,7 +156,10 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
 
       <div className="field">
         <span>{t('projects.repositories')}</span>
-        <ChipsInput value={repos} onChange={setRepos} label={t('projects.repositories')} placeholder={t('projects.repositoriesPlaceholder')} disabled={!hubAdmin} />
+        <ChipsInput
+          value={repos} onChange={setRepos} label={t('projects.repositories')} placeholder={t('projects.repositoriesPlaceholder')} disabled={!hubAdmin}
+          suggestions={['*', ...(repositories.data ?? []).filter((r) => r.namespace === namespace).map((r) => r.name)]} labels={{ '*': t('projects.allOption') }}
+        />
         <small className="muted">{hubAdmin ? t('projects.repositoriesHint') : t('projects.hubAdminOnly')}</small>
       </div>
 
@@ -154,13 +167,15 @@ export function ProjectDialog({ project, hubAdmin, namespace = 'default', onClos
         <span>{t('projects.destinations')}</span>
         {destinations.map((d, i) => (
           <div key={i} className="destrow">
-            <input
-              aria-label={t('projects.cluster')} placeholder={t('projects.cluster')} value={d.cluster} disabled={!hubAdmin} spellCheck={false}
-              onChange={(e) => setDestinations(destinations.map((x, j) => (j === i ? { ...x, cluster: e.target.value } : x)))}
+            <SelectInput
+              label={t('projects.cluster')} placeholder={t('projects.chooseCluster')} value={d.cluster} disabled={!hubAdmin}
+              options={clusterChoices(d.cluster)}
+              onChange={(cluster) => setDestinations(destinations.map((x, j) => (j === i ? { ...x, cluster } : x)))}
             />
-            <input
-              aria-label={t('projects.namespace')} placeholder={t('projects.namespace')} value={d.namespace} disabled={!hubAdmin} spellCheck={false}
-              onChange={(e) => setDestinations(destinations.map((x, j) => (j === i ? { ...x, namespace: e.target.value } : x)))}
+            <SelectInput
+              creatable label={t('projects.namespace')} placeholder={t('projects.chooseNamespace')} value={d.namespace} disabled={!hubAdmin}
+              options={[{ value: '*', label: t('projects.allOption') }]}
+              onChange={(ns) => setDestinations(destinations.map((x, j) => (j === i ? { ...x, namespace: ns } : x)))}
             />
             {hubAdmin && (
               <button type="button" className="icon-tab" data-tip={t('projects.removeDestination')} aria-label={t('projects.removeDestination')} onClick={() => setDestinations(destinations.filter((_, j) => j !== i))}>

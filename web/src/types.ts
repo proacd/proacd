@@ -27,6 +27,8 @@ export interface Application {
     project: string
     source: { repository: string; path?: string; targetRevision?: string; type?: string }
     destination: { cluster: string; namespace?: string }
+    deletionPolicy?: 'Orphan' | 'Delete'
+    syncPolicy?: { automated?: { prune?: boolean; selfHeal?: boolean }; createNamespace?: boolean }
   }
   status?: {
     syncStatus?: string
@@ -37,6 +39,36 @@ export interface Application {
     resources?: ResourceRef[]
     conditions?: Condition[]
   }
+}
+
+/** A Repository, as the hub shows it: the credentials themselves are never sent. */
+export interface RepositoryRef {
+  namespace: string
+  name: string
+  url: string
+  type?: string
+  provider?: string
+  apiURL?: string
+  insecureSkipTLSVerify?: boolean
+  hasCredentials: boolean
+  /** The hub keeps the Secret, from the credentials typed in the form. */
+  managedCredentials?: boolean
+  /** The Secret its owner keeps: shown to administrators of the hub only. */
+  secret?: string
+  /** "True" when reachable, "False" when not, empty when not checked yet. */
+  ready?: string
+  message?: string
+  lastCheck?: string
+  applications: number
+  resourceVersion?: string
+}
+
+export interface RepositoryInput {
+  name?: string
+  spec: { url: string; type?: string; provider?: string; apiURL?: string; insecureSkipTLSVerify?: boolean; secret?: string }
+  credentials?: { username?: string; password?: string; token?: string; sshPrivateKey?: string; passphrase?: string; knownHosts?: string }
+  removeCredentials?: boolean
+  resourceVersion?: string
 }
 
 export interface Stage {

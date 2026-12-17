@@ -10,6 +10,8 @@ interface Props {
   /** What can be picked from the list. Anything else the user types can still be added, unless `creatable` is false. */
   suggestions?: string[]
   creatable?: boolean
+  /** What to show for some values instead of the value itself, such as "All (*)" for "*". */
+  labels?: Record<string, string>
   disabled?: boolean
 }
 
@@ -17,7 +19,7 @@ interface Props {
  * A multi-select with a list: it opens on focus with every option, typing filters it, a click or Enter
  * picks (and a second one un-picks) without closing it, and a word that is not in the list can be created.
  */
-export function ChipsInput({ value, onChange, label, placeholder, suggestions = [], creatable = true, disabled }: Props) {
+export function ChipsInput({ value, onChange, label, placeholder, suggestions = [], creatable = true, labels = {}, disabled }: Props) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState('')
   const [open, setOpen] = useState(false)
@@ -30,11 +32,11 @@ export function ChipsInput({ value, onChange, label, placeholder, suggestions = 
   // Picked ones stay in the list (checked) so that they can be un-picked there too.
   const options = useMemo(() => {
     const all = [...new Set([...suggestions, ...value])].sort((a, b) => a.localeCompare(b))
-    const shown = query ? all.filter((o) => o.toLowerCase().includes(query.toLowerCase())) : all
-    const items: { label: string; value: string; create?: boolean }[] = shown.map((o) => ({ label: o, value: o }))
+    const shown = query ? all.filter((o) => `${o} ${labels[o] ?? ''}`.toLowerCase().includes(query.toLowerCase())) : all
+    const items: { label: string; value: string; create?: boolean }[] = shown.map((o) => ({ label: labels[o] ?? o, value: o }))
     if (creatable && query && !all.includes(query)) items.push({ label: t('common.createOption', { name: query }), value: query, create: true })
     return items
-  }, [suggestions, value, query, creatable, t])
+  }, [suggestions, value, query, creatable, labels, t])
 
   useEffect(() => {
     if (!open) return
@@ -73,7 +75,7 @@ export function ChipsInput({ value, onChange, label, placeholder, suggestions = 
     <div ref={root} className={`chipsin${disabled ? ' chipsin--off' : ''}`} onClick={() => !disabled && input.current?.focus()}>
       {value.map((v) => (
         <span key={v} className="tag chipsin__tag">
-          {v}
+          {labels[v] ?? v}
           {!disabled && (
             <button type="button" className="chipsin__x" aria-label={t('common.remove', { name: v })} onClick={() => onChange(value.filter((x) => x !== v))}>
               <Icon name="x" size={12} strokeWidth={2.5} />

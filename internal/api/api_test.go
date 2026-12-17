@@ -315,8 +315,8 @@ func TestReadPipelinesAndClusters(t *testing.T) {
 	}
 
 	_, out = call(t, srv, "GET", "/api/v1/clusters", "eva", "")
-	if got := names(out); len(got) != 1 {
-		t.Errorf("clusters = %v", got)
+	if got := names(out); len(got) != 2 || got[0] != "in-cluster" || got[1] != "dev" {
+		t.Errorf("clusters = %v: the cluster of the hub comes first, with no object of its own", got)
 	}
 	_, out = call(t, srv, "GET", "/api/v1/clusters", "zed", "")
 	if got := names(out); len(got) != 0 {

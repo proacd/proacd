@@ -25,10 +25,12 @@ import (
 )
 
 const (
-	keyName    = "name"
-	jsonType   = "application/json"
-	maxBody    = 1 << 20
-	fieldAdmin = "admin"
+	keyName     = "name"
+	jsonType    = "application/json"
+	maxBody     = 1 << 20
+	fieldAdmin  = "admin"
+	keyToken    = "token"
+	keyPassword = "password"
 )
 
 // Server serves the REST API.
@@ -75,6 +77,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/projects", s.createProject)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/projects/{name}", s.updateProject)
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/projects/{name}", s.deleteProject)
+	mux.HandleFunc("GET /api/v1/repositories", s.listRepositories)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/repositories", s.createRepository)
+	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/repositories/{name}", s.updateRepository)
+	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/repositories/{name}", s.deleteRepository)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications", s.createApplication)
+	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/applications/{name}", s.updateApplication)
+	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/applications/{name}", s.deleteApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/sync", s.sync)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
 
@@ -125,7 +134,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not sign in")
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{
-			"token": session.Token, "expiresAt": session.ExpiresAt, "subject": session.Identity.Subject,
+			keyToken: session.Token, "expiresAt": session.ExpiresAt, "subject": session.Identity.Subject,
 			keyName: session.Identity.Name, "email": session.Identity.Email,
 		})
 	}

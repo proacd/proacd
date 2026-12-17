@@ -193,7 +193,23 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120))
   if (method === 'POST' && path === '/api/v1/users') return { name: 'new-user', password: 'demo-Password-1234' }
   if (method === 'POST' && path.endsWith('/password')) return { password: 'demo-Password-1234' }
+  if (method === 'POST' && /^\/api\/v1\/namespaces\/[^/]+\/applications$/.test(path)) {
+    // The demo keeps nothing: the application it "creates" is the first one, so the page it opens works.
+    return applications[0]
+  }
+  if ((method === 'POST' || method === 'PUT') && /\/repositories(\/[^/]+)?$/.test(path)) {
+    return { namespace: 'default', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
+  }
   if (method !== 'GET') return undefined
+  if (path === '/api/v1/repositories') {
+    return {
+      items: [
+        { namespace: 'default', name: 'shop-config', url: 'https://git.acme.dev/shop/config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, ready: 'True', lastCheck: new Date(Date.now() - 120_000).toISOString(), applications: 12 },
+        { namespace: 'default', name: 'payments-config', url: 'git@git.acme.dev:payments/config.git', hasCredentials: true, secret: 'payments-deploy-key', ready: 'True', lastCheck: new Date(Date.now() - 300_000).toISOString(), applications: 2 },
+        { namespace: 'default', name: 'legacy-charts', url: 'https://charts.acme.dev/legacy.git', hasCredentials: false, ready: 'False', message: 'authentication required', lastCheck: new Date(Date.now() - 60_000).toISOString(), applications: 0 },
+      ],
+    }
+  }
   if (path === '/api/v1/me') return me
   const tree = /^\/api\/v1\/namespaces\/[^/]+\/applications\/([^/]+)\/tree$/.exec(path)
   if (tree) return demoTree(tree[1])

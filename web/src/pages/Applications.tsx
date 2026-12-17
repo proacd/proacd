@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api'
+import { ApplicationDialog } from '../components/ApplicationDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { ProjectIcon } from '../components/ProjectIcon'
@@ -102,6 +103,9 @@ const matches: Record<Filter, (a: Application) => boolean> = {
 export function Applications() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const canCreate = Boolean(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')))
+  const [creating, setCreating] = useState(false)
   const [text, setText] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setViewState] = useState<View>(() => (localStorage.getItem('proacd.apps.view') === 'list' ? 'list' : 'tiles'))
@@ -264,7 +268,12 @@ export function Applications() {
   }
 
   return (
-    <Page eyebrow={t('nav.fleet')} title={t('apps.title')}>
+    <Page
+      eyebrow={t('nav.fleet')} title={t('apps.title')}
+      actions={canCreate && (
+        <button className="btn btn--primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('apps.form.new')}</button>
+      )}
+    >
       <div className="filters">
         <div className="tabs" role="group" aria-label={t('apps.filter')}>
           {tabs.map((x) => (
@@ -356,6 +365,7 @@ export function Applications() {
           </section>
         )
       })}
+      {creating && <ApplicationDialog onClose={() => setCreating(false)} />}
     </Page>
   )
 }

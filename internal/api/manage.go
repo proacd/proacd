@@ -165,7 +165,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, "Created User", "user", user.Name)
 	out := map[string]any{keyName: user.Name}
 	if generated {
-		out["password"] = pw // shown once: it is the only time anyone but the Secret holds it
+		out[keyPassword] = pw // shown once: it is the only time anyone but the Secret holds it
 	}
 	writeJSON(w, http.StatusCreated, out)
 }
@@ -278,7 +278,7 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, "Changed the password of User", "user", user.Name)
 	out := map[string]any{keyName: user.Name}
 	if generated {
-		out["password"] = pw
+		out[keyPassword] = pw
 	}
 	writeJSON(w, http.StatusOK, out)
 }

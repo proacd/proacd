@@ -6,6 +6,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { languages } from '../i18n'
 import { Icon, Logo, type IconName } from './Icon'
+import { SelectInput } from './SelectInput'
 import { ToastProvider } from './Toast'
 
 type Theme = 'light' | 'dark' | 'system'
@@ -56,6 +57,8 @@ export function Layout() {
     { to: '/applications', icon: 'apps', label: t('nav.applications'), count: outOfSync },
     { to: '/pipelines', icon: 'pipelines', label: t('nav.pipelines'), count: waiting },
     { to: '/clusters', icon: 'clusters', label: t('nav.clusters') },
+    // The administrators of the hub change repositories; those of a project see which ones its applications may use.
+    ...(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')) ? [{ to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }] : []),
   ]
   const access: typeof nav = [
     { to: '/projects', icon: 'folder', label: t('nav.projects') },
@@ -97,18 +100,12 @@ export function Layout() {
               ))}
             </div>
             <div className="rail__tools">
-              <label className="select">
-                <span className="sr-only">{t('common.language')}</span>
-                <Icon name="globe" size={16} />
-                <select
-                  value={languages.find((l) => i18n.resolvedLanguage === l.code)?.code ?? 'en'}
-                  onChange={(e) => void i18n.changeLanguage(e.target.value)}
-                >
-                  {languages.map((l) => (
-                    <option key={l.code} value={l.code}>{l.label}</option>
-                  ))}
-                </select>
-              </label>
+              <SelectInput
+                rail up icon={<Icon name="globe" size={16} />} label={t('common.language')}
+                value={languages.find((l) => i18n.resolvedLanguage === l.code)?.code ?? 'en'}
+                onChange={(code) => void i18n.changeLanguage(code)}
+                options={languages.map((l) => ({ value: l.code, label: l.label }))}
+              />
             </div>
             {auth.status === 'signedIn' && (
               <div className="who">

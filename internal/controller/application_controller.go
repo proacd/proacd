@@ -719,6 +719,18 @@ func checkProjectSource(p *gitopsv1alpha1.Project, spec gitopsv1alpha1.Applicati
 	return fmt.Errorf("project %q does not allow cluster %q", p.Name, spec.Destination.Cluster)
 }
 
+// CheckProject says whether the project lets an application use its repository, cluster and namespace.
+// The controller refuses the others when it reconciles; the API asks first, so the person sees why.
+func CheckProject(p *gitopsv1alpha1.Project, spec gitopsv1alpha1.ApplicationSpec) error {
+	if err := checkProjectSource(p, spec); err != nil {
+		return err
+	}
+	if !destinationAllowed(p, spec.Destination.Cluster, spec.Destination.Namespace) {
+		return fmt.Errorf("project %q does not allow namespace %q in cluster %q", p.Name, spec.Destination.Namespace, spec.Destination.Cluster)
+	}
+	return nil
+}
+
 func destinationAllowed(p *gitopsv1alpha1.Project, cluster, namespace string) bool {
 	for _, d := range p.Spec.Destinations {
 		ns := d.Namespace

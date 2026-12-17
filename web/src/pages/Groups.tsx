@@ -6,6 +6,7 @@ import { api } from '../api'
 import { ChipsInput } from '../components/ChipsInput'
 import { Dialog } from '../components/Dialog'
 import { Icon } from '../components/Icon'
+import { SelectInput } from '../components/SelectInput'
 import { Page } from '../components/Page'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { useToast } from '../components/Toast'
@@ -170,19 +171,16 @@ function GroupDialog({ group, users, projects, groups, onClose }: { group?: Grou
           </fieldset>
         ))}
         {free.length > 0 && (
-          <label className="field addaccess">
-            <span className="sr-only">{t('groups.addAccess')}</span>
-            <select
-              value="" aria-label={t('groups.addAccess')}
-              onChange={(e) => {
-                const p = free.find((x) => `${x.metadata.namespace}/${x.metadata.name}` === e.target.value)
-                if (p) setRows([...rows, { key: e.target.value, namespace: p.metadata.namespace, project: p.metadata.name, permissions: ['view'], environments: [] }])
+          <div className="field addaccess">
+            <SelectInput
+              value="" label={t('groups.addAccess')} placeholder={t('groups.addAccess')}
+              options={free.map((p) => ({ value: `${p.metadata.namespace}/${p.metadata.name}`, label: p.metadata.name }))}
+              onChange={(key) => {
+                const p = free.find((x) => `${x.metadata.namespace}/${x.metadata.name}` === key)
+                if (p) setRows([...rows, { key, namespace: p.metadata.namespace, project: p.metadata.name, permissions: ['view'], environments: [] }])
               }}
-            >
-              <option value="">{t('groups.addAccess')}</option>
-              {free.map((p) => <option key={`${p.metadata.namespace}/${p.metadata.name}`} value={`${p.metadata.namespace}/${p.metadata.name}`}>{p.metadata.name}</option>)}
-            </select>
-          </label>
+            />
+          </div>
         )}
         {shared.length > 0 && (
           <p className="muted">

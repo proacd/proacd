@@ -25,6 +25,8 @@ vi.mock('../api', () => ({
     environments: () => Promise.resolve([{ metadata: { name: 'shop-dev', namespace: 'default' }, spec: { project: 'shop' } }]),
     users: () => Promise.resolve([]),
     projects: () => Promise.resolve([project]),
+    clusters: () => Promise.resolve([{ metadata: { name: 'dev', namespace: 'default' }, spec: {} }, { metadata: { name: 'prod', namespace: 'default' }, spec: {} }]),
+    repositories: () => Promise.resolve([{ namespace: 'default', name: 'shop-config', url: 'https://example.com/shop.git' }]),
     updateProject: (...a: unknown[]) => updateProject(...a),
     createProject: vi.fn(),
   },
@@ -62,6 +64,25 @@ describe('ProjectDialog', () => {
     expect(spec.clusterResources).toEqual(['ClusterRole'])
     expect(spec.roles).toHaveLength(2)
     expect(spec.roles[1]).toMatchObject({ name: 'release', groups: ['shop-release'], permissions: ['view', 'approve'] })
+  })
+
+  it('offers "All (*)" and the existing repositories, so nobody types the asterisk', async () => {
+    await setup(true)
+    const dialog = screen.getByRole('dialog')
+    await userEvent.click(within(dialog).getByLabelText('Repositories'))
+    const list = within(dialog).getByRole('listbox', { name: 'Repositories' })
+    expect(within(list).getByRole('option', { name: 'All (*)' })).toBeInTheDocument()
+    expect(within(list).getByRole('option', { name: 'shop-config' })).toBeInTheDocument()
+  })
+
+  it('lets a destination pick all clusters, the hub cluster or an existing one from a list', async () => {
+    await setup(true)
+    const dialog = screen.getByRole('dialog')
+    await userEvent.click(within(dialog).getByLabelText('Cluster'))
+    const list = within(dialog).getByRole('listbox', { name: 'Cluster' })
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(['All (*)', 'in-cluster', 'dev', 'prod'])
+    await userEvent.click(within(list).getByRole('option', { name: 'All (*)' }))
+    expect(within(dialog).getByLabelText('Cluster')).toHaveValue('All (*)')
   })
 
   it('leaves repositories and destinations read-only for a project administrator', async () => {

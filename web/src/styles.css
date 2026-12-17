@@ -130,16 +130,6 @@ button, select, input { font: inherit; color: inherit; }
 }
 .rail__foot { margin-top: auto; display: flex; flex-direction: column; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--rail-line); }
 .rail__tools { display: flex; gap: 0.5rem; align-items: center; }
-.select {
-  position: relative; display: inline-flex; align-items: center; flex: 1; min-width: 0;
-  background: rgb(255 255 255 / 0.06); border-radius: 8px; color: var(--rail-ink);
-}
-.select svg { position: absolute; left: 0.6rem; pointer-events: none; color: var(--rail-dim); }
-.select select {
-  width: 100%; appearance: none; background: transparent; border: 0; padding: 0.45rem 0.6rem 0.45rem 2rem;
-  color: inherit; cursor: pointer; border-radius: 8px; font-size: 0.85rem;
-}
-.select select option { color: #0b2733; }
 .icon-btn {
   display: inline-grid; place-items: center; width: 2.15rem; height: 2.15rem; border-radius: 8px; border: 0;
   background: rgb(255 255 255 / 0.06); color: var(--rail-ink); cursor: pointer;
@@ -585,6 +575,9 @@ button, select, input { font: inherit; color: inherit; }
 .login__brand { padding: 0; margin-bottom: 0.2rem; }
 .login__title { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; }
 .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.82rem; font-weight: 600; color: var(--ink-2); }
+.field--group { border: 0; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.field--group legend { padding: 0; margin-bottom: 0.25rem; font-weight: 600; font-size: 0.85rem; }
+.indent { display: grid; gap: 0.45rem; margin-left: 1.6rem; }
 .field input { padding: 0.62rem 0.8rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; font-size: 0.95rem; }
 .field input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
 .login__submit { justify-content: center; padding: 0.65rem 1rem; margin-top: 0.2rem; }
@@ -617,7 +610,8 @@ button, select, input { font: inherit; color: inherit; }
 .panel__head .head__actions { display: flex; align-items: center; gap: 0.8rem; }
 .fields { display: grid; gap: 0.8rem; }
 .fields--3 { grid-template-columns: 5rem 1fr 1.6fr; }
-@media (max-width: 40rem) { .fields--3 { grid-template-columns: 1fr; } }
+.fields--2 { grid-template-columns: 1fr 1fr; }
+@media (max-width: 40rem) { .fields--3, .fields--2 { grid-template-columns: 1fr; } }
 .colorrow { display: flex; gap: 0.4rem; align-items: center; }
 .colorrow input[type='color'] { width: 2.4rem; height: 2.4rem; padding: 0.15rem; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg); cursor: pointer; flex: none; }
 .colorrow input:not([type='color']) { flex: 1; min-width: 0; }
@@ -667,3 +661,32 @@ button.tree__twist:hover { background: var(--line); color: var(--ink); }
 .tree__age { flex: none; min-width: 3.4rem; text-align: right; font-size: 0.78rem; }
 @media (max-width: 40rem) { .tree__kind { min-width: 0; } .tree__age { display: none; } }
 @media (prefers-reduced-motion: reduce) { .tree__dot.is-moving, .tree__chev { animation: none; transition: none; } }
+
+/* The single choice: the same field and list as the multiple one (.chipsin). */
+.selectin { position: relative; display: block; min-width: 0; font-weight: 400; }
+.selectin__box { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.6rem 0.15rem 0.8rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); cursor: pointer; }
+.selectin__box:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }
+.selectin__icon { display: inline-grid; place-items: center; color: var(--ink-3, var(--ink-2)); flex: none; }
+.selectin .selectin__input, .field .selectin .selectin__input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: 0.95rem; padding: 0.45rem 0; outline: none; cursor: pointer; text-overflow: ellipsis; }
+.selectin .selectin__input:focus-visible { outline: none; }
+.selectin__chevron { display: inline-grid; place-items: center; color: var(--ink-2); transform: rotate(90deg); flex: none; }
+.selectin--off { opacity: 0.6; }
+.selectin--off .selectin__box, .selectin--off .selectin__input { cursor: not-allowed; }
+.selectin--up .selectin__list { top: auto; bottom: calc(100% + 4px); }
+.selectin--rail { flex: 1; }
+.selectin--rail .selectin__box { background: rgb(255 255 255 / 0.06); border: 0; border-radius: 8px; padding: 0 0.6rem; color: var(--rail-ink); }
+.selectin--rail .selectin__box:focus-within { outline-color: var(--rail-ink); }
+.selectin--rail .selectin__icon, .selectin--rail .selectin__chevron { color: var(--rail-dim); }
+.selectin--rail .selectin__input { color: var(--rail-ink); font-size: 0.85rem; padding: 0.45rem 0; }
+.selectin--rail .selectin__list { color: var(--ink); }
+.selectin--rail .selectin__input::placeholder { color: var(--rail-ink); opacity: 0.7; }
+
+.repo__id { min-width: 0; }
+.repo__url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.repo__error { margin: 0; padding: 0.5rem 0.7rem; border-radius: 8px; background: var(--bad-soft, rgb(220 60 60 / 0.1)); color: var(--bad, #b3261e); font-size: 0.82rem; overflow-wrap: anywhere; }
+.repo__actions { display: flex; justify-content: flex-end; }
+.destrow .selectin { flex: 1; min-width: 0; }
+
+.field textarea { padding: 0.62rem 0.8rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font: inherit; font-weight: 400; font-size: 0.85rem; resize: vertical; min-height: 4rem; }
+.field textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
+.field textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; border-color: var(--brand); }

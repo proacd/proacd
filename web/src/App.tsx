@@ -13,6 +13,7 @@ import { Overview } from './pages/Overview'
 import { Pipelines } from './pages/Pipelines'
 import { ProjectDetail } from './pages/ProjectDetail'
 import { Projects } from './pages/Projects'
+import { Repositories } from './pages/Repositories'
 import { Groups } from './pages/Groups'
 import { Users } from './pages/Users'
 
@@ -56,6 +57,7 @@ export function App() {
         <Route path="projects/:namespace/:name" element={<ProjectDetail />} />
         <Route path="pipelines" element={<Pipelines />} />
         <Route path="clusters" element={<Clusters />} />
+        <Route path="repositories" element={<Repositories />} />
         <Route path="users" element={<Users />} />
         <Route path="groups" element={<Groups />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />

@@ -220,8 +220,12 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 	for i := range items {
 		clean(&items[i].ObjectMeta)
 	}
-	if items == nil {
-		items = []gitopsv1alpha1.Cluster{}
+	// The cluster the hub runs in has no Cluster object, but applications deploy to it all the same.
+	if !slices.ContainsFunc(items, func(c gitopsv1alpha1.Cluster) bool { return c.Name == controller.InClusterName }) {
+		hubCluster := gitopsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: controller.InClusterName, Namespace: s.Namespace}}
+		hubCluster.Spec.DisplayName = "Hub cluster"
+		hubCluster.Status.Connected = true
+		items = append([]gitopsv1alpha1.Cluster{hubCluster}, items...)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
 }

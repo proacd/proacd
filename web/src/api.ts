@@ -1,5 +1,5 @@
 import { endSession, idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode } from './types'
+import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -49,6 +49,17 @@ export const api = {
     call<Application>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`),
   sync: (ns: string, name: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/sync`),
+  createApplication: (ns: string, name: string, spec: Application['spec']) =>
+    call<Application>('POST', `/api/v1/namespaces/${seg(ns)}/applications`, { name, spec }),
+  updateApplication: (ns: string, name: string, spec: Application['spec'], resourceVersion?: string) =>
+    call<Application>('PUT', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`, { spec, resourceVersion }),
+  deleteApplication: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`),
+  createRepository: (ns: string, body: RepositoryInput) =>
+    call<RepositoryRef>('POST', `/api/v1/namespaces/${seg(ns)}/repositories`, body),
+  updateRepository: (ns: string, name: string, body: RepositoryInput) =>
+    call<RepositoryRef>('PUT', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`, body),
+  deleteRepository: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`),
+  repositories: async () => (await call<{ items: RepositoryRef[] }>('GET', '/api/v1/repositories')).items,
   pipelines: async () => (await call<{ items: Pipeline[] }>('GET', '/api/v1/pipelines')).items,
   approve: (ns: string, name: string, stage: string, proposal: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/approve`, {
