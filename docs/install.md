@@ -17,7 +17,18 @@ kubectl apply -f https://github.com/proacd/proacd/releases/latest/download/proac
 kubectl -n proacd-system rollout status deploy/proacd-controller-manager
 ```
 
-Use the manifest of a specific version (`.../releases/download/v0.1.0/proacd-install.yaml`) in anything that matters, so that an upgrade is a decision and not a surprise. The images are `ghcr.io/proacd/proacd` and `ghcr.io/proacd/proacd-agent`, for linux/amd64 and linux/arm64.
+Use the manifest of a specific version (`.../releases/download/v0.1.0/proacd-install.yaml`) in anything that matters, so that an upgrade is a decision and not a surprise. The images are published to GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) and to Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), for linux/amd64 and linux/arm64.
+
+### With Helm
+
+The chart is an OCI artifact; it installs the same things as the manifest (CRDs, RBAC, the hub, its Service and the admission policies):
+
+```bash
+helm install proacd oci://ghcr.io/proacd/charts/proacd --version 0.1.0 \
+  --namespace proacd-system --create-namespace
+```
+
+Settings are in `values.yaml` (`helm show values oci://ghcr.io/proacd/charts/proacd`): the image (`manager.image.repository`, for example `docker.io/proacd/proacd` to pull from Docker Hub), the flags of the hub (`manager.args`), resources, and `admissionPolicies.enabled`. Upgrade with `helm upgrade` and the new `--version`. The CRDs are kept when the release is uninstalled.
 
 ### From source
 
@@ -116,7 +127,7 @@ The cluster the hub runs in is always available as `in-cluster`. For any other c
 
 ## The `proa` command line
 
-Download the archive for your system from the release page (`proa_<version>_<os>_<arch>`), check it against `SHA256SUMS`, and put `proa` on your `PATH`. Or build it: `go build -o proa ./cmd/proa`.
+With Homebrew (macOS and Linux): `brew install proacd/tap/proa`. Or download the archive for your system from the release page (`proa_<version>_<os>_<arch>`), check it against `SHA256SUMS`, and put `proa` on your `PATH`. Or build it: `go build -o proa ./cmd/proa`.
 
 ## Upgrade
 

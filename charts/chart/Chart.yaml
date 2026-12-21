@@ -1,0 +1,21 @@
+apiVersion: v2
+name: proacd
+description: GitOps with environment promotion built in. Installs the ProaCD hub (controllers, REST API and web UI).
+type: application
+home: https://github.com/proacd/proacd
+sources:
+  - https://github.com/proacd/proacd
+icon: https://raw.githubusercontent.com/proacd/proacd/main/docs/assets/app-icon-rounded-1024.png
+
+# Both are set to the release version when the chart is packaged (see .goreleaser.yaml).
+version: 0.1.0
+appVersion: "0.1.0"
+
+keywords:
+  - gitops
+  - continuous-delivery
+  - kubernetes
+  - operator
+maintainers:
+  - name: ProaCD
+    url: https://github.com/proacd

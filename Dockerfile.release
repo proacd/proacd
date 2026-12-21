@@ -1,0 +1,9 @@
+# Used by GoReleaser (see .goreleaser.yaml): the hub binary is already built, with the web UI inside it.
+# For a build from source, with the UI built too, use the Dockerfile next to this one.
+FROM gcr.io/distroless/static:nonroot
+ARG TARGETPLATFORM
+WORKDIR /
+COPY ${TARGETPLATFORM}/manager /manager
+USER 65532:65532
+
+ENTRYPOINT ["/manager"]

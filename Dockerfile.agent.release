@@ -1,0 +1,9 @@
+# Used by GoReleaser (see .goreleaser.yaml): the agent binary is already built.
+# For a build from source, use Dockerfile.agent.
+FROM gcr.io/distroless/static:nonroot
+ARG TARGETPLATFORM
+WORKDIR /
+COPY ${TARGETPLATFORM}/agent /agent
+USER 65532:65532
+
+ENTRYPOINT ["/agent"]

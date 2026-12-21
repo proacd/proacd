@@ -1,0 +1,147 @@
+# GoReleaser publishes a version when a tag "vX.Y.Z" is pushed (see .github/workflows/release.yml):
+#
+#   - the proa command line, as archives for Linux, macOS and Windows, with SHA256SUMS
+#   - the hub and the agent as images, for linux/amd64 and linux/arm64, on GitHub Container Registry and Docker Hub
+#   - the Homebrew formula of proa, in the tap proacd/homebrew-tap
+#   - the Helm chart, as an OCI artifact on ghcr.io (oci://ghcr.io/proacd/charts/proacd) and as a file of the release
+#   - the install manifest (proacd-install.yaml) and the GitHub release with its notes
+#
+# Try it without publishing anything: make release-snapshot
+version: 2
+project_name: proacd
+
+before:
+  hooks:
+    # The hub embeds the web UI (go:embed all:dist), so it has to be built before the binary.
+    - yarn --cwd web install --frozen-lockfile
+    - yarn --cwd web build
+    - make release-manifest RELEASE_VERSION={{ .Version }}
+    - make release-chart RELEASE_VERSION={{ .Version }}
+
+builds:
+  - id: proacd
+    main: ./cmd
+    binary: manager
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+  - id: agent
+    main: ./cmd/agent
+    binary: agent
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+  - id: proa
+    main: ./cmd/proa
+    binary: proa
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - {goos: windows, goarch: arm64}
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+
+archives:
+  - id: proa
+    ids: [proa]
+    name_template: "proa_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - {goos: windows, formats: [zip]}
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: SHA256SUMS
+
+dockers_v2:
+  - id: proacd
+    ids: [proacd]
+    dockerfile: Dockerfile.release
+    images:
+      - ghcr.io/proacd/proacd
+      - docker.io/proacd/proacd
+    # A pre-release (v1.0.0-rc.1) does not move "latest".
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: ProaCD hub
+      org.opencontainers.image.description: "GitOps with environment promotion built in: the ProaCD hub"
+      org.opencontainers.image.source: https://github.com/proacd/proacd
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.licenses: Apache-2.0
+  - id: agent
+    ids: [agent]
+    dockerfile: Dockerfile.agent.release
+    images:
+      - ghcr.io/proacd/proacd-agent
+      - docker.io/proacd/proacd-agent
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: ProaCD agent
+      org.opencontainers.image.description: The agent that applies what the ProaCD hub decides in a cluster
+      org.opencontainers.image.source: https://github.com/proacd/proacd
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.licenses: Apache-2.0
+
+# brew install proacd/tap/proa
+# Needs the repository proacd/homebrew-tap and a token that can push to it in HOMEBREW_TAP_TOKEN.
+# GoReleaser publishes pre-built binaries as a Homebrew cask (the "brews" formulas are deprecated).
+homebrew_casks:
+  - name: proa
+    ids: [proa]
+    binaries: [proa]
+    repository:
+      owner: proacd
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/proacd/proacd
+    description: Command line of ProaCD, GitOps with environment promotion built in
+    # A pre-release does not reach the tap.
+    skip_upload: auto
+    # The binary is not signed and notarized by Apple, so macOS would refuse to open it.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/proa"]
+          end
+
+# The Helm chart is packaged by the "before" hooks, and pushed here as an OCI artifact:
+#   helm install proacd oci://ghcr.io/proacd/charts/proacd --version X.Y.Z -n proacd-system --create-namespace
+# Docker Hub is not used for the chart: its repository would be proacd/proacd, which is the image.
+publishers:
+  - name: helm-chart
+    ids: ["no-artifact-of-the-build"]
+    checksum: false
+    signature: false
+    cmd: helm push {{ .ArtifactPath }} oci://ghcr.io/proacd/charts
+    extra_files:
+      - glob: build/proacd-*.tgz
+
+release:
+  github:
+    owner: proacd
+    name: proacd
+  prerelease: auto
+  extra_files:
+    - glob: build/proacd-install.yaml
+    - glob: build/proacd-*.tgz
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge "

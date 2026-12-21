@@ -266,3 +266,70 @@ endef
 define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
+
+##@ Release
+
+## Registry image of the hub, and the version it is released as, for the install manifest.
+RELEASE_IMG ?= ghcr.io/proacd/proacd
+RELEASE_VERSION ?= 0.0.0-dev
+
+.PHONY: release-manifest
+release-manifest: manifests generate kustomize ## Write build/proacd-install.yaml for RELEASE_VERSION, without touching config/.
+	mkdir -p build
+	"$(KUSTOMIZE)" build config/default | sed 's#image: controller:latest#image: $(RELEASE_IMG):$(RELEASE_VERSION)#' > build/proacd-install.yaml
+
+.PHONY: release-chart
+release-chart: ## Package the Helm chart for RELEASE_VERSION into build/.
+	mkdir -p build
+	$(HELM) package charts/chart --version $(RELEASE_VERSION) --app-version $(RELEASE_VERSION) --destination build
+
+.PHONY: release-snapshot
+release-snapshot: ## Try the whole release locally (nothing is published).
+	goreleaser release --snapshot --clean --skip=publish
+
+##@ Helm Deployment
+
+## Helm binary to use for deploying the chart
+HELM ?= helm
+## Namespace to deploy the Helm release
+HELM_NAMESPACE ?= proacd-system
+## Name of the Helm release
+HELM_RELEASE ?= proacd
+## Path to the Helm chart directory
+HELM_CHART_DIR ?= charts/chart
+## Additional arguments to pass to helm commands
+HELM_EXTRA_ARGS ?=
+
+.PHONY: install-helm
+install-helm: ## Install the latest version of Helm.
+	@command -v $(HELM) >/dev/null 2>&1 || { \
+		echo "Installing Helm..." && \
+		curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash; \
+	}
+
+.PHONY: helm-deploy
+helm-deploy: install-helm ## Deploy manager to the K8s cluster via Helm. Specify an image with IMG.
+	$(HELM) upgrade --install $(HELM_RELEASE) $(HELM_CHART_DIR) \
+		--namespace $(HELM_NAMESPACE) \
+		--create-namespace \
+		--set manager.image.repository=$${IMG%:*} \
+		--set manager.image.tag=$${IMG##*:} \
+		--wait \
+		--timeout 5m \
+		$(HELM_EXTRA_ARGS)
+
+.PHONY: helm-uninstall
+helm-uninstall: ## Uninstall the Helm release from the K8s cluster.
+	$(HELM) uninstall $(HELM_RELEASE) --namespace $(HELM_NAMESPACE)
+
+.PHONY: helm-status
+helm-status: ## Show Helm release status.
+	$(HELM) status $(HELM_RELEASE) --namespace $(HELM_NAMESPACE)
+
+.PHONY: helm-history
+helm-history: ## Show Helm release history.
+	$(HELM) history $(HELM_RELEASE) --namespace $(HELM_NAMESPACE)
+
+.PHONY: helm-rollback
+helm-rollback: ## Rollback to previous Helm release.
+	$(HELM) rollback $(HELM_RELEASE) --namespace $(HELM_NAMESPACE)

@@ -22,7 +22,18 @@ kubectl apply -f https://github.com/proacd/proacd/releases/latest/download/proac
 kubectl -n proacd-system rollout status deploy/proacd-controller-manager
 ```
 
-Use o manifesto de uma versão específica (`.../releases/download/v0.1.0/proacd-install.yaml`) em tudo que importa, para que atualizar seja uma decisão e não uma surpresa. As imagens são `ghcr.io/proacd/proacd` e `ghcr.io/proacd/proacd-agent`, para linux/amd64 e linux/arm64.
+Use o manifesto de uma versão específica (`.../releases/download/v0.1.0/proacd-install.yaml`) em tudo que importa, para que atualizar seja uma decisão e não uma surpresa. As imagens são publicadas no GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) e no Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), para linux/amd64 e linux/arm64.
+
+### Com Helm
+
+O chart é um artefato OCI e instala o mesmo que o manifesto (CRDs, RBAC, o hub, seu Service e as políticas de admissão):
+
+```bash
+helm install proacd oci://ghcr.io/proacd/charts/proacd --version 0.1.0 \
+  --namespace proacd-system --create-namespace
+```
+
+As configurações estão no `values.yaml` (`helm show values oci://ghcr.io/proacd/charts/proacd`): a imagem (`manager.image.repository`, por exemplo `docker.io/proacd/proacd` para baixar do Docker Hub), as flags do hub (`manager.args`), os recursos e `admissionPolicies.enabled`. Atualize com `helm upgrade` e a nova `--version`. Os CRDs são mantidos ao desinstalar a release.
 
 ### A partir do código-fonte
 
@@ -59,7 +70,7 @@ Abra <http://localhost:8082> e entre como `admin`. A primeira coisa a fazer é c
 
 ## Instalar a linha de comando `proa`
 
-Baixe o arquivo para o seu sistema na página da versão (`proa_<versão>_<so>_<arquitetura>`), confira com o `SHA256SUMS` e coloque o `proa` no seu `PATH`. Ou compile com `go build -o proa ./cmd/proa`. Depois:
+Com Homebrew (macOS e Linux): `brew install proacd/tap/proa`. Ou baixe o arquivo para o seu sistema na página da versão (`proa_<versão>_<so>_<arquitetura>`), confira com o `SHA256SUMS` e coloque o `proa` no seu `PATH`. Ou compile com `go build -o proa ./cmd/proa`. Depois:
 
 ```bash
 proa login --server http://localhost:8082 --username admin

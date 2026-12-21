@@ -1,0 +1,298 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: pipelines.gitops.proacd.io
+spec:
+  group: gitops.proacd.io
+  names:
+    kind: Pipeline
+    listKind: PipelineList
+    plural: pipelines
+    singular: pipeline
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Pipeline is the Schema for the pipelines API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of Pipeline
+            properties:
+              branch:
+                default: main
+                description: branch is the branch of the repository that applications
+                  track and that promotions change.
+                type: string
+              files:
+                description: |-
+                  files lists the files, relative to the path of each stage, that are copied from a stage to the next one when
+                  the layout is Directory. Patterns follow path.Match, for example "image.yaml" or "values/*.yaml".
+                  Anything else in a stage folder stays as it is, so each stage keeps its own settings. Not used with the File layout.
+                items:
+                  type: string
+                type: array
+              layout:
+                default: Directory
+                description: |-
+                  layout says how a stage keeps what is promoted. Directory: each stage has a folder, and the files listed in
+                  files are copied from the folder of a stage to the folder of the next (kustomize, plain manifests).
+                  File: each stage has one file, which is copied whole to the file of the next stage, for example
+                  values-dev.yaml to values-prod.yaml (Helm).
+                enum:
+                - Directory
+                - File
+                type: string
+              paused:
+                description: |-
+                  paused freezes the pipeline: nothing is promoted into any stage while it is true. Applications keep
+                  syncing; only promotions stop. Use it during an incident.
+                type: boolean
+              project:
+                description: project is the name of the Project this pipeline belongs
+                  to.
+                minLength: 1
+                type: string
+              pullRequest:
+                description: pullRequest says how the pull requests of the PullRequest
+                  strategy are opened.
+                properties:
+                  secretRef:
+                    description: |-
+                      secretRef names a Secret, in the namespace of the pipeline, whose key "token" is an access token of the Git
+                      host (GitHub or GitLab) allowed to open pull requests in the repository. Without it, the credentials of the
+                      Repository are used, which works when they are a token and fails when they are an SSH key.
+                    properties:
+                      key:
+                        description: key is the key inside the Secret.
+                        type: string
+                      name:
+                        description: name is the Secret name.
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                type: object
+              repository:
+                description: repository is the Repository where promotions are written.
+                minLength: 1
+                type: string
+              stages:
+                description: stages are the ordered environments, for example dev,
+                  stg and prod.
+                items:
+                  description: Stage is one step of a Pipeline.
+                  properties:
+                    approval:
+                      description: approval configures manual approval before promoting
+                        into this stage.
+                      properties:
+                        groups:
+                          description: groups are the user groups allowed to approve.
+                          items:
+                            type: string
+                          type: array
+                        required:
+                          description: required turns the approval gate on.
+                          type: boolean
+                      type: object
+                    environment:
+                      description: environment is the name of the Environment resource.
+                      minLength: 1
+                      type: string
+                    name:
+                      description: name identifies the stage inside the pipeline.
+                      minLength: 1
+                      type: string
+                    path:
+                      description: |-
+                        path says where this stage keeps what is promoted: its folder with the Directory layout, its file with
+                        the File layout. It is relative to the root of the repository.
+                      minLength: 1
+                      type: string
+                    promoteAfter:
+                      description: |-
+                        promoteAfter makes the change wait before it is promoted into this stage: it must have been healthy in the
+                        previous stage for this long. The wait starts when the previous stage runs exactly this change and is healthy,
+                        and starts again if the change is replaced or the previous stage stops being healthy. When it ends the
+                        promotion goes on as usual, so an approval, when required, is still asked for. A person with the promote
+                        permission can skip the wait. For example 72h.
+                      type: string
+                    requireHealthy:
+                      default: true
+                      description: requireHealthy blocks promotion to the next stage
+                        until the applications are healthy.
+                      type: boolean
+                  required:
+                  - environment
+                  - name
+                  - path
+                  type: object
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              strategy:
+                default: Commit
+                description: |-
+                  strategy defines how a promotion reaches Git. Commit pushes straight to the branch.
+                  PullRequest pushes a promotion branch that has to be merged.
+                enum:
+                - PullRequest
+                - Commit
+                type: string
+            required:
+            - project
+            - repository
+            - stages
+            type: object
+            x-kubernetes-validations:
+            - message: files is required unless the layout is File
+              rule: self.layout == 'File' || (has(self.files) && size(self.files)
+                > 0)
+          status:
+            description: status defines the observed state of Pipeline
+            properties:
+              conditions:
+                description: conditions represent the current state of the resource.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              stages:
+                description: stages reports the revision and phase of each stage.
+                items:
+                  description: StageStatus is the observed state of one stage.
+                  properties:
+                    branch:
+                      description: branch is the promotion branch waiting to be merged,
+                        when the strategy is PullRequest.
+                      type: string
+                    message:
+                      description: message explains the phase in plain words.
+                      type: string
+                    name:
+                      description: name is the stage name.
+                      type: string
+                    phase:
+                      description: phase is Idle, Scheduled, WaitingApproval, Promoting,
+                        Healthy or Failed.
+                      type: string
+                    promoteAt:
+                      description: promoteAt is when the pending change is promoted
+                        into this stage, when the stage has a promoteAfter time.
+                      format: date-time
+                      type: string
+                    proposal:
+                      description: |-
+                        proposal identifies the pending change that needs approval. Approving it sets the
+                        annotation approve.gitops.proacd.io/<stage>=<proposal>, which only the hub may do.
+                      type: string
+                    pullRequest:
+                      description: pullRequest is the address of the pull request
+                        or merge request that proposes the change.
+                      type: string
+                    revision:
+                      description: revision is the revision currently deployed in
+                        this stage.
+                      type: string
+                    waitingSince:
+                      description: waitingSince is when the change pending for this
+                        stage began to wait for its promoteAfter time.
+                      format: date-time
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+{{- end }}

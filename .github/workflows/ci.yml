@@ -118,3 +118,22 @@ jobs:
         env:
           CERT_MANAGER_INSTALL_SKIP: "true"
         run: make test-e2e
+
+  release-config:
+    name: Release config
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: check
+      - name: Lint and render the Helm chart
+        run: |
+          helm lint charts/chart
+          helm template proacd charts/chart --namespace proacd-system > /dev/null

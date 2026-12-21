@@ -31,3 +31,7 @@ go.work
 
 # Local demo cluster kubeconfigs
 /.demo/
+
+# Output of a release build (GoReleaser, the install manifest and the packaged Helm chart)
+/build/
+/dist/

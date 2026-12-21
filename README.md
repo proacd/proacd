@@ -253,7 +253,7 @@ make test                 # unit and envtest suite
 make run                  # run the controller against your current kubeconfig
 ```
 
-The repository is scaffolded with [Kubebuilder](https://book.kubebuilder.io/). See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks that CI runs and how releases are made: pushing a `vX.Y.Z` tag publishes the container images, the `proa` CLI binaries and the install manifest.
+The repository is scaffolded with [Kubebuilder](https://book.kubebuilder.io/). See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks that CI runs and how releases are made: pushing a `vX.Y.Z` tag publishes the container images (GitHub Container Registry and Docker Hub), the `proa` CLI (archives and Homebrew), the Helm chart and the install manifest.
 
 ## Documentation
 

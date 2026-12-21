@@ -1,0 +1,83 @@
+{{- /*
+Only the hub may grant an approval, skip a promotion wait or request a manual sync. These mirror
+config/policy of the repository; keep them in step. They need Kubernetes 1.30+ and no webhook.
+*/ -}}
+{{- if .Values.admissionPolicies.enabled }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "proacd.resourceName" (dict "suffix" "pipeline-approvals" "context" $) }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["gitops.proacd.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pipelines"]
+  variables:
+  - name: hub
+    expression: "'system:serviceaccount:{{ .Release.Namespace }}:{{ include "proacd.serviceAccountName" . }}'"
+  - name: before
+    expression: "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+  - name: after
+    expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  - name: granted
+    expression: >-
+      variables.after.filter(k,
+        (k.startsWith('approve.gitops.proacd.io/') || k.startsWith('approver.gitops.proacd.io/') || k.startsWith('promote.gitops.proacd.io/')) &&
+        (!(k in variables.before) || variables.before[k] != variables.after[k]))
+  validations:
+  - expression: "request.userInfo.username == variables.hub || size(variables.granted) == 0"
+    reason: Forbidden
+    messageExpression: >-
+      'Approvals are granted through the ProaCD API (proa pipeline approve), which checks who may approve; setting ' +
+      variables.granted.join(', ') + ' directly is not allowed'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ include "proacd.resourceName" (dict "suffix" "pipeline-approvals" "context" $) }}
+spec:
+  policyName: {{ include "proacd.resourceName" (dict "suffix" "pipeline-approvals" "context" $) }}
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "proacd.resourceName" (dict "suffix" "application-sync" "context" $) }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["gitops.proacd.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["applications"]
+  variables:
+  - name: hub
+    expression: "'system:serviceaccount:{{ .Release.Namespace }}:{{ include "proacd.serviceAccountName" . }}'"
+  - name: before
+    expression: "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+  - name: after
+    expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+  - name: requested
+    expression: >-
+      'gitops.proacd.io/sync' in variables.after &&
+      (!('gitops.proacd.io/sync' in variables.before) ||
+       variables.before['gitops.proacd.io/sync'] != variables.after['gitops.proacd.io/sync'])
+  validations:
+  - expression: "request.userInfo.username == variables.hub || !variables.requested"
+    reason: Forbidden
+    message: >-
+      A sync is requested through the ProaCD API (proa app sync), which checks that you may sync this
+      application; setting the annotation gitops.proacd.io/sync directly is not allowed
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ include "proacd.resourceName" (dict "suffix" "application-sync" "context" $) }}
+spec:
+  policyName: {{ include "proacd.resourceName" (dict "suffix" "application-sync" "context" $) }}
+  validationActions: ["Deny"]
+{{- end }}

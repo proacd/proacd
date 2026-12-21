@@ -22,7 +22,18 @@ kubectl apply -f https://github.com/proacd/proacd/releases/latest/download/proac
 kubectl -n proacd-system rollout status deploy/proacd-controller-manager
 ```
 
-Usa el manifiesto de una versión concreta (`.../releases/download/v0.1.0/proacd-install.yaml`) en todo lo que importe, para que actualizar sea una decisión y no una sorpresa. Las imágenes son `ghcr.io/proacd/proacd` y `ghcr.io/proacd/proacd-agent`, para linux/amd64 y linux/arm64.
+Usa el manifiesto de una versión concreta (`.../releases/download/v0.1.0/proacd-install.yaml`) en todo lo que importe, para que actualizar sea una decisión y no una sorpresa. Las imágenes se publican en GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) y en Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), para linux/amd64 y linux/arm64.
+
+### Con Helm
+
+El chart es un artefacto OCI e instala lo mismo que el manifiesto (CRDs, RBAC, el hub, su Service y las políticas de admisión):
+
+```bash
+helm install proacd oci://ghcr.io/proacd/charts/proacd --version 0.1.0 \
+  --namespace proacd-system --create-namespace
+```
+
+Los ajustes están en `values.yaml` (`helm show values oci://ghcr.io/proacd/charts/proacd`): la imagen (`manager.image.repository`, por ejemplo `docker.io/proacd/proacd` para descargar de Docker Hub), los flags del hub (`manager.args`), los recursos y `admissionPolicies.enabled`. Actualiza con `helm upgrade` y la nueva `--version`. Los CRDs se conservan al desinstalar la release.
 
 ### Desde el código fuente
 
@@ -59,7 +70,7 @@ Abre <http://localhost:8082> e inicia sesión como `admin`. Lo primero es crear 
 
 ## Instalar la línea de comandos `proa`
 
-Descarga el archivo para tu sistema desde la página de la versión (`proa_<versión>_<so>_<arquitectura>`), compáralo con `SHA256SUMS` y pon `proa` en tu `PATH`. O compílalo con `go build -o proa ./cmd/proa`. Después:
+Con Homebrew (macOS y Linux): `brew install proacd/tap/proa`. O descarga el archivo para tu sistema desde la página de la versión (`proa_<versión>_<so>_<arquitectura>`), compáralo con `SHA256SUMS` y pon `proa` en tu `PATH`. O compílalo con `go build -o proa ./cmd/proa`. Después:
 
 ```bash
 proa login --server http://localhost:8082 --username admin
