@@ -252,6 +252,11 @@ func whoamiCmd(e *Env, f *flags) *cobra.Command {
 func appCmd(e *Env, f *flags) *cobra.Command {
 	app := &cobra.Command{Use: "app", Short: "Work with applications"}
 
+	app.AddCommand(appListCmd(e, f), appGetCmd(e, f), appSyncCmd(e, f), appHistoryCmd(e, f), appRollbackCmd(e, f), appResourceCmd(e, f))
+	return app
+}
+
+func appListCmd(e *Env, f *flags) *cobra.Command {
 	list := &cobra.Command{
 		Use:   cmdList,
 		Short: "List applications",
@@ -278,7 +283,10 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			return tw.Flush()
 		},
 	}
+	return list
+}
 
+func appGetCmd(e *Env, f *flags) *cobra.Command {
 	get := &cobra.Command{
 		Use:   "get NAME",
 		Short: "Show an application and why it is out of sync",
@@ -303,7 +311,10 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			return nil
 		},
 	}
+	return get
+}
 
+func appSyncCmd(e *Env, f *flags) *cobra.Command {
 	syncCmd := &cobra.Command{
 		Use:   "sync NAME",
 		Short: "Ask for a sync now",
@@ -324,7 +335,10 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			return nil
 		},
 	}
+	return syncCmd
+}
 
+func appHistoryCmd(e *Env, f *flags) *cobra.Command {
 	history := &cobra.Command{
 		Use:   "history NAME",
 		Short: "Show the last syncs of an application, which a rollback can go back to",
@@ -349,7 +363,10 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			return nil
 		},
 	}
+	return history
+}
 
+func appRollbackCmd(e *Env, f *flags) *cobra.Command {
 	var (
 		pause bool
 		yes   bool
@@ -403,7 +420,10 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 	}
 	rollback.Flags().BoolVar(&pause, "pause-auto-sync", false, "Turn automatic sync off first, which a rollback needs when it is on")
 	rollback.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
+	return rollback
+}
 
+func appResourceCmd(e *Env, f *flags) *cobra.Command {
 	var resNamespace string
 	resource := &cobra.Command{
 		Use:     "resource NAME KIND/NAME",
@@ -443,9 +463,7 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 		},
 	}
 	resource.Flags().StringVar(&resNamespace, "resource-namespace", "", "Namespace of the object, when the same KIND/NAME is in more than one")
-
-	app.AddCommand(list, get, syncCmd, history, rollback, resource)
-	return app
+	return resource
 }
 
 // pickNode finds KIND/NAME in the tree of an application.

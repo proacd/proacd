@@ -52,10 +52,10 @@ func hubWith(t *testing.T, clusters controller.ClusterResolver) *httptest.Server
 		t.Fatal(err)
 	}
 	// The project and the cluster live in the namespace of the hub; what the project holds, in its own.
-	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "proacd-system"} }
+	hubMeta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "proacd-system"} }
 	inProject := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "proj-shop"} }
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		&gitopsv1alpha1.Project{ObjectMeta: meta("shop"), Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
+		&gitopsv1alpha1.Project{ObjectMeta: hubMeta("shop"), Spec: gitopsv1alpha1.ProjectSpec{Roles: []gitopsv1alpha1.ProjectRole{
 			{Name: "all", Groups: []string{"team"}, Permissions: []string{"sync", "approve", "promote"}},
 		}}},
 		&gitopsv1alpha1.Application{ObjectMeta: inProject("web"), Spec: gitopsv1alpha1.ApplicationSpec{
@@ -80,7 +80,7 @@ func hubWith(t *testing.T, clusters controller.ClusterResolver) *httptest.Server
 		}}, Status: gitopsv1alpha1.PipelineStatus{Stages: []gitopsv1alpha1.StageStatus{
 			{Name: "prod", Phase: "Scheduled", Proposal: "def456", PromoteAt: &metav1.Time{Time: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}},
 		}}},
-		&gitopsv1alpha1.Cluster{ObjectMeta: meta("dev"), Status: gitopsv1alpha1.ClusterStatus{Connected: true, KubernetesVersion: "v1.36.0"}},
+		&gitopsv1alpha1.Cluster{ObjectMeta: hubMeta("dev"), Status: gitopsv1alpha1.ClusterStatus{Connected: true, KubernetesVersion: "v1.36.0"}},
 	).WithStatusSubresource(&gitopsv1alpha1.Application{}, &gitopsv1alpha1.Pipeline{}, &gitopsv1alpha1.Cluster{}).Build()
 
 	srv := httptest.NewServer((&api.Server{
