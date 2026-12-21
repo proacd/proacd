@@ -4,9 +4,23 @@ import { defineConfig } from 'astro/config'
 
 // The site is plain static files: `yarn build` writes them to dist/, which any web server or GitHub Pages can serve.
 // Set SITE and BASE when it is not at the root of a domain, for example SITE=https://proacd.github.io BASE=/proacd.
+const base = process.env.BASE?.replace(/\/+$/, '') || undefined
+
+// Links in the pages are written as /en/guides/..., which Astro leaves alone: put the base in front of them.
+function remarkBaseLinks() {
+  const walk = (node) => {
+    if ((node.type === 'link' || node.type === 'definition') && typeof node.url === 'string' && /^\/(?!\/)/.test(node.url)) {
+      node.url = base + node.url
+    }
+    node.children?.forEach(walk)
+  }
+  return (tree) => base && walk(tree)
+}
+
 export default defineConfig({
   site: process.env.SITE,
-  base: process.env.BASE,
+  base,
+  markdown: { remarkPlugins: [remarkBaseLinks] },
   integrations: [
     starlight({
       title: 'ProaCD',

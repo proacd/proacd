@@ -258,7 +258,7 @@ The repository is scaffolded with [Kubebuilder](https://book.kubebuilder.io/). S
 ## Documentation
 
 - [Installing ProaCD](docs/install.md): requirements, install, first sign-in, exposing the hub, configuration, upgrade and uninstall.
-- The documentation site, in [`website/`](website): guides for every feature, each with the UI way and the manifests way, plus the CLI, API and resource reference. Run it with `cd website && yarn install && yarn dev`; `yarn build` writes plain static files to `website/dist`.
+- The documentation site, in [`website/`](website): guides for every feature, each with the UI way and the manifests way, plus the CLI, API and resource reference. Run it with `cd website && yarn install && yarn dev`; `yarn build` writes plain static files to `website/dist`. It is published to GitHub Pages by `.github/workflows/docs.yml`.
 
 Documentation is written in English, with translations to Brazilian Portuguese and Spanish (the site has all three). The UI is internationalized; the CLI is English only.
 
