@@ -29,6 +29,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -424,6 +426,48 @@ var _ = Describe("Application Controller", func() {
 		app = reconcileApp(allowed)
 		Expect(readyCondition(app).Status).To(Equal(metav1.ConditionTrue))
 		Expect(app.Status.SyncStatus).To(Equal("Synced"))
+	})
+
+	It("installs software the hub carries, with no repository", func() {
+		spec := openProject("")
+		spec.SourceRepositories = nil
+		spec.Destinations = []gitopsv1alpha1.ProjectDestination{{Cluster: InClusterName, Namespace: "*"}}
+		spec.ClusterResources = []string{"*"}
+		e := setup(spec)
+		DeferCleanup(func() {
+			// The operator is not meant to stay in the cluster the other tests share.
+			crds := &unstructured.UnstructuredList{}
+			crds.SetGroupVersionKind(schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinitionList"})
+			if err := k8sClient.List(ctx, crds); err == nil {
+				for i := range crds.Items {
+					if crds.Items[i].GetLabels()[LabelApplication] == e.id {
+						_ = k8sClient.Delete(ctx, &crds.Items[i])
+					}
+				}
+			}
+		})
+		app := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: ProjectNamespace(e.id)},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project:     e.id,
+				Source:      gitopsv1alpha1.ApplicationSource{Builtin: "external-secrets"},
+				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: InClusterName, Namespace: "external-secrets"},
+				SyncPolicy:  &gitopsv1alpha1.SyncPolicy{Automated: &gitopsv1alpha1.AutomatedSync{}, CreateNamespace: true},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		e.app = types.NamespacedName{Name: e.id, Namespace: ProjectNamespace(e.id)}
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, app) })
+
+		got := reconcileApp(e)
+		Expect(readyCondition(got).Status).To(Equal(metav1.ConditionTrue), readyCondition(got).Message)
+		Expect(got.Status.SyncStatus).To(Equal("Synced"), got.Status.OutOfSyncReason)
+		Expect(got.Status.SourceRevision).To(Equal("v2.15.0"))
+
+		crd := &unstructured.Unstructured{}
+		crd.SetGroupVersionKind(schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"})
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "externalsecrets.external-secrets.io"}, crd)).To(Succeed())
+		Expect(crd.GetLabels()).To(HaveKeyWithValue(LabelApplication, e.id))
 	})
 
 	It("fails clearly for unknown clusters and missing repositories", func() {

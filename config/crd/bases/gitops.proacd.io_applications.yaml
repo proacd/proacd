@@ -86,6 +86,13 @@ spec:
               source:
                 description: source describes where the manifests come from.
                 properties:
+                  builtin:
+                    description: |-
+                      builtin names software the hub carries and installs by itself, such as the External Secrets Operator.
+                      It takes the place of repository, path and targetRevision, and only the hub sets it.
+                    enum:
+                    - external-secrets
+                    type: string
                   helm:
                     description: helm holds Helm specific options.
                     properties:
@@ -105,7 +112,7 @@ spec:
                     type: string
                   repository:
                     description: repository is the name of the Repository resource.
-                    minLength: 1
+                      It is empty for a built-in source.
                     type: string
                   targetRevision:
                     default: HEAD
@@ -119,9 +126,10 @@ spec:
                     - Helm
                     - Kustomize
                     type: string
-                required:
-                - repository
                 type: object
+                x-kubernetes-validations:
+                - message: set either repository or builtin
+                  rule: has(self.repository) != has(self.builtin)
               syncPolicy:
                 description: syncPolicy controls how and when the application is synced.
                 properties:

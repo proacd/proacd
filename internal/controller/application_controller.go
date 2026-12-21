@@ -45,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/addons"
 	"github.com/proacd/proacd/internal/engine"
 	"github.com/proacd/proacd/internal/git"
 	"github.com/proacd/proacd/internal/render"
@@ -298,6 +299,10 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 		return fail("ProjectDenied", "%v", err)
 	}
 
+	if spec.Source.Builtin != "" {
+		return r.reconcileBuiltin(ctx, app, &project, manual)
+	}
+
 	// 2. Repository and credentials.
 	var repo gitopsv1alpha1.Repository
 	if err := r.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: spec.Source.Repository}, &repo); err != nil {
@@ -354,6 +359,44 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 
 	// 8. Report.
+	r.report(app, items, ev)
+	return nil
+}
+
+// reconcileBuiltin is reconcileApp for software the hub carries: the objects come from the hub itself, at the
+// version it was built with, so there is no repository to read.
+func (r *ApplicationReconciler) reconcileBuiltin(ctx context.Context, app *gitopsv1alpha1.Application, project *gitopsv1alpha1.Project, manual bool) *reasonError {
+	spec := app.Spec
+	if r.Clusters == nil {
+		return fail("ClusterUnavailable", "no cluster resolver configured")
+	}
+	target, err := r.Clusters.Resolve(ctx, HubNamespace, spec.Destination.Cluster)
+	if err != nil {
+		return fail("ClusterUnavailable", "%v", err)
+	}
+	objs, err := addons.Render(ctx, spec.Source.Builtin, clusterInfo(target))
+	if err != nil {
+		return fail("RenderFailed", "%v", err)
+	}
+	revision := addons.Revision(spec.Source.Builtin)
+	app.Status.SourceRevision = revision
+
+	items, rerr := prepare(app, project, target, objs)
+	if rerr != nil {
+		return rerr
+	}
+	ev, err := evaluate(ctx, target, app, items)
+	if err != nil {
+		return fail("CompareFailed", "%v", err)
+	}
+	if r.shouldSync(app, ev, revision, manual) {
+		if rerr := r.sync(ctx, target, app, items, ev, revision); rerr != nil {
+			return rerr
+		}
+		if ev, err = evaluate(ctx, target, app, items); err != nil {
+			return fail("CompareFailed", "%v", err)
+		}
+	}
 	r.report(app, items, ev)
 	return nil
 }
@@ -787,7 +830,7 @@ func DestinationAllowed(p *gitopsv1alpha1.Project, cluster, namespace string) bo
 }
 
 func checkProjectSource(p *gitopsv1alpha1.Project, spec gitopsv1alpha1.ApplicationSpec) error {
-	if !matches(p.Spec.SourceRepositories, spec.Source.Repository) {
+	if spec.Source.Builtin == "" && !matches(p.Spec.SourceRepositories, spec.Source.Repository) {
 		return fmt.Errorf("project %q does not allow repository %q", p.Name, spec.Source.Repository)
 	}
 	for _, d := range p.Spec.Destinations {

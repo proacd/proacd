@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	kubefake "helm.sh/helm/v3/pkg/kube/fake"
@@ -162,6 +163,25 @@ func renderHelm(ctx context.Context, dir string, opts Options) ([]*unstructured.
 	if err != nil {
 		return nil, fmt.Errorf("loading chart: %w", err)
 	}
+	return renderChart(ctx, chrt, dir, nil, opts)
+}
+
+// Chart renders a packaged Helm chart (a .tgz) with the values given, the same way a chart of a repository is.
+func Chart(ctx context.Context, archive []byte, values map[string]any, opts Options) ([]*unstructured.Unstructured, error) {
+	chrt, err := loader.LoadArchive(bytes.NewReader(archive))
+	if err != nil {
+		return nil, fmt.Errorf("loading chart: %w", err)
+	}
+	objs, err := renderChart(ctx, chrt, "", values, opts)
+	if err != nil {
+		return nil, err
+	}
+	sortObjects(objs)
+	return objs, nil
+}
+
+// renderChart is helm template. dir is where the value files named in opts are; extra values win over them.
+func renderChart(ctx context.Context, chrt *chart.Chart, dir string, extra map[string]any, opts Options) ([]*unstructured.Unstructured, error) {
 	if err := action.CheckDependencies(chrt, chrt.Metadata.Dependencies); err != nil {
 		return nil, fmt.Errorf("chart dependencies are missing, commit the charts/ directory: %w", err)
 	}
@@ -175,6 +195,7 @@ func renderHelm(ctx context.Context, dir string, opts Options) ([]*unstructured.
 		}
 		values = mergeMaps(values, v)
 	}
+	values = mergeMaps(values, extra)
 
 	cfg := &action.Configuration{
 		Releases:   storage.Init(driver.NewMemory()),
@@ -189,7 +210,10 @@ func renderHelm(ctx context.Context, dir string, opts Options) ([]*unstructured.
 	install.DisableHooks = true
 	install.ReleaseName = opts.Helm.ReleaseName
 	if install.ReleaseName == "" {
-		install.ReleaseName = filepath.Base(dir)
+		install.ReleaseName = chrt.Name()
+		if dir != "" {
+			install.ReleaseName = filepath.Base(dir)
+		}
 	}
 	if v := opts.Cluster.KubeVersion; v != "" {
 		if kv, err := chartutil.ParseKubeVersion(v); err == nil {

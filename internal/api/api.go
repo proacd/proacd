@@ -47,7 +47,8 @@ type Server struct {
 	// Clusters, when set, lets the API read the live resources of applications.
 	Clusters controller.ClusterResolver
 	// Local, when set, lets the User resources of the hub sign in with a password.
-	Local *auth.Local
+	Local  *auth.Local
+	addons addonCache
 	// UI, when set, is served at "/". Unknown paths answer with index.html.
 	UI fs.FS
 }
@@ -64,6 +65,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/pipelines", s.listPipelines)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}", s.getPipeline)
 	mux.HandleFunc("GET /api/v1/clusters", s.listClusters)
+	mux.HandleFunc("POST /api/v1/clusters/{name}/addons/external-secrets", s.enableExternalSecrets)
+	mux.HandleFunc("DELETE /api/v1/clusters/{name}/addons/external-secrets", s.disableExternalSecrets)
 	mux.HandleFunc("GET /api/v1/projects", s.listProjects)
 	mux.HandleFunc("GET /api/v1/users", s.listUsers)
 	mux.HandleFunc("POST /api/v1/users", s.createUser)

@@ -30,6 +30,23 @@ func TestDiff(t *testing.T) {
 			live:    map[string]any{"spec": map[string]any{"replicas": int64(3)}},
 		},
 		{
+			name:    "a false or empty value the cluster leaves out is not drift",
+			desired: map[string]any{"spec": map[string]any{"hostNetwork": false, "nodeName": "", "replicas": int64(2)}},
+			live:    map[string]any{"spec": map[string]any{"replicas": int64(2)}},
+		},
+		{
+			name:    "a true value missing in the cluster is drift",
+			desired: map[string]any{"spec": map[string]any{"hostNetwork": true}},
+			live:    map[string]any{"spec": map[string]any{}},
+			want:    []string{"spec.hostNetwork: missing in cluster"},
+		},
+		{
+			name:    "false against true is drift",
+			desired: map[string]any{"spec": map[string]any{"hostNetwork": false}},
+			live:    map[string]any{"spec": map[string]any{"hostNetwork": true}},
+			want:    []string{"spec.hostNetwork: want false, cluster has true"},
+		},
+		{
 			name:    "changed value",
 			desired: map[string]any{"spec": map[string]any{"replicas": int64(3)}},
 			live:    map[string]any{"spec": map[string]any{"replicas": int64(2)}},

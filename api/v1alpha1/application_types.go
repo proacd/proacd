@@ -61,12 +61,18 @@ type ApplicationSpec struct {
 	SyncPolicy *SyncPolicy `json:"syncPolicy,omitempty"`
 }
 
-// ApplicationSource points to a path inside a Repository.
+// ApplicationSource points to a path inside a Repository, or to software the hub carries.
+// +kubebuilder:validation:XValidation:rule="has(self.repository) != has(self.builtin)",message="set either repository or builtin"
 type ApplicationSource struct {
-	// repository is the name of the Repository resource.
-	// +kubebuilder:validation:MinLength=1
-	// +required
-	Repository string `json:"repository"`
+	// repository is the name of the Repository resource. It is empty for a built-in source.
+	// +optional
+	Repository string `json:"repository,omitempty"`
+
+	// builtin names software the hub carries and installs by itself, such as the External Secrets Operator.
+	// It takes the place of repository, path and targetRevision, and only the hub sets it.
+	// +kubebuilder:validation:Enum=external-secrets
+	// +optional
+	Builtin string `json:"builtin,omitempty"`
 
 	// path is the directory inside the repository.
 	// +kubebuilder:default="."

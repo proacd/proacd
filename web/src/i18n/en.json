@@ -268,7 +268,20 @@
     "agent": "Agent",
     "lastSeen": "Last seen",
     "noneYet": "No clusters yet",
-    "noneYetHint": "Install the agent in a cluster to see it here."
+    "noneYetHint": "Install the agent in a cluster to see it here.",
+    "secrets": "Secrets",
+    "secretsUnknown": "Unknown",
+    "secretsOff": "Not installed",
+    "secretsByProaCD": "installed by ProaCD",
+    "secretsByOthers": "installed elsewhere",
+    "secretsEnable": "Enable secrets",
+    "secretsStop": "Stop managing",
+    "secretsEnableTitle": "Enable secrets in {{name}}",
+    "secretsEnableText": "ProaCD installs the External Secrets Operator in this cluster, in the namespace external-secrets, and keeps it up to date. The operator can read and write Secrets in every namespace of the cluster, which is how it does its job. It is installed with the version the hub carries, and nothing is downloaded.",
+    "secretsEnabled": "Installing External Secrets",
+    "secretsStopTitle": "Stop managing secrets in {{name}}",
+    "secretsStopText": "ProaCD stops keeping the operator. It stays installed and keeps working, as nothing is removed: deleting it would delete its CRDs, and with them every ExternalSecret and the Secrets they make.",
+    "secretsStopped": "ProaCD no longer manages External Secrets here"
   },
   "status": {
     "Synced": "Synced",

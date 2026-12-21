@@ -227,7 +227,7 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 		hubCluster.Status.Connected = true
 		items = append([]gitopsv1alpha1.Cluster{hubCluster}, items...)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+	writeJSON(w, http.StatusOK, map[string]any{keyItems: s.withAddons(r.Context(), items)})
 }
 
 // listUsers shows the users of the hub to its administrators. Passwords are never part of the answer:

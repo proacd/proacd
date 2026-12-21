@@ -1,6 +1,6 @@
 // Sample data for designing and demonstrating the UI without a hub: `yarn dev --mode demo`.
 // The production build never includes this file (VITE_DEMO is only set in that mode).
-import type { Application, Cluster, Me, Pipeline, Project, TreeNode } from './types'
+import type { AddonStatus, Application, Cluster, Me, Pipeline, Project, TreeNode } from './types'
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 // The hub shares projects, repositories and clusters from its own namespace; what a project holds lives in its own.
@@ -158,6 +158,14 @@ const clusters: Cluster[] = [
   cluster('edge-sp', 'Edge São Paulo', false, 'v1.31.9', 9000),
 ]
 
+// What the hub finds out by asking each cluster about External Secrets.
+const secretsOf: Record<string, AddonStatus> = {
+  'in-cluster': { state: 'Installed', version: 'v0.20.4', managedBy: 'ProaCD' },
+  'eu-west': { state: 'Installed', version: 'v0.19.2', managedBy: 'Others' },
+  'us-east': { state: 'NotInstalled' },
+}
+for (const c of clusters) c.addons = { externalSecrets: secretsOf[c.metadata.name] ?? { state: 'Unknown' } }
+
 const me: Me = {
   identity: { subject: 'rita', email: 'rita@acme.dev', name: 'Rita Alves', groups: ['shop-release', 'everyone'] },
   admin: true,
@@ -221,6 +229,7 @@ function demoTree(name: string): { nodes: TreeNode[] } {
 
 export async function demoCall(method: string, path: string): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120))
+  if (method === 'POST' && /\/addons\/external-secrets$/.test(path)) return { application: 'external-secrets-demo' }
   if (method === 'POST' && path === '/api/v1/users') return { name: 'new-user', password: 'demo-Password-1234' }
   if (method === 'POST' && path.endsWith('/password')) return { password: 'demo-Password-1234' }
   if (method === 'POST' && /^\/api\/v1\/namespaces\/[^/]+\/applications$/.test(path)) {

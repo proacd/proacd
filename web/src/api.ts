@@ -60,6 +60,8 @@ export const api = {
     call<RepositoryRef>('PUT', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`, body),
   createWebhook: (ns: string, name: string) => call<WebhookInfo>('POST', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}/webhook`),
   deleteWebhook: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}/webhook`),
+  enableSecrets: (cluster: string) => call<{ application: string }>('POST', `/api/v1/clusters/${seg(cluster)}/addons/external-secrets`),
+  disableSecrets: (cluster: string) => call<void>('DELETE', `/api/v1/clusters/${seg(cluster)}/addons/external-secrets`),
   deleteRepository: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`),
   repositories: async () => (await call<{ items: RepositoryRef[] }>('GET', '/api/v1/repositories')).items,
   createPipeline: (ns: string, body: PipelineInput) => call<Pipeline>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines`, body),

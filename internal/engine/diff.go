@@ -17,7 +17,7 @@ import (
 //
 // Only fields present in desired are compared: values added by the API server
 // (defaults, status, managed fields) are not drift. The top level "status"
-// field and empty values in desired are ignored.
+// field and empty values in desired are ignored, and so are false and "" that the cluster leaves out.
 func Diff(desired, live map[string]any) []string {
 	var out []string
 	for _, key := range sortedKeys(desired) {
@@ -34,6 +34,11 @@ func walk(path string, want, have any, out *[]string) {
 		return
 	}
 	if have == nil {
+		// The API server leaves out a field that is false or empty (hostNetwork: false, for one), so a desired
+		// false or "" that the cluster does not show is the same thing, not drift.
+		if b, ok := want.(bool); (ok && !b) || want == "" {
+			return
+		}
 		*out = append(*out, fmt.Sprintf("%s: missing in cluster (want %s)", path, show(want)))
 		return
 	}

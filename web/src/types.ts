@@ -145,6 +145,14 @@ export interface Cluster {
     agentVersion?: string
     kubernetesVersion?: string
   }
+  /** What the hub found out by asking the cluster. */
+  addons?: { externalSecrets: AddonStatus }
+}
+
+export interface AddonStatus {
+  state: 'Installed' | 'NotInstalled' | 'Unknown'
+  version?: string
+  managedBy?: 'ProaCD' | 'Others'
 }
 
 export interface Me {
