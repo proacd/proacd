@@ -22,6 +22,7 @@ import (
 
 const (
 	kindPod         = "Pod"
+	kindSecret      = "Secret"
 	kindReplicaSet  = "ReplicaSet"
 	kindJob         = "Job"
 	kindDeployment  = "Deployment"

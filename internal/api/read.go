@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -121,29 +122,68 @@ func (s *Server) getApplication(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, app)
 }
 
-// applicationTree answers with what the application runs in its cluster, read live.
-func (s *Server) applicationTree(w http.ResponseWriter, r *http.Request) {
+// applicationTarget finds the cluster of an application the caller may see. It answers the error itself
+// and returns nil when it cannot.
+func (s *Server) applicationTarget(w http.ResponseWriter, r *http.Request) (*gitopsv1alpha1.Application, *controller.TargetCluster) {
 	app := s.visibleApplication(w, r)
 	if app == nil {
-		return
+		return nil, nil
 	}
 	if s.Clusters == nil {
 		writeError(w, http.StatusNotImplemented, "this hub cannot read the clusters of applications")
-		return
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), treeTimeout)
 	defer cancel()
 	target, err := s.Clusters.Resolve(ctx, app.Namespace, app.Spec.Destination.Cluster)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the cluster is not reachable: "+err.Error())
+		return nil, nil
+	}
+	return app, target
+}
+
+// applicationTree answers with what the application runs in its cluster, read live.
+func (s *Server) applicationTree(w http.ResponseWriter, r *http.Request) {
+	app, target := s.applicationTarget(w, r)
+	if app == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), treeTimeout)
+	defer cancel()
 	nodes, err := tree.Build(ctx, target, app.Status.Resources)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "could not read the cluster: "+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
+}
+
+// applicationResource answers with the YAML of one object of the application, as it is in the cluster.
+// The object is named by the query (group, version, kind, namespace, name) and must be in the
+// application's tree: this is not a way to read the rest of the cluster.
+func (s *Server) applicationResource(w http.ResponseWriter, r *http.Request) {
+	app, target := s.applicationTarget(w, r)
+	if app == nil {
+		return
+	}
+	q := r.URL.Query()
+	ref := gitopsv1alpha1.ResourceRef{Group: q.Get("group"), Version: q.Get("version"), Kind: q.Get("kind"), Namespace: q.Get("namespace"), Name: q.Get("name")}
+	if ref.Version == "" || ref.Kind == "" || ref.Name == "" {
+		writeError(w, http.StatusBadRequest, "version, kind and name are required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), treeTimeout)
+	defer cancel()
+	out, err := tree.Manifest(ctx, target, app.Status.Resources, ref)
+	switch {
+	case errors.Is(err, tree.ErrNotInTree), errors.Is(err, tree.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		writeError(w, http.StatusBadGateway, "could not read the cluster: "+err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"yaml": string(out)})
+	}
 }
 
 func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {

@@ -23,7 +23,8 @@ const nodes: TreeNode[] = [
 ]
 // A plain function, not a spy: a spy keeps the promises it returns, and a rejected one fails the test.
 let answer: () => Promise<TreeNode[]> = () => Promise.resolve([])
-vi.mock('../api', () => ({ api: { tree: () => answer() } }))
+vi.mock('./YamlView', () => ({ default: ({ text }: { text: string }) => <pre>{text}</pre> }))
+vi.mock('../api', () => ({ api: { tree: () => answer(), resource: (_ns: string, _name: string, n: TreeNode) => Promise.resolve(`kind: ${n.kind}\nmetadata:\n  name: ${n.name}\n`) } }))
 
 async function setup() {
   const instance = i18n.createInstance()
@@ -62,6 +63,22 @@ describe('ResourceTree', () => {
     expect(within(list).getByText('web-abc-2')).toBeInTheDocument()
     expect(within(list).queryByText('web-abc-1')).toBeNull()
     expect(within(list).queryByText('Service')).toBeNull()
+  })
+
+  it('opens the YAML of an object, and not of one that is missing', async () => {
+    answer = () => Promise.resolve([...nodes, { version: 'v1', kind: 'ConfigMap', namespace: 'shop', name: 'gone', health: 'Missing' }])
+    await setup()
+    await screen.findByRole('tree')
+    expect(screen.queryByRole('button', { name: /View the YAML of ConfigMap gone/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'View the YAML of Service web' }))
+    const drawer = await screen.findByRole('complementary', { name: 'YAML of Service web' })
+    expect(await within(drawer).findByText(/name: web/)).toBeInTheDocument()
+    // The tree stays usable: another YAML button swaps what the drawer shows.
+    await userEvent.click(screen.getByRole('button', { name: 'View the YAML of Pod web-abc-1' }))
+    expect(await screen.findByRole('complementary', { name: 'YAML of Pod web-abc-1' })).toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'YAML of Service web' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary')).toBeNull()
   })
 
   it('falls back to the plain list when the cluster cannot be read', async () => {

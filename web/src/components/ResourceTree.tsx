@@ -5,6 +5,7 @@ import { api } from '../api'
 import { ago, tone } from '../format'
 import type { TreeNode } from '../types'
 import { Icon } from './Icon'
+import { ResourceYaml } from './ResourceYaml'
 import { Loading } from './State'
 
 const keyOf = (n: TreeNode) => `${n.group ?? ''}/${n.kind}/${n.namespace ?? ''}/${n.name}`
@@ -42,6 +43,8 @@ export function ResourceTree({ namespace, name, fallback }: { namespace: string;
   // What the user closed; everything starts open, so a new Pod shows up without a click.
   const [closed, setClosed] = useState<Set<string>>(new Set())
   const [onlyProblems, setOnlyProblems] = useState(false)
+  // The object whose YAML is open.
+  const [viewing, setViewing] = useState<TreeNode>()
   const nodes = q.data
   const total = useMemo(() => (nodes ? count(nodes) : 0), [nodes])
   const bad = useMemo(() => (nodes ?? []).filter(troubled).length, [nodes])
@@ -101,11 +104,17 @@ export function ResourceTree({ namespace, name, fallback }: { namespace: string;
               <span className="tree__name">{n.name}</span>
               {n.namespace && depth === 0 && <span className="muted tree__ns">{n.namespace}</span>}
               <span className="tree__info muted">{n.health === 'Missing' ? t('status.Missing') : n.info}</span>
+              {n.health !== 'Missing' && (
+                <button type="button" className="tree__yaml" title={t('apps.viewYaml', { kind: n.kind, name: n.name })} aria-label={t('apps.viewYaml', { kind: n.kind, name: n.name })} onClick={() => setViewing(n)}>
+                  {t('apps.yaml')}
+                </button>
+              )}
               {n.createdAt && <span className="tree__age muted mono" title={n.createdAt}>{ago(n.createdAt, i18n.language)}</span>}
             </li>
           )
         })}
       </ul>
+      {viewing && <ResourceYaml namespace={namespace} name={name} node={viewing} onClose={() => setViewing(undefined)} />}
     </div>
   )
 }
