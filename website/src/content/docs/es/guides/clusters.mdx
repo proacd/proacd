@@ -1,0 +1,67 @@
+---
+title: Clústeres y agentes
+description: "Despliega en otros clústeres sin darle al hub sus credenciales."
+sidebar:
+  order: 4
+---
+
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+
+El hub nunca guarda credenciales de un clúster de trabajo. Un **agente** en ese clúster se conecta al hub, así que el clúster solo necesita acceso de salida. El hub envía por esa conexión las llamadas a la API de Kubernetes que necesita y el agente las ejecuta con su propia service account. El agente solo reenvía llamadas normales de recursos y de descubrimiento: rechaza `exec`, `attach`, `portforward`, `proxy`, `log` y las peticiones watch, y nunca reenvía cabeceras de identidad.
+
+El clúster llamado `in-cluster` es siempre donde corre el hub y no necesita agente.
+
+## Conectar un clúster
+
+<Steps>
+
+1. **Registra el clúster en el hub.** El hub crea un token aleatorio para su agente.
+
+   <Tabs syncKey="mode">
+   <TabItem label="Interfaz">
+
+   Por ahora los clústeres se registran con un manifiesto. La página **Clusters** muestra después cada clúster, si su agente está conectado, las versiones y cuándo se vio por última vez.
+
+   </TabItem>
+   <TabItem label="Manifiestos">
+
+   ```yaml
+   apiVersion: gitops.proacd.io/v1alpha1
+   kind: Cluster
+   metadata:
+     name: dev
+     namespace: proacd-system
+   spec:
+     displayName: Desarrollo
+     # agentTokenSecretRef: {name: my-token}   # trae tu propio Secret con el token
+   ```
+
+   ```bash
+   kubectl -n proacd-system get secret dev-agent-token -o jsonpath='{.data.token}' | base64 -d
+   ```
+
+   </TabItem>
+   </Tabs>
+
+2. **Instala el agente en el clúster de trabajo.** Crea el Secret del token y aplica `config/agent/agent.yaml` del repositorio, definiendo `--hub-url`, `--namespace` (el namespace del hub) y `--cluster` (el nombre de arriba):
+
+   ```bash
+   kubectl create namespace proacd-agent
+   kubectl -n proacd-agent create secret generic proacd-agent-token --from-literal=token=<token>
+   kubectl apply -f config/agent/agent.yaml
+   ```
+
+3. **Comprueba.** El clúster aparece como **Connected** en la interfaz, o:
+
+   ```bash
+   kubectl -n proacd-system get cluster
+   proa cluster list
+   ```
+
+</Steps>
+
+El hub atiende a los agentes en `--agent-bind-address` (por defecto `:8090`, ruta `/connect`). Exponlo con un ingress o un balanceador y sírvelo con TLS, porque el token viaja en una cabecera. Consulta [Instalar ProaCD](/es/getting-started/install/#acceder-al-hub-desde-fuera).
+
+## Secretos en un clúster
+
+La tarjeta del clúster muestra si el External Secrets Operator está instalado y permite a un administrador habilitarlo. Consulta [Secretos](/es/guides/secrets/).

@@ -1,0 +1,67 @@
+---
+title: Clusters and agents
+description: Deploy to other clusters without giving the hub their credentials.
+sidebar:
+  order: 4
+---
+
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+
+The hub never holds credentials for a workload cluster. An **agent** in that cluster dials the hub, so the cluster needs outbound access only. The hub sends the Kubernetes API calls it needs over that connection and the agent runs them with its own service account. The agent only forwards ordinary resource and discovery calls: it refuses `exec`, `attach`, `portforward`, `proxy`, `log` and watch requests, and never forwards identity headers.
+
+The cluster named `in-cluster` is always the one the hub runs in and needs no agent.
+
+## Connect a cluster
+
+<Steps>
+
+1. **Register the cluster in the hub.** The hub creates a random token for its agent.
+
+   <Tabs syncKey="mode">
+   <TabItem label="UI">
+
+   Clusters are registered with a manifest for now. The **Clusters** page then shows each cluster, whether its agent is connected, the versions and when it was last seen.
+
+   </TabItem>
+   <TabItem label="Manifests">
+
+   ```yaml
+   apiVersion: gitops.proacd.io/v1alpha1
+   kind: Cluster
+   metadata:
+     name: dev
+     namespace: proacd-system
+   spec:
+     displayName: Development
+     # agentTokenSecretRef: {name: my-token}   # bring your own token Secret
+   ```
+
+   ```bash
+   kubectl -n proacd-system get secret dev-agent-token -o jsonpath='{.data.token}' | base64 -d
+   ```
+
+   </TabItem>
+   </Tabs>
+
+2. **Install the agent in the workload cluster.** Create the token Secret and apply `config/agent/agent.yaml` from the repository, setting `--hub-url`, `--namespace` (the hub namespace) and `--cluster` (the name above):
+
+   ```bash
+   kubectl create namespace proacd-agent
+   kubectl -n proacd-agent create secret generic proacd-agent-token --from-literal=token=<token>
+   kubectl apply -f config/agent/agent.yaml
+   ```
+
+3. **Check.** The cluster shows as **Connected** in the UI, or:
+
+   ```bash
+   kubectl -n proacd-system get cluster
+   proa cluster list
+   ```
+
+</Steps>
+
+The hub serves agents on `--agent-bind-address` (default `:8090`, path `/connect`). Expose it with an ingress or a load balancer and serve it over TLS, because the token travels in a header. See [Installing ProaCD](/en/getting-started/install/#reach-the-hub-from-outside-the-cluster).
+
+## Secrets in a cluster
+
+The cluster card shows whether the External Secrets Operator is installed and lets an administrator enable it. See [Secrets](/en/guides/secrets/).

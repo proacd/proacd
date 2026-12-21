@@ -1,0 +1,37 @@
+---
+title: Environments
+description: "A named place to deploy: a cluster and a namespace."
+sidebar:
+  order: 5
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+An environment gives a name (`dev`, `stg`, `prod`) to a cluster and a namespace, inside a project. Applications and pipeline stages refer to the environment, not to the cluster, so **moving an environment to another cluster moves its applications with it**: the controller follows the environment. Because environments belong to the project namespace, two projects can both have a `dev`.
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+Open the project, tab **Environments → New environment** (administrators of the project or of the hub). Choose the **cluster** from the list of clusters, type the **namespace**, and save. The environment can also be created from inside the pipeline form, when you realize a stage needs one.
+
+An environment that a pipeline still uses cannot be deleted. Its project cannot change.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Environment
+metadata:
+  name: dev
+  namespace: proj-shop     # the namespace of the project
+spec:
+  project: shop
+  cluster: dev
+  namespace: shop-dev
+```
+
+</TabItem>
+</Tabs>
+
+The project must allow the cluster and the namespace in its destinations, and the cluster must exist (`in-cluster` always does). An environment of another project cannot be used by a pipeline or an application of this one.

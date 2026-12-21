@@ -1,0 +1,61 @@
+---
+title: Proyectos
+description: "El límite que dice qué puede desplegar un equipo y dónde."
+sidebar:
+  order: 2
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Un proyecto es un inquilino. Decide **qué repositorios** pueden usar sus aplicaciones, **a qué clústeres y namespaces** pueden desplegar, **qué tipos de ámbito de clúster** (como `ClusterRole`) pueden crear y **qué grupos** pueden hacer qué. El hub crea un namespace `proj-<nombre>` para cada proyecto, donde viven sus entornos, pipelines y aplicaciones. El nombre de un proyecto puede tener como máximo 58 caracteres, y un namespace con ese nombre que ProaCD no haya creado nunca se adopta.
+
+<Tabs syncKey="mode">
+<TabItem label="Interfaz">
+
+Abre **Projects → New project** (administradores del hub).
+
+- **General**: el nombre, una descripción, un icono y un color. El icono es un emoji elegido de una lista, o la dirección de una imagen (no se sube nada). El navegador de cada usuario carga esa imagen desde su servidor, así que prefiere una alojada por tu organización.
+- **Repositories**: elige los repositorios desde los que las aplicaciones pueden desplegar. *Todos (\*)* permite cualquier repositorio.
+- **Destinations**: elige el clúster y escribe un namespace (o `*` para cualquiera). Un clúster y un namespace por fila; añade las filas que necesites.
+- **Roles**: consulta [Usuarios, grupos y permisos](/es/guides/users-and-permissions/).
+
+Los administradores de un proyecto pueden cambiar su descripción, aspecto y roles. Los repositorios, destinos y recursos de clúster son solo para administradores del hub. Un proyecto no se puede eliminar mientras aplicaciones, entornos o pipelines lo usen.
+
+Abre un proyecto para ver sus pestañas: un resumen, sus **Environments** y sus **Pipelines**.
+
+</TabItem>
+<TabItem label="Manifiestos">
+
+Los proyectos viven en el namespace del hub.
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Project
+metadata:
+  name: shop
+  namespace: proacd-system
+spec:
+  description: Plataforma de la tienda online
+  sourceRepositories: [shop-config]        # "*" permite cualquier repositorio
+  destinations:
+    - {cluster: dev, namespace: "*"}
+    - {cluster: prod, namespace: "*"}
+  clusterResources: [ClusterRole]          # tipos de ámbito de clúster permitidos; "*" permite todos. Por defecto: ninguno
+  display:
+    icon: "🛍️"                              # hasta 16 caracteres
+    iconURL: https://example.com/shop.png  # solo https; reemplaza al icono cuando carga
+    color: "#f26b3a"
+  roles:
+    - name: developer
+      groups: [shop-devs]
+      permissions: [view, sync, promote]
+```
+
+Sin `clusterResources`, una aplicación no puede crear tipos de ámbito de clúster, salvo un `Namespace` que coincida con uno de los destinos.
+
+</TabItem>
+</Tabs>
+
+## Qué hace cumplir el proyecto
+
+El controlador comprueba el proyecto cada vez que reconcilia una aplicación. Una aplicación que usa un repositorio, clúster o namespace que el proyecto no permite no se sincroniza e informa `ProjectDenied`. Se rechaza una aplicación o pipeline fuera del namespace `proj-<proyecto>`, de modo que quien puede crear cosas en `proj-shop` es quien el proyecto `shop` considera de confianza.

@@ -1,0 +1,99 @@
+---
+title: Repositorios
+description: "Conecta Git con un token, una contraseña o una clave SSH, y recibe los push al instante con un webhook."
+sidebar:
+  order: 3
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Un repositorio lo comparten todos los proyectos. Cada proyecto indica qué repositorios pueden usar sus aplicaciones.
+
+## Añadir un repositorio
+
+<Tabs syncKey="mode">
+<TabItem label="Interfaz">
+
+Abre **Repositories → New repository** (administradores del hub).
+
+- **Name** y **Address**. Solo se aceptan direcciones `https://`, `http://`, `ssh://` y `git@host:ruta`.
+- **Provider** y **API address**: necesarios para [abrir pull requests](/es/guides/pipelines/#pull-requests). El servidor se detecta por la dirección (`github.com`, o un host con `gitlab` en el nombre). Defínelos cuando no sea así o cuando la API esté en otra dirección.
+- **Credentials**: por HTTPS, un **token de acceso** (con usuario opcional) o **usuario y contraseña**. Por SSH, una **clave privada**, una **passphrase** si la clave la tiene y, opcionalmente, los **known hosts** del servidor.
+- **Secret**: en lugar de escribir credenciales, indica un Secret que gestionas tú.
+- **Skip TLS verification**: para un certificado autofirmado. Es mejor arreglar el certificado.
+
+Las credenciales que escribes van a un Secret que guarda el hub, propiedad del repositorio, y **no se vuelven a mostrar**. Al editar, déjalas vacías para conservarlas, o usa **Remove credentials**. Un repositorio no se puede eliminar mientras una aplicación lo use.
+
+</TabItem>
+<TabItem label="Manifiestos">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Repository
+metadata:
+  name: shop-config
+  namespace: proacd-system
+spec:
+  url: https://gitlab.com/acme/shop-config.git
+  secretRef: {name: shop-config-credentials}   # omítelo en un repositorio público
+  provider: gitlab        # github o gitlab; se detecta por la dirección si se omite
+  # apiURL: https://gitlab.example.com
+  # insecureSkipTLSVerify: true
+```
+
+El Secret, en el mismo namespace, tiene estas claves:
+
+| Clave | Se usa para |
+| --- | --- |
+| `username`, `token` | HTTPS con token de acceso |
+| `username`, `password` | HTTPS con usuario y contraseña |
+| `ssh-privatekey`, `passphrase`, `known_hosts` | SSH. `passphrase` y `known_hosts` son opcionales |
+
+```bash
+kubectl -n proacd-system create secret generic shop-config-credentials \
+  --from-literal=username=oauth2 --from-literal=token=<el token>
+```
+
+</TabItem>
+</Tabs>
+
+## SSH
+
+Por SSH el hub siempre verifica el servidor. Nunca confía en la primera clave que ve ni recurre a un agente SSH. Confía, en este orden, en:
+
+1. el `known_hosts` del repositorio, si está definido (y en nada más);
+2. si no, la clave `known_hosts` del ConfigMap `proacd-ssh-known-hosts` en el namespace del hub, que los administradores rellenan una vez para servidores propios (por ejemplo con `ssh-keyscan -t ed25519 host`, comprobado contra las huellas que publica el host), más las claves de host de GitHub, GitLab.com y Bitbucket Cloud que vienen con ProaCD.
+
+Un repositorio en un servidor que ninguno de ellos avala se rechaza, con un mensaje que explica cómo arreglarlo.
+
+Leer un repositorio y la estrategia de promoción `Commit` funcionan solo con la clave. La estrategia `PullRequest` necesita además un token de acceso para la API de GitHub o GitLab, que una clave no da; consulta [Pipelines](/es/guides/pipelines/#pull-requests).
+
+## Webhooks: ver un push al instante
+
+Por defecto el hub consulta Git cada 3 minutos. Un webhook hace que un push se vea de inmediato: cada aplicación y pipeline que usa el repositorio consulta Git al instante. Los 3 minutos quedan como red de seguridad.
+
+<Tabs syncKey="mode">
+<TabItem label="Interfaz">
+
+Edita el repositorio y, en la sección **Webhook**, elige **Create webhook**. El hub muestra la **URL de destino** y un **secreto**, **una sola vez**. Copia ambos y añade el webhook en el servidor Git:
+
+- **GitHub**: Settings → Webhooks → Add webhook. Payload URL como se muestra, content type `application/json`, el secreto y solo el evento *push*.
+- **GitLab**: Settings → Webhooks. URL como se muestra, el secreto en *Secret token* y *Push events*.
+
+**Make a new secret** reemplaza el anterior, que deja de funcionar. **Remove webhook** lo desactiva. El hub debe ser accesible desde el servidor Git.
+
+</TabItem>
+<TabItem label="Manifiestos">
+
+Crea un Secret llamado `<repositorio>-webhook` con la clave `secret`, propiedad del Repository (un `ownerReference`), en el mismo namespace:
+
+```bash
+kubectl -n proacd-system create secret generic shop-config-webhook --from-literal=secret=$(openssl rand -hex 32)
+```
+
+Después configura el servidor Git con la dirección `https://<hub>/api/v1/webhooks/proacd-system/shop-config` y el mismo secreto. El hub comprueba la firma (`X-Hub-Signature-256` en GitHub) o el token (`X-Gitlab-Token` en GitLab). Los pings y los eventos que no son push se responden y se ignoran.
+
+La dirección no requiere inicio de sesión, así que el hub debe ser accesible desde el servidor Git. Un repositorio sin webhook responde 404, igual que uno que no existe.
+
+</TabItem>
+</Tabs>

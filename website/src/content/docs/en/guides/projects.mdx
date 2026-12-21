@@ -1,0 +1,61 @@
+---
+title: Projects
+description: The boundary that says what a team may deploy, and where.
+sidebar:
+  order: 2
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+A project is a tenant. It decides **which repositories** its applications may use, **which clusters and namespaces** they may deploy to, **which cluster-scoped kinds** (such as `ClusterRole`) they may create, and **which groups** may do what. The hub creates a namespace `proj-<name>` for each project, where its environments, pipelines and applications live. A project name can have at most 58 characters, and a namespace of that name that ProaCD did not create is never taken over.
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+Open **Projects → New project** (administrators of the hub).
+
+- **General**: the name, a description, an icon and a color. The icon is an emoji picked from a list, or the address of an image (nothing is uploaded). The browser of each user loads that image from its host, so prefer one hosted by your organization.
+- **Repositories**: choose the repositories applications may deploy from. *All (\*)* allows every repository.
+- **Destinations**: choose the cluster and type a namespace (or `*` for any). One cluster and one namespace per row; add as many rows as you need.
+- **Roles**: see [Users, groups and permissions](/en/guides/users-and-permissions/).
+
+Administrators of a project can change its description, look and roles. Repositories, destinations and cluster resources are for administrators of the hub only. A project cannot be deleted while applications, environments or pipelines still use it.
+
+Open a project to see its tabs: an overview, its **Environments**, and its **Pipelines**.
+
+</TabItem>
+<TabItem label="Manifests">
+
+Projects live in the hub namespace.
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Project
+metadata:
+  name: shop
+  namespace: proacd-system
+spec:
+  description: Online shop platform
+  sourceRepositories: [shop-config]        # "*" allows every repository
+  destinations:
+    - {cluster: dev, namespace: "*"}
+    - {cluster: prod, namespace: "*"}
+  clusterResources: [ClusterRole]          # cluster-scoped kinds allowed; "*" allows all. Default: none
+  display:
+    icon: "🛍️"                              # up to 16 characters
+    iconURL: https://example.com/shop.png  # https only; replaces the icon when it loads
+    color: "#f26b3a"
+  roles:
+    - name: developer
+      groups: [shop-devs]
+      permissions: [view, sync, promote]
+```
+
+Without `clusterResources`, an application cannot create cluster-scoped kinds, except a `Namespace` that matches one of the destinations.
+
+</TabItem>
+</Tabs>
+
+## What the project enforces
+
+The controller checks the project every time it reconciles an application. An application that uses a repository, cluster or namespace the project does not allow is not synced and reports `ProjectDenied`. An application or pipeline outside the namespace `proj-<project>` is refused, so whoever may create things in `proj-shop` is whoever the project `shop` trusts.

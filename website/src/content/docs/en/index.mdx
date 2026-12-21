@@ -1,0 +1,33 @@
+---
+title: ProaCD
+description: GitOps with environment promotion built in.
+template: splash
+hero:
+  tagline: GitOps for Kubernetes with environment promotion built in. A hub reads Git and decides what each cluster should run; a small agent in every cluster applies it.
+  image:
+    file: ../../../assets/logo.png
+  actions:
+    - text: Install ProaCD
+      link: /en/getting-started/install/
+      icon: right-arrow
+    - text: What is ProaCD?
+      link: /en/getting-started/introduction/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="Sync from Git" icon="seti:git">
+    Plain YAML, Helm and Kustomize, with prune and self-heal. Every application explains why it is out of sync.
+  </Card>
+  <Card title="Promotion between environments" icon="right-arrow">
+    Dev, staging and production as a pipeline: approvals by group, health gates, a wait time before production, and a pull request when you want one.
+  </Card>
+  <Card title="No cluster credentials in the hub" icon="approve-check">
+    The agent in each cluster dials the hub. A cluster needs outbound access only, and the hub never holds its credentials.
+  </Card>
+  <Card title="UI or manifests, your choice" icon="laptop">
+    Everything can be done in the web UI, with the `proa` command line, or with plain Kubernetes manifests kept in Git. This documentation shows both.
+  </Card>
+</CardGrid>

@@ -1,0 +1,115 @@
+---
+title: Your first application
+description: From an empty hub to a synced application, in the UI or with manifests.
+sidebar:
+  order: 3
+---
+
+import { Tabs, TabItem, Steps } from '@astrojs/starlight/components';
+
+This walk-through deploys one application from a Git repository to the cluster the hub runs in (`in-cluster`). It assumes you [installed the hub](/en/getting-started/install/) and can sign in. Choose how you want to do it; the choice is remembered in the other guides.
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+<Steps>
+
+1. **Create a repository.** Open **Repositories → New repository**. Give it a name (`shop-config`) and the address of your Git repository. For a private repository over HTTPS, paste an access token; over SSH, paste a private key. See [Repositories](/en/guides/repositories/).
+
+2. **Create a project.** Open **Projects → New project**. Name it `shop`. In **Repositories** choose `shop-config` (or *All*), and in **Destinations** choose the cluster `in-cluster` and the namespace `*` (any). Save.
+
+3. **Create an environment.** Open the project, tab **Environments → New environment**. Name it `dev`, with the cluster `in-cluster` and the namespace `shop-dev`.
+
+4. **Create the application.** Open **Applications → New application**. Choose the project `shop`, the repository, the path inside it (for example `apps/api/overlays/dev`), the revision (`main`) and the environment `dev`. Turn on automatic sync with prune and self-heal if you want Git to be the only source of truth.
+
+5. **Watch it sync.** The application appears in the list. Open it to see the resource tree, why it is out of sync, and the **Sync** button.
+
+</Steps>
+
+</TabItem>
+<TabItem label="Manifests">
+
+Resources the whole hub shares go to the hub namespace, `proacd-system`. What belongs to a project goes to its own namespace, `proj-<project>`, which the hub creates when you create the project, so apply in this order and wait for the namespace.
+
+<Steps>
+
+1. **The repository** (and, for a private one, its credentials):
+
+   ```yaml
+   apiVersion: gitops.proacd.io/v1alpha1
+   kind: Repository
+   metadata:
+     name: shop-config
+     namespace: proacd-system
+   spec:
+     url: https://github.com/acme/shop-config.git
+     # secretRef: {name: shop-config-token}   # a Secret with the keys username and token (or password)
+   ```
+
+2. **The project**:
+
+   ```yaml
+   apiVersion: gitops.proacd.io/v1alpha1
+   kind: Project
+   metadata:
+     name: shop
+     namespace: proacd-system
+   spec:
+     description: Online shop
+     sourceRepositories: [shop-config]
+     destinations:
+       - cluster: in-cluster
+         namespace: "*"
+   ```
+
+   ```bash
+   kubectl wait --for=create namespace/proj-shop
+   ```
+
+3. **The environment and the application**, in the namespace of the project:
+
+   ```yaml
+   apiVersion: gitops.proacd.io/v1alpha1
+   kind: Environment
+   metadata:
+     name: dev
+     namespace: proj-shop
+   spec:
+     project: shop
+     cluster: in-cluster
+     namespace: shop-dev
+   ---
+   apiVersion: gitops.proacd.io/v1alpha1
+   kind: Application
+   metadata:
+     name: shop-api-dev
+     namespace: proj-shop
+   spec:
+     project: shop
+     source:
+       repository: shop-config
+       path: apps/api/overlays/dev
+       targetRevision: main
+     environment: dev
+     syncPolicy:
+       automated: {prune: true, selfHeal: true}
+       createNamespace: true
+   ```
+
+4. **Watch it sync**:
+
+   ```bash
+   kubectl -n proj-shop get applications
+   proa app get shop-api-dev
+   ```
+
+</Steps>
+
+</TabItem>
+</Tabs>
+
+## What next
+
+- Give your team access: [Users, groups and permissions](/en/guides/users-and-permissions/).
+- Add `stg` and `prod` and promote between them: [Pipelines](/en/guides/pipelines/).
+- Deploy to other clusters: [Clusters and agents](/en/guides/clusters/).

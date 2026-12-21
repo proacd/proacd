@@ -1,0 +1,129 @@
+---
+title: Pipelines and promotion
+description: Move a change from dev to stg to prod with approvals, health gates and wait times.
+sidebar:
+  order: 7
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+A pipeline moves a change through an ordered list of **stages**, each tied to an **environment**. It works on files in Git: when the stage before is healthy, the pipeline copies what changed into the folder (or file) of the next stage, as a commit or a pull request. The application of that environment then syncs it as usual.
+
+## Layouts
+
+- **`Directory`** (default): each stage has a **folder** (its `path`). The listed `files` (for example `image.yaml`) are copied from the folder of one stage to the next. Everything else in a folder (replicas, host names) stays as each environment sets it.
+- **`File`**: each stage has **one file** (for example `charts/shop/values-dev.yaml`), copied whole to the file of the next stage. Meant for Helm values. There is no `files` list.
+
+## Strategies
+
+- **`Commit`**: the pipeline commits straight to the branch.
+- **`PullRequest`**: the pipeline pushes the branch `proacd/<pipeline>/<stage>-<proposal>` and opens a pull request (GitHub) or merge request (GitLab) from it, and follows it. It shows the address, never opens a second one for the same change, and reports one closed without merging. Merging it makes the target stage deploy the change.
+
+## Create a pipeline
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+Open the project, tab **Pipelines → New pipeline** (administrators of the project).
+
+- **Repository** and **branch**, **strategy** and **layout** (with the **files** to promote).
+- **Stages**, in order. For each: the **environment** (pick one, or create it from there), the **path** inside the repository, an optional **approval** (required, and which groups), and an optional **wait** (a number and hours or days; the first stage has none). Stages can be moved and removed.
+- For the `PullRequest` strategy, the **token of the Git host**, see below.
+
+The hub checks what a form cannot: the repository and the clusters exist and the project allows them, paths and environments are not repeated, and every environment belongs to the project.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: shop-api
+  namespace: proj-shop
+spec:
+  project: shop
+  repository: shop-config
+  branch: main
+  layout: Directory
+  files: [image.yaml]
+  strategy: Commit              # or PullRequest
+  # paused: true                # freezes every promotion
+  stages:
+    - name: dev
+      environment: dev
+      path: environments/dev
+      requireHealthy: true
+    - name: stg
+      environment: stg
+      path: environments/stg
+      requireHealthy: true
+    - name: prod
+      environment: prod
+      path: environments/prod
+      requireHealthy: true
+      promoteAfter: 72h         # soak time in the previous stage
+      approval:
+        required: true
+        groups: [shop-release]
+```
+
+</TabItem>
+</Tabs>
+
+## Approvals
+
+A stage with `approval.required` waits in the phase `WaitingApproval`. Someone with the `approve` permission on its environment, and in one of its `approval.groups` when it lists any, approves it. **An approval names the exact proposal that was reviewed**, so it stops being valid if the files change. The approver is written in the commit message (`Approved-by:`).
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+The **Pipelines** page shows each pipeline stage by stage. A stage that waits shows what differs and an **Approve** button.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```bash
+proa pipeline get shop-api
+proa pipeline approve shop-api prod          # shows the pending change and asks first
+proa pipeline approve shop-api prod --proposal 3f2a9c1d8b7e -y   # a change you already reviewed
+```
+
+Approvals cannot be forged with `kubectl`: a `ValidatingAdmissionPolicy` rejects any edit of the `approve.gitops.proacd.io/*`, `approver.gitops.proacd.io/*` and `promote.gitops.proacd.io/*` annotations that does not come from the hub itself.
+
+</TabItem>
+</Tabs>
+
+## Waiting before a promotion
+
+`promoteAfter: 72h` on a stage means that what was promoted into the previous stage must have been **healthy there that long** (a soak time) before it moves on. The wait is of one exact change: it starts when the previous stage runs that change and is healthy, and starts again if the change is replaced or the previous stage stops being healthy. When it ends, the promotion goes on as usual, so an approval, if required, is still asked for.
+
+The stage shows `Scheduled`, with a countdown. People with the `promote` permission can **skip the wait** (**Promote now** in the UI, or `proa pipeline promote shop-api prod`), and can **pause** the whole pipeline (`proa pipeline pause shop-api`, `resume`): while it is paused nothing is promoted and applications keep syncing. Pausing takes `promote` on the whole project.
+
+## Pull requests
+
+With `PullRequest`, the hub needs an access token of the Git host. By default it uses the token of the repository. A repository that uses an SSH key has none, so the pipeline can keep its **own token**.
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+In the pipeline form, with the `PullRequest` strategy, fill **Token of the Git host**. The hub keeps it in a Secret and never shows it again; the field says when one is saved, and you can replace it or tick **Remove the saved token**.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```yaml
+spec:
+  strategy: PullRequest
+  pullRequest:
+    secretRef: {name: shop-api-pull-request}   # a Secret of this namespace with the key "token"
+```
+
+</TabItem>
+</Tabs>
+
+The repository needs its `provider` set. The token must be allowed to push branches and open pull requests: for GitLab a project access token with the `api` scope, for GitHub a token with `repo` access. The pipeline reports `PullRequestTokenNotFound` when its Secret is missing.
+
+## Phases of a stage
+
+`Idle` (nothing to do yet), `Healthy` (up to date and healthy), `Promoting` (a commit or pull request is in progress), `WaitingApproval`, `Scheduled` (waiting for its time) and `Failed`. A paused pipeline says so in the message of its stages. A complete example that runs on kind, with a GitLab merge request, is in `examples/nginx` of the repository.

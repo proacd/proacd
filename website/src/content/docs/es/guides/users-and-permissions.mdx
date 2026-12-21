@@ -1,0 +1,100 @@
+---
+title: Usuarios, grupos y permisos
+description: "Quién puede iniciar sesión y qué puede hacer cada persona."
+sidebar:
+  order: 1
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+ProaCD comprueba tres cosas en cada acción: **quién** es la persona, **a qué grupos** pertenece y **qué permiten los roles del proyecto** a esos grupos. Los roles viven en el proyecto, así que un mismo grupo puede ser desarrollador en un proyecto y no tener acceso en otro.
+
+## Permisos
+
+| Permiso | Permite |
+| --- | --- |
+| `view` | Ver el proyecto, sus aplicaciones, entornos y pipelines. Cualquier otro permiso lo incluye. |
+| `sync` | Sincronizar una aplicación a mano. |
+| `promote` | Saltarse la espera de una promoción programada, y pausar o reanudar un pipeline. |
+| `approve` | Aprobar una promoción que lo requiera. |
+| `admin` | Todo lo anterior, más gestionar las aplicaciones, entornos y pipelines del proyecto. |
+
+Un rol puede limitarse a algunos entornos. Un rol limitado a `shop-dev` concede sus permisos solo en ese entorno; un rol sin entornos los concede en todos. Los grupos indicados en el flag del hub `--admin-groups`, y el grupo `proacd-admins`, tienen todos los permisos en todos los proyectos.
+
+## Usuarios
+
+El hub inicia sesión a las personas con recursos `User`, cada uno con un nombre de usuario y una contraseña. (También se puede usar un proveedor de identidad OIDC, consulta la [configuración](/es/reference/configuration/).)
+
+<Tabs syncKey="mode">
+<TabItem label="Interfaz">
+
+Abre **Users** (solo administradores del hub).
+
+- **New user**: un nombre de usuario, un nombre para mostrar, un correo y los grupos. Deja la contraseña vacía y el hub genera una y la muestra **una sola vez**, en la respuesta. Cópiala en ese momento.
+- **Groups** es un selector que lista los grupos existentes y permite elegir varios, o escribir un nombre nuevo.
+- **Edit** cambia el nombre, el correo y los grupos. **Disable** bloquea el inicio de sesión sin eliminar. **Reset password** genera una nueva.
+- Cambiar una contraseña, deshabilitar o eliminar un usuario cierra sus sesiones al instante. El hub se niega a deshabilitar, eliminar o quitar los grupos de administrador a quien hace el cambio, para que nadie se bloquee a sí mismo.
+
+Abre **Groups** para ver cada grupo con sus miembros y lo que puede hacer en cada proyecto. Definir allí el acceso de un grupo escribe un rol con ese nombre en cada proyecto.
+
+</TabItem>
+<TabItem label="Manifiestos">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: User
+metadata:
+  name: dana                  # el nombre de usuario
+  namespace: proacd-system
+spec:
+  displayName: Dana Developer
+  email: dana@example.com
+  groups: [shop-devs]         # se compara con los grupos de los roles del proyecto
+  # passwordSecretRef: {name: dana-pw, key: password}   # trae la tuya, mínimo 8 caracteres
+  # disabled: true
+```
+
+ProaCD crea la contraseña por ti, una cadena aleatoria de 24 caracteres, en el Secret `<nombre>-password` junto al User:
+
+```bash
+kubectl -n proacd-system get secret dana-password -o jsonpath='{.data.password}' | base64 -d
+```
+
+Para elegirla tú, crea un Secret y apunta `passwordSecretRef` a él. Los grupos se leen del `User` en cada petición, así que un cambio de grupos se aplica sin volver a iniciar sesión.
+
+</TabItem>
+</Tabs>
+
+## Dar acceso de un grupo a un proyecto
+
+<Tabs syncKey="mode">
+<TabItem label="Interfaz">
+
+Abre el proyecto y edítalo, en el área **Roles** (administradores del proyecto o del hub). Añade un rol con un nombre, uno o más grupos, uno o más permisos y, opcionalmente, los entornos a los que se limita. Un rol necesita un nombre único, al menos un grupo y al menos un permiso.
+
+</TabItem>
+<TabItem label="Manifiestos">
+
+```yaml
+spec:
+  roles:
+    - name: developer
+      groups: [shop-devs]
+      permissions: [view, sync, promote]
+      environments: [dev, stg]      # nombres de recursos Environment; vacío significa todos
+    - name: release-manager
+      groups: [shop-release]
+      permissions: [view, promote, approve]
+      environments: [prod]
+```
+
+</TabItem>
+</Tabs>
+
+## El primer administrador
+
+Una instalación nueva no tiene usuarios, así que el hub crea **`admin`**, en el grupo `proacd-admins`, con una contraseña generada en el Secret `admin-password`. Solo se crea cuando no existe ningún `User`, por lo que eliminarlo después es definitivo. Crea tus propios administradores y retira `admin`.
+
+## Sesiones y límites
+
+Una sesión dura 12 horas (`--session-ttl`). Tras cinco contraseñas incorrectas para un usuario, ese nombre espera un minuto. Sirve el hub con TLS: la contraseña viaja una vez, en la petición de inicio de sesión.

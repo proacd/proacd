@@ -1,0 +1,95 @@
+---
+title: Aplicações
+description: "O que implantar, para onde e como se mantém sincronizado."
+sidebar:
+  order: 6
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Uma aplicação implanta **um caminho de um repositório** em um destino. O ProaCD renderiza o caminho, compara o resultado com o cluster e, quando a política de sincronização manda, aplica a diferença.
+
+## Como o caminho é renderizado
+
+O renderizador é detectado pelos arquivos do caminho, ou definido com `source.type`:
+
+| Tipo | Quando | Observações |
+| --- | --- | --- |
+| `Directory` | arquivos YAML ou JSON puros | todos os arquivos do diretório, recursivamente |
+| `Kustomize` | existe um `kustomization.yaml` | montado como `kustomize build` |
+| `Helm` | existe um `Chart.yaml` | renderizado contra o **cluster de destino**, então `kubeVersion` e `.Capabilities.APIVersions` do chart enxergam esse cluster. Arquivos de valores: `source.helm.valueFiles`. Faça commit do diretório `charts/` se o chart tiver dependências |
+
+## Para onde vai
+
+Um **ambiente** (recomendado), ou um **cluster e um namespace** escritos à mão. Com um ambiente, o cluster e o namespace vêm dele e o acompanham se ele mudar.
+
+## Criar uma aplicação
+
+<Tabs syncKey="mode">
+<TabItem label="Interface">
+
+Abra **Applications → New application** (administradores do projeto).
+
+1. Escolha o **projeto** e depois o **repositório** (a lista mostra o que o projeto permite).
+2. Digite o **caminho** e a **revisão** (um branch, uma tag ou um commit; `HEAD` por padrão).
+3. **Como aplicar**: detectar automaticamente, ou escolher Directory, Helm (com arquivos de valores) ou Kustomize.
+4. **Destino**: escolha um **ambiente**, ou um cluster e um namespace.
+5. **Política de sincronização**: sincronização automática com **prune** e **self-heal**, e **create namespace**.
+
+A página Applications lista todas as aplicações com sincronização e saúde, agrupadas por projeto se você quiser (o ícone ao lado da busca). As não saudáveis vêm primeiro e você pode mudar a ordem pelo ícone de ordenação. Cada projeto mostra 12 por vez com um botão *mostrar mais*, pode ser recolhido, e os projetos podem ser reordenados arrastando (salvo no seu navegador).
+
+Abra uma aplicação para ver a **árvore de recursos** (Deployment → ReplicaSet → Pod, com saúde e uma linha de status de cada um), por que ela está **fora de sincronia** e o botão **Sync**.
+
+</TabItem>
+<TabItem label="Manifestos">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-api-dev
+  namespace: proj-shop          # o namespace do projeto
+spec:
+  project: shop
+  source:
+    repository: shop-config
+    path: apps/api/overlays/dev
+    targetRevision: main        # branch, tag ou commit; padrão HEAD
+    # type: Helm                # força o renderizador
+    # helm: {releaseName: api, valueFiles: [values-dev.yaml]}
+  environment: dev              # ou: destination: {cluster: dev, namespace: shop}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    createNamespace: true
+  deletionPolicy: Orphan        # Delete remove o que foi implantado quando a Application é excluída
+```
+
+```bash
+kubectl -n proj-shop get applications
+proa app get shop-api-dev        # inclui por que está fora de sincronia
+```
+
+</TabItem>
+</Tabs>
+
+## Sincronização
+
+- **Manual** (sem `automated`): a aplicação mostra `OutOfSync` e você sincroniza com o botão **Sync**, `proa app sync NOME` ou a API.
+- **Automática**: uma nova revisão no Git é aplicada sozinha. **Prune** exclui objetos que saíram do Git. **Self-heal** devolve o que alguém alterou no cluster; sem ele, o desvio é informado mas não revertido.
+- Uma sincronização manual é aplicada mesmo quando nada difere, o que confirma o estado e registra quando aconteceu.
+
+As sincronizações são verificadas a cada 3 minutos, e na hora quando um [webhook](/pt-br/guides/repositories/#webhooks-veja-um-push-na-hora) avisa o hub de um push. Uma aplicação que ainda está em rollout é verificada a cada 15 segundos.
+
+## Saúde e status
+
+| Sync | Significado |
+| --- | --- |
+| `Synced` | o cluster corresponde ao Git |
+| `OutOfSync` | difere; o motivo lista os campos |
+| `Unknown` | o cluster não pode ser acessado ou a origem não pode ser lida |
+
+A saúde é a pior entre seus objetos: `Healthy`, `Progressing`, `Degraded` ou `Missing`. O ProaCD avalia Deployments, StatefulSets, DaemonSets, ReplicaSets, Pods, Jobs, PVCs e os objetos do External Secrets (pela condição Ready). As `conditions` da aplicação dizem por que uma reconciliação falhou (`ProjectDenied`, `RepositoryNotFound`, `FetchFailed`, `ClusterUnavailable`, ...).
+
+## Excluir
+
+Com `deletionPolicy: Orphan` (o padrão), excluir a Application deixa o que ela implantou. Com `Delete`, a Application fica retida até o hub excluir seus recursos, o que exige que o cluster esteja acessível. Se o cluster sumiu de vez, remova à mão o finalizer `gitops.proacd.io/resources`. Um namespace criado por `createNamespace` nunca é removido.

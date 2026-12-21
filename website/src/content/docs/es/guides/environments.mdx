@@ -1,0 +1,37 @@
+---
+title: Entornos
+description: "Un lugar con nombre donde desplegar: un clúster y un namespace."
+sidebar:
+  order: 5
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Un entorno da un nombre (`dev`, `stg`, `prod`) a un clúster y un namespace, dentro de un proyecto. Las aplicaciones y las etapas de un pipeline se refieren al entorno, no al clúster, así que **mover un entorno a otro clúster mueve sus aplicaciones con él**: el controlador sigue al entorno. Como los entornos pertenecen al namespace del proyecto, dos proyectos pueden tener cada uno su `dev`.
+
+<Tabs syncKey="mode">
+<TabItem label="Interfaz">
+
+Abre el proyecto, pestaña **Environments → New environment** (administradores del proyecto o del hub). Elige el **clúster** de la lista de clústeres, escribe el **namespace** y guarda. El entorno también se puede crear desde el formulario del pipeline, cuando notas que una etapa lo necesita.
+
+Un entorno que un pipeline todavía usa no se puede eliminar. Su proyecto no puede cambiar.
+
+</TabItem>
+<TabItem label="Manifiestos">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Environment
+metadata:
+  name: dev
+  namespace: proj-shop     # el namespace del proyecto
+spec:
+  project: shop
+  cluster: dev
+  namespace: shop-dev
+```
+
+</TabItem>
+</Tabs>
+
+El proyecto debe permitir el clúster y el namespace en sus destinos, y el clúster debe existir (`in-cluster` siempre existe). Un pipeline o una aplicación no pueden usar un entorno de otro proyecto.

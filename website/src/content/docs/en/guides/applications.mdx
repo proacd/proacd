@@ -1,0 +1,95 @@
+---
+title: Applications
+description: What to deploy, where to, and how it stays in sync.
+sidebar:
+  order: 6
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+An application deploys **one path of a repository** to a destination. ProaCD renders the path, compares the result with the cluster and, when the sync policy says so, applies the difference.
+
+## How the path is rendered
+
+The renderer is detected from the files in the path, or set with `source.type`:
+
+| Type | When | Notes |
+| --- | --- | --- |
+| `Directory` | plain YAML or JSON files | all files of the directory, recursively |
+| `Kustomize` | a `kustomization.yaml` is there | built like `kustomize build` |
+| `Helm` | a `Chart.yaml` is there | rendered against the **target cluster**, so a chart's `kubeVersion` and `.Capabilities.APIVersions` see that cluster. Value files: `source.helm.valueFiles`. Commit the `charts/` directory if the chart has dependencies |
+
+## Where it goes
+
+Either an **environment** (recommended), or a **cluster and namespace** written by hand. With an environment, the cluster and namespace come from it and follow it if it moves.
+
+## Create an application
+
+<Tabs syncKey="mode">
+<TabItem label="UI">
+
+Open **Applications → New application** (administrators of the project).
+
+1. Choose the **project**, then the **repository** (the list shows what the project allows).
+2. Type the **path** and the **revision** (a branch, a tag or a commit; `HEAD` by default).
+3. **How to apply**: detect automatically, or choose Directory, Helm (with value files) or Kustomize.
+4. **Destination**: pick an **environment**, or choose a cluster and a namespace.
+5. **Sync policy**: automatic sync with **prune** and **self-heal**, and **create namespace**.
+
+The Applications page lists every application with its sync and health, grouped by project if you wish (the icon beside the search). Unhealthy ones come first, and you can change the order with the sort icon. Each project shows 12 at a time with a *show more* button, can be collapsed, and projects can be reordered by dragging (saved in your browser).
+
+Open an application to see the **resource tree** (Deployment → ReplicaSet → Pod, with health and a line of status for each), why it is **out of sync**, and the **Sync** button.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-api-dev
+  namespace: proj-shop          # the namespace of the project
+spec:
+  project: shop
+  source:
+    repository: shop-config
+    path: apps/api/overlays/dev
+    targetRevision: main        # branch, tag or commit; default HEAD
+    # type: Helm                # force the renderer
+    # helm: {releaseName: api, valueFiles: [values-dev.yaml]}
+  environment: dev              # or: destination: {cluster: dev, namespace: shop}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    createNamespace: true
+  deletionPolicy: Orphan        # Delete removes what it deployed when the Application is deleted
+```
+
+```bash
+kubectl -n proj-shop get applications
+proa app get shop-api-dev        # includes why it is out of sync
+```
+
+</TabItem>
+</Tabs>
+
+## Syncing
+
+- **Manual** (no `automated`): the application shows `OutOfSync` and you sync it with the **Sync** button, `proa app sync NAME`, or the API.
+- **Automated**: a new revision in Git is applied on its own. **Prune** deletes objects that left Git. **Self-heal** puts back what someone changed in the cluster; without it, drift is reported but not reverted.
+- A manual sync is applied even when nothing differs, which confirms the state and records when it happened.
+
+Syncs are checked every 3 minutes, and at once when a [webhook](/en/guides/repositories/#webhooks-see-a-push-at-once) tells the hub about a push. An application that is still rolling out is checked every 15 seconds.
+
+## Health and status
+
+| Sync | Meaning |
+| --- | --- |
+| `Synced` | the cluster matches Git |
+| `OutOfSync` | it differs; the reason lists the fields |
+| `Unknown` | the cluster cannot be reached or the source cannot be read |
+
+Health is the worst of its objects: `Healthy`, `Progressing`, `Degraded` or `Missing`. ProaCD judges Deployments, StatefulSets, DaemonSets, ReplicaSets, Pods, Jobs, PVCs and the objects of External Secrets (by their Ready condition). The `conditions` of the application say why a reconcile failed (`ProjectDenied`, `RepositoryNotFound`, `FetchFailed`, `ClusterUnavailable`, ...).
+
+## Deleting
+
+With `deletionPolicy: Orphan` (the default) deleting the Application leaves what it deployed. With `Delete` the Application is held until the hub has deleted its resources, which needs the cluster to be reachable. If the cluster is gone for good, remove the finalizer `gitops.proacd.io/resources` by hand. A namespace made by `createNamespace` is never removed.

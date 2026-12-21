@@ -1,0 +1,129 @@
+---
+title: Pipelines e promoção
+description: "Mova uma mudança de dev para stg e prod com aprovações, exigência de saúde e tempos de espera."
+sidebar:
+  order: 7
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Um pipeline move uma mudança por uma lista ordenada de **etapas**, cada uma ligada a um **ambiente**. Ele trabalha com arquivos no Git: quando a etapa anterior está saudável, o pipeline copia o que mudou para a pasta (ou arquivo) da próxima etapa, como um commit ou um pull request. A aplicação desse ambiente então sincroniza como de costume.
+
+## Layouts
+
+- **`Directory`** (padrão): cada etapa tem uma **pasta** (seu `path`). Os `files` listados (por exemplo `image.yaml`) são copiados da pasta de uma etapa para a da próxima. Todo o resto de uma pasta (réplicas, nomes de host) fica como cada ambiente define.
+- **`File`**: cada etapa tem **um arquivo** (por exemplo `charts/shop/values-dev.yaml`), copiado inteiro para o arquivo da próxima etapa. Pensado para values do Helm. Não há lista `files`.
+
+## Estratégias
+
+- **`Commit`**: o pipeline faz commit direto no branch.
+- **`PullRequest`**: o pipeline envia o branch `proacd/<pipeline>/<etapa>-<proposta>` e abre a partir dele um pull request (GitHub) ou merge request (GitLab), e o acompanha. Mostra o endereço, nunca abre um segundo para a mesma mudança e informa quando um foi fechado sem merge. Fazer o merge leva a etapa de destino a implantar a mudança.
+
+## Criar um pipeline
+
+<Tabs syncKey="mode">
+<TabItem label="Interface">
+
+Abra o projeto, aba **Pipelines → New pipeline** (administradores do projeto).
+
+- **Repositório** e **branch**, **estratégia** e **layout** (com os **arquivos** a promover).
+- **Etapas**, em ordem. Para cada uma: o **ambiente** (escolha um, ou crie a partir dali), o **caminho** dentro do repositório, uma **aprovação** opcional (obrigatória, e quais grupos) e uma **espera** opcional (um número e horas ou dias; a primeira etapa não tem). As etapas podem ser movidas e removidas.
+- Para a estratégia `PullRequest`, o **token do servidor Git**, veja abaixo.
+
+O hub verifica o que um formulário não consegue: que o repositório e os clusters existem e o projeto os permite, que caminhos e ambientes não se repetem e que cada ambiente pertence ao projeto.
+
+</TabItem>
+<TabItem label="Manifestos">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: shop-api
+  namespace: proj-shop
+spec:
+  project: shop
+  repository: shop-config
+  branch: main
+  layout: Directory
+  files: [image.yaml]
+  strategy: Commit              # ou PullRequest
+  # paused: true                # congela todas as promoções
+  stages:
+    - name: dev
+      environment: dev
+      path: environments/dev
+      requireHealthy: true
+    - name: stg
+      environment: stg
+      path: environments/stg
+      requireHealthy: true
+    - name: prod
+      environment: prod
+      path: environments/prod
+      requireHealthy: true
+      promoteAfter: 72h         # tempo de maturação na etapa anterior
+      approval:
+        required: true
+        groups: [shop-release]
+```
+
+</TabItem>
+</Tabs>
+
+## Aprovações
+
+Uma etapa com `approval.required` espera na fase `WaitingApproval`. Quem tem a permissão `approve` no ambiente dela, e está em um dos `approval.groups` quando ela lista algum, aprova. **Uma aprovação nomeia a proposta exata que foi revisada**, então deixa de valer se os arquivos mudarem. O aprovador é escrito na mensagem do commit (`Approved-by:`).
+
+<Tabs syncKey="mode">
+<TabItem label="Interface">
+
+A página **Pipelines** mostra cada pipeline etapa por etapa. Uma etapa que espera mostra o que difere e um botão **Approve**.
+
+</TabItem>
+<TabItem label="Manifestos">
+
+```bash
+proa pipeline get shop-api
+proa pipeline approve shop-api prod          # mostra a mudança pendente e pergunta antes
+proa pipeline approve shop-api prod --proposal 3f2a9c1d8b7e -y   # uma mudança que você já revisou
+```
+
+Aprovações não podem ser forjadas com `kubectl`: uma `ValidatingAdmissionPolicy` rejeita qualquer edição das anotações `approve.gitops.proacd.io/*`, `approver.gitops.proacd.io/*` e `promote.gitops.proacd.io/*` que não venha do próprio hub.
+
+</TabItem>
+</Tabs>
+
+## Esperar antes de uma promoção
+
+`promoteAfter: 72h` em uma etapa significa que o que foi promovido para a etapa anterior precisa ter ficado **saudável lá por esse tempo** (um tempo de maturação) antes de avançar. A espera é de uma mudança exata: começa quando a etapa anterior roda essa mudança e está saudável, e recomeça se a mudança for substituída ou a etapa anterior deixar de ficar saudável. Quando termina, a promoção segue como de costume, então uma aprovação, se exigida, ainda é pedida.
+
+A etapa mostra `Scheduled`, com uma contagem regressiva. Quem tem a permissão `promote` pode **pular a espera** (**Promote now** na interface, ou `proa pipeline promote shop-api prod`) e **pausar** o pipeline inteiro (`proa pipeline pause shop-api`, `resume`): enquanto está pausado nada é promovido e as aplicações continuam sincronizando. Pausar exige `promote` no projeto todo.
+
+## Pull requests
+
+Com `PullRequest`, o hub precisa de um token de acesso do servidor Git. Por padrão ele usa o token do repositório. Um repositório que usa chave SSH não tem um, então o pipeline pode guardar o **seu próprio token**.
+
+<Tabs syncKey="mode">
+<TabItem label="Interface">
+
+No formulário do pipeline, com a estratégia `PullRequest`, preencha **Token do servidor Git**. O hub o guarda em um Secret e nunca o mostra de novo; o campo informa quando há um salvo, e você pode substituí-lo ou marcar **Remove the saved token**.
+
+</TabItem>
+<TabItem label="Manifestos">
+
+```yaml
+spec:
+  strategy: PullRequest
+  pullRequest:
+    secretRef: {name: shop-api-pull-request}   # um Secret deste namespace com a chave "token"
+```
+
+</TabItem>
+</Tabs>
+
+O repositório precisa ter o `provider` definido. O token deve poder enviar branches e abrir pull requests: no GitLab um token de acesso de projeto com o escopo `api`, no GitHub um token com acesso `repo`. O pipeline informa `PullRequestTokenNotFound` quando o Secret dele está faltando.
+
+## Fases de uma etapa
+
+`Idle` (nada a fazer ainda), `Healthy` (em dia e saudável), `Promoting` (um commit ou pull request em andamento), `WaitingApproval`, `Scheduled` (esperando a hora) e `Failed`. Um pipeline pausado informa isso na mensagem das suas etapas. Um exemplo completo que roda no kind, com um merge request do GitLab, está em `examples/nginx` do repositório.
