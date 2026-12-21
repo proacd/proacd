@@ -5,10 +5,23 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/proacd/proacd/internal/engine"
+)
+
+// maxInfo keeps the line next to an object short: the message of a failing store can be a whole paragraph.
+const maxInfo = 120
+
+const (
+	condReady = "Ready"
+	infoReady = "ready"
 )
 
 // info is the short line shown next to an object.
 func info(obj *unstructured.Unstructured) string {
+	if engine.IsExternalSecretsKind(obj) {
+		return readyInfo(obj)
+	}
 	switch obj.GetKind() {
 	case kindDeployment, kindStatefulSet, kindReplicaSet:
 		want, found, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
@@ -65,4 +78,33 @@ func podInfo(obj *unstructured.Unstructured) string {
 		parts = append(parts, fmt.Sprintf("%d restarts", restarts))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// readyInfo says why an object of the External Secrets Operator is or is not ready: what it reports about itself.
+// A secret that failed shows the error, which is what the person needs to fix it.
+func readyInfo(obj *unstructured.Unstructured) string {
+	conds, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	for _, c := range conds {
+		m, _ := c.(map[string]any)
+		if m["type"] != condReady {
+			continue
+		}
+		reason, _ := m["reason"].(string)
+		message, _ := m["message"].(string)
+		switch m["status"] {
+		case "True":
+			return infoReady
+		case "False":
+			return truncate(strings.TrimSpace(reason+": "+message), maxInfo)
+		}
+	}
+	return "not checked yet"
+}
+
+func truncate(s string, n int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) <= n {
+		return string(r)
+	}
+	return string(r[:n-1]) + "…"
 }

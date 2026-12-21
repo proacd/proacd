@@ -107,6 +107,16 @@ func obj(kind string, o map[string]any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: o}
 }
 
+// eso is an object of the External Secrets Operator with its Ready condition; an empty status means it has none.
+func eso(kind, status, reason string) *unstructured.Unstructured {
+	o := obj(kind, map[string]any{"status": map[string]any{}})
+	o.SetAPIVersion("external-secrets.io/v1")
+	if status != "" {
+		_ = unstructured.SetNestedSlice(o.Object, []any{map[string]any{"type": "Ready", "status": status, "reason": reason}}, "status", "conditions")
+	}
+	return o
+}
+
 func TestHealth(t *testing.T) {
 	deploy := func(gen, observed, want, updated, available int64) *unstructured.Unstructured {
 		u := obj("Deployment", map[string]any{
@@ -147,6 +157,11 @@ func TestHealth(t *testing.T) {
 		{"job running", obj("Job", map[string]any{"status": map[string]any{}}), Progressing},
 		{"pvc pending", obj("PersistentVolumeClaim", map[string]any{"status": map[string]any{"phase": "Pending"}}), Progressing},
 		{"configmap", obj("ConfigMap", map[string]any{}), Healthy},
+		{"external secret synced", eso("ExternalSecret", "True", "SecretSynced"), Healthy},
+		{"external secret that cannot be read", eso("ExternalSecret", "False", "SecretSyncedError"), Degraded},
+		{"store that cannot sign in", eso("ClusterSecretStore", "False", "InvalidProviderConfig"), Degraded},
+		{"external secret not looked at yet", eso("ExternalSecret", "", ""), Progressing},
+		{"the same kind of another group is not judged", obj("ExternalSecret", map[string]any{"status": map[string]any{"conditions": cond("Ready", "False")}}), Healthy},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

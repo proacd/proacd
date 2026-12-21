@@ -3,6 +3,7 @@ package tree
 import (
 	"context"
 	"maps"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -131,5 +132,33 @@ func TestBuildWithAnUnknownKind(t *testing.T) {
 	nodes, err := Build(context.Background(), target(), []gitopsv1alpha1.ResourceRef{{Group: "example.com", Version: "v1", Kind: "Widget", Namespace: "shop", Name: "w"}})
 	if err != nil || len(nodes) != 1 || nodes[0].Health != "Missing" {
 		t.Fatalf("%+v %v", nodes, err)
+	}
+}
+
+func TestInfoOfExternalSecrets(t *testing.T) {
+	es := func(status, reason, message string) *unstructured.Unstructured {
+		o := &unstructured.Unstructured{Object: map[string]any{}}
+		o.SetAPIVersion("external-secrets.io/v1")
+		o.SetKind("ExternalSecret")
+		if status != "" {
+			_ = unstructured.SetNestedSlice(o.Object, []any{map[string]any{"type": "Ready", "status": status, "reason": reason, "message": message}}, "status", "conditions")
+		}
+		return o
+	}
+	long := strings.Repeat("permission denied ", 20)
+	for name, tc := range map[string]struct {
+		obj  *unstructured.Unstructured
+		want string
+	}{
+		"synced":      {es("True", "SecretSynced", "Secret was synced"), "ready"},
+		"not checked": {es("", "", ""), "not checked yet"},
+		"failed":      {es("False", "SecretSyncedError", "could not get secret data from provider"), "SecretSyncedError: could not get secret data from provider"},
+	} {
+		if got := info(tc.obj); got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+	if got := info(es("False", "SecretSyncedError", long)); len([]rune(got)) > maxInfo || !strings.HasSuffix(got, "…") || strings.Contains(got, "  ") {
+		t.Errorf("a long message is cut: %q", got)
 	}
 }
