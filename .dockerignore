@@ -6,6 +6,10 @@
 !**/*.go
 **/*_test.go
 
+# Re-include what the hub embeds in the binary (go:embed): the charts of the add-ons it installs and the known SSH hosts
+!internal/addons/charts/*.tgz
+!internal/git/known_hosts
+
 # Re-include Go module files
 !go.mod
 !go.sum
