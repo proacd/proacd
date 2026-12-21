@@ -1,5 +1,5 @@
 # Build the web UI
-FROM node:24 AS ui
+FROM node:25 AS ui
 WORKDIR /web
 COPY web/package.json web/yarn.lock ./
 RUN yarn install --frozen-lockfile
