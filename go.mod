@@ -2,6 +2,8 @@ module github.com/proacd/proacd
 
 go 1.27.0
 
+toolchain go1.27.1
+
 require (
 	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
