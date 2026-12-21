@@ -162,6 +162,30 @@ type ResourceRef struct {
 	Name string `json:"name"`
 }
 
+// SyncRecord is one sync of an application.
+type SyncRecord struct {
+	// id numbers the syncs of the application, from 1; a rollback names one by it.
+	// +required
+	ID int64 `json:"id"`
+
+	// revision is what was synced: the commit of the source.
+	// +required
+	Revision string `json:"revision"`
+
+	// syncedAt is when the sync finished.
+	// +required
+	SyncedAt metav1.Time `json:"syncedAt"`
+
+	// trigger is how the sync began: Automated by the policy, Manual by a person, or Rollback.
+	// +kubebuilder:validation:Enum=Automated;Manual;Rollback
+	// +required
+	Trigger string `json:"trigger"`
+
+	// by is who asked for a manual sync or a rollback.
+	// +optional
+	By string `json:"by,omitempty"`
+}
+
 // ApplicationStatus defines the observed state of Application.
 type ApplicationStatus struct {
 	// syncStatus is Synced, OutOfSync or Unknown.
@@ -188,6 +212,12 @@ type ApplicationStatus struct {
 	// outOfSyncReason explains in plain words why the application is OutOfSync.
 	// +optional
 	OutOfSyncReason string `json:"outOfSyncReason,omitempty"`
+
+	// history is the last syncs, newest last, which a rollback can go back to.
+	// +kubebuilder:validation:MaxItems=10
+	// +listType=atomic
+	// +optional
+	History []SyncRecord `json:"history,omitempty"`
 
 	// resources is the inventory of objects applied by the last sync. It is used for pruning.
 	// +optional

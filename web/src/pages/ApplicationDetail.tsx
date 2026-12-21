@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import { ApplicationDialog } from '../components/ApplicationDialog'
 import { Badge } from '../components/Badge'
+import { HistoryPanel } from '../components/HistoryPanel'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
 import { ResourceTree } from '../components/ResourceTree'
@@ -60,6 +61,7 @@ export function ApplicationDetail() {
   const s = a.status ?? {}
   const problems = (s.conditions ?? []).filter((c) => c.status !== 'True')
   const groups = groupByKind(s.resources ?? [])
+  const canSync = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('sync')))
   const canEdit = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('admin')))
 
   return (
@@ -115,6 +117,7 @@ export function ApplicationDetail() {
           </div>
         </section>
       )}
+      <HistoryPanel app={a} canRollback={canSync} />
       {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>
   )

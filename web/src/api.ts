@@ -49,6 +49,8 @@ export const api = {
     call<Application>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`),
   sync: (ns: string, name: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/sync`),
+  rollback: (ns: string, name: string, body: { id: number; pauseAutoSync: boolean }) =>
+    call<void>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/rollback`, body),
   createApplication: (ns: string, name: string, spec: Application['spec']) =>
     call<Application>('POST', `/api/v1/namespaces/${seg(ns)}/applications`, { name, spec }),
   updateApplication: (ns: string, name: string, spec: Application['spec'], resourceVersion?: string) =>
@@ -92,6 +94,11 @@ export const api = {
     call<{ name: string; password?: string }>('POST', `/api/v1/users/${seg(name)}/password`, password ? { password } : undefined),
   tree: async (ns: string, name: string) =>
     (await call<{ nodes: TreeNode[] }>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/tree`)).nodes,
+  /** The YAML of one object of the application, as it is in the cluster. */
+  resource: async (ns: string, name: string, n: TreeNode) => {
+    const q = new URLSearchParams({ group: n.group ?? '', version: n.version, kind: n.kind, namespace: n.namespace ?? '', name: n.name })
+    return (await call<{ yaml: string }>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/resource?${q}`)).yaml
+  },
   groups: async () => (await call<{ items: Group[] }>('GET', '/api/v1/groups')).items,
   saveGroup: (name: string, body: { members: string[]; access: GroupGrant[] }) => call<{ name: string }>('PUT', `/api/v1/groups/${seg(name)}`, body),
   deleteGroup: (name: string) => call<void>('DELETE', `/api/v1/groups/${seg(name)}`),

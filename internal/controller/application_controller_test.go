@@ -44,10 +44,16 @@ import (
 type fakeFetcher struct {
 	files map[string]string
 	sha   string
+	// commits, when it has the revision asked for, serves those files and answers with that revision: an old commit.
+	commits map[string]map[string]string
 }
 
-func (f *fakeFetcher) Fetch(_ context.Context, _ git.Options, _ string, dest string) (string, error) {
-	for name, content := range f.files {
+func (f *fakeFetcher) Fetch(_ context.Context, _ git.Options, revision string, dest string) (string, error) {
+	files, sha := f.files, f.sha
+	if old, ok := f.commits[revision]; ok {
+		files, sha = old, revision
+	}
+	for name, content := range files {
 		p := filepath.Join(dest, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return "", err
@@ -56,7 +62,7 @@ func (f *fakeFetcher) Fetch(_ context.Context, _ git.Options, _ string, dest str
 			return "", err
 		}
 	}
-	return f.sha, nil
+	return sha, nil
 }
 
 func configMap(name, value string) string {
@@ -139,6 +145,18 @@ var _ = Describe("Application Controller", func() {
 				_ = k8sClient.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: n, Namespace: "default"}})
 			}
 		})
+	}
+
+	// ask has the controller see a request for a sync (or a rollback to a revision) from a person.
+	ask := func(e *env, annotation, value string) *gitopsv1alpha1.Application {
+		app := &gitopsv1alpha1.Application{}
+		Expect(k8sClient.Get(ctx, e.app, app)).To(Succeed())
+		app.Annotations = map[string]string{AnnotationSync: "rita"}
+		if annotation == AnnotationRollback {
+			app.Annotations[AnnotationRollback] = value
+		}
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		return reconcileApp(e)
 	}
 
 	automated := func(prune, selfHeal bool) *gitopsv1alpha1.SyncPolicy {
@@ -306,6 +324,104 @@ var _ = Describe("Application Controller", func() {
 		Expect(app.Status.Revision).To(Equal("sha-2"))
 		got, _ := getCM(cm)
 		Expect(got.Data["key"]).To(Equal("two"))
+	})
+
+	Context("history and rollback", func() {
+		// synced makes an application that has synced three revisions of one ConfigMap, with automatic sync off.
+		synced := func() (*env, string, *gitopsv1alpha1.Application) {
+			e := setup(openProject(""))
+			cm := e.id + "-cm"
+			cleanCM(cm)
+			createApp(e, nil)
+			var app *gitopsv1alpha1.Application
+			for i, v := range []string{"one", "two", "three"} {
+				e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, v)}
+				e.fetcher.sha = fmt.Sprintf("sha-%d", i+1)
+				e.fetcher.commits = map[string]map[string]string{}
+				app = ask(e, AnnotationSync, "rita")
+			}
+			e.fetcher.commits = map[string]map[string]string{"sha-1": {"cm.yaml": configMap(cm, "one")}}
+			return e, cm, app
+		}
+
+		It("records each sync with who asked and how", func() {
+			_, _, app := synced()
+			h := app.Status.History
+			Expect(h).To(HaveLen(3))
+			Expect([]string{h[0].Revision, h[1].Revision, h[2].Revision}).To(Equal([]string{"sha-1", "sha-2", "sha-3"}))
+			Expect([]int64{h[0].ID, h[1].ID, h[2].ID}).To(Equal([]int64{1, 2, 3}))
+			Expect(h[2].Trigger).To(Equal("Manual"))
+			Expect(h[2].By).To(Equal("rita"))
+			Expect(h[2].SyncedAt.IsZero()).To(BeFalse())
+		})
+
+		It("keeps only the last ten", func() {
+			e := setup(openProject(""))
+			cm := e.id + "-cm"
+			cleanCM(cm)
+			createApp(e, nil)
+			var app *gitopsv1alpha1.Application
+			for i := 1; i <= 12; i++ {
+				e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, fmt.Sprintf("v%d", i))}
+				e.fetcher.sha = fmt.Sprintf("sha-%d", i)
+				app = ask(e, AnnotationSync, "rita")
+			}
+			Expect(app.Status.History).To(HaveLen(10))
+			Expect(app.Status.History[0].ID).To(Equal(int64(3)))
+			Expect(app.Status.History[9].ID).To(Equal(int64(12)))
+		})
+
+		It("does not record the syncs of self-heal for the same revision", func() {
+			e := setup(openProject(""))
+			cm := e.id + "-cm"
+			cleanCM(cm)
+			e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "one")}
+			createApp(e, automated(false, true))
+			reconcileApp(e)
+			for range 3 {
+				got, err := getCM(cm)
+				Expect(err).NotTo(HaveOccurred())
+				got.Data["key"] = "changed"
+				Expect(k8sClient.Update(ctx, got)).To(Succeed())
+				reconcileApp(e)
+			}
+			app := reconcileApp(e)
+			Expect(app.Status.History).To(HaveLen(1))
+			Expect(app.Status.History[0].Trigger).To(Equal("Automated"))
+		})
+
+		It("syncs an earlier revision on request, and says the source is somewhere newer", func() {
+			e, cm, app := synced()
+			Expect(app.Status.SourceRevision).To(Equal("sha-3"))
+			app = ask(e, AnnotationRollback, "sha-1")
+
+			got, err := getCM(cm)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got.Data["key"]).To(Equal("one"))
+			Expect(app.Annotations).NotTo(HaveKey(AnnotationRollback))
+			Expect(app.Status.Revision).To(Equal("sha-1"))
+			Expect(app.Status.SourceRevision).To(Equal("sha-3"), "the tip of the source is not the commit that was fetched")
+			Expect(app.Status.SyncStatus).To(Equal("OutOfSync"))
+			Expect(app.Status.OutOfSyncReason).To(ContainSubstring("Rolled back to sha-1"))
+			last := app.Status.History[len(app.Status.History)-1]
+			Expect([]string{last.Trigger, last.Revision, last.By}).To(Equal([]string{"Rollback", "sha-1", "rita"}))
+			Expect(last.ID).To(Equal(int64(4)))
+		})
+
+		It("refuses to roll back while automatic sync is on", func() {
+			e, cm, _ := synced()
+			app := &gitopsv1alpha1.Application{}
+			Expect(k8sClient.Get(ctx, e.app, app)).To(Succeed())
+			app.Spec.SyncPolicy = automated(false, false)
+			Expect(k8sClient.Update(ctx, app)).To(Succeed())
+
+			app = ask(e, AnnotationRollback, "sha-1")
+			Expect(readyCondition(app).Status).To(Equal(metav1.ConditionFalse))
+			Expect(readyCondition(app).Reason).To(Equal("RollbackDenied"))
+			Expect(readyCondition(app).Message).To(ContainSubstring("automatic sync"))
+			got, _ := getCM(cm)
+			Expect(got.Data["key"]).NotTo(Equal("one"))
+		})
 	})
 
 	It("prunes objects that left Git only when prune is on", func() {

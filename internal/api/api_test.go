@@ -483,3 +483,100 @@ func TestPromoteNowAndPause(t *testing.T) {
 		}
 	})
 }
+
+func TestRollback(t *testing.T) {
+	ctx := context.Background()
+	path := func(app string) string { return "/api/v1/namespaces/proj-shop/applications/" + app + "/rollback" }
+	key := types.NamespacedName{Namespace: ns, Name: "web-dev"}
+
+	// prepare gives web-dev a history of two syncs, the second being where it is now.
+	prepare := func(t *testing.T, mutate func(*gitopsv1alpha1.Application)) (*httptest.Server, client.Client) {
+		srv, c := setup(t)
+		var app gitopsv1alpha1.Application
+		if err := c.Get(ctx, key, &app); err != nil {
+			t.Fatal(err)
+		}
+		app.Status.Revision = "sha-2"
+		app.Status.History = []gitopsv1alpha1.SyncRecord{
+			{ID: 1, Revision: "sha-1", Trigger: "Automated", SyncedAt: metav1.Now()},
+			{ID: 2, Revision: "sha-2", Trigger: "Manual", By: "ana@example.com", SyncedAt: metav1.Now()},
+		}
+		if mutate != nil {
+			mutate(&app)
+		}
+		if err := c.Update(ctx, &app); err != nil {
+			t.Fatal(err)
+		}
+		return srv, c
+	}
+	get := func(t *testing.T, c client.Client) gitopsv1alpha1.Application {
+		var app gitopsv1alpha1.Application
+		if err := c.Get(ctx, key, &app); err != nil {
+			t.Fatal(err)
+		}
+		return app
+	}
+	auto := func(a *gitopsv1alpha1.Application) {
+		a.Spec.SyncPolicy = &gitopsv1alpha1.SyncPolicy{Automated: &gitopsv1alpha1.AutomatedSync{SelfHeal: true}}
+	}
+
+	t.Run("who may sync asks for an earlier revision of their application", func(t *testing.T) {
+		srv, c := prepare(t, nil)
+		code, out := call(t, srv, "POST", path("web-dev"), "ana", `{"id":1}`)
+		if code != http.StatusAccepted || out["revision"] != "sha-1" {
+			t.Fatalf("status = %d, %v", code, out)
+		}
+		app := get(t, c)
+		if app.Annotations[controller.AnnotationRollback] != "sha-1" || app.Annotations[controller.AnnotationSync] != "ana@example.com" {
+			t.Errorf("annotations = %v", app.Annotations)
+		}
+	})
+
+	t.Run("those who may not sync it cannot", func(t *testing.T) {
+		srv, c := prepare(t, nil)
+		for name, tc := range map[string]struct{ user, app string }{"a viewer": {"eva", "web-dev"}, "a developer of another environment": {"ana", "web-prod"}, "a stranger": {"zed", "web-dev"}} {
+			if code, _ := call(t, srv, "POST", path(tc.app), tc.user, `{"id":1}`); code != http.StatusForbidden && code != http.StatusNotFound {
+				t.Errorf("%s: status = %d", name, code)
+			}
+		}
+		if _, ok := get(t, c).Annotations[controller.AnnotationRollback]; ok {
+			t.Error("a refused request left an annotation")
+		}
+	})
+
+	t.Run("it needs a sync of the history that is not where the application is", func(t *testing.T) {
+		srv, _ := prepare(t, nil)
+		for name, body := range map[string]string{"no id": `{}`, "an id that does not exist": `{"id":9}`, "the current revision": `{"id":2}`, "an unknown field": `{"id":1,"revision":"x"}`} {
+			if code, _ := call(t, srv, "POST", path("web-dev"), "ana", body); code != http.StatusBadRequest {
+				t.Errorf("%s: status = %d", name, code)
+			}
+		}
+	})
+
+	t.Run("software the hub carries cannot be rolled back", func(t *testing.T) {
+		srv, _ := prepare(t, func(a *gitopsv1alpha1.Application) { a.Spec.Source.Builtin = "external-secrets" })
+		if code, _ := call(t, srv, "POST", path("web-dev"), "admin", `{"id":1}`); code != http.StatusBadRequest {
+			t.Errorf("status = %d", code)
+		}
+	})
+
+	t.Run("automatic sync has to be paused, by an administrator of the project", func(t *testing.T) {
+		srv, c := prepare(t, auto)
+		if code, _ := call(t, srv, "POST", path("web-dev"), "ana", `{"id":1}`); code != http.StatusConflict {
+			t.Errorf("without pausing: status = %d", code)
+		}
+		if code, _ := call(t, srv, "POST", path("web-dev"), "ana", `{"id":1,"pauseAutoSync":true}`); code != http.StatusForbidden {
+			t.Errorf("a developer pausing: status = %d", code)
+		}
+		if app := get(t, c); app.Spec.SyncPolicy == nil || app.Spec.SyncPolicy.Automated == nil {
+			t.Fatal("automatic sync was turned off by requests that were refused")
+		}
+		if code, out := call(t, srv, "POST", path("web-dev"), "admin", `{"id":1,"pauseAutoSync":true}`); code != http.StatusAccepted {
+			t.Fatalf("status = %d, %v", code, out)
+		}
+		app := get(t, c)
+		if app.Spec.SyncPolicy.Automated != nil || app.Annotations[controller.AnnotationRollback] != "sha-1" {
+			t.Errorf("policy = %+v, annotations = %v", app.Spec.SyncPolicy, app.Annotations)
+		}
+	})
+}

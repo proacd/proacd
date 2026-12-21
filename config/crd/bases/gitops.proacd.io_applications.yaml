@@ -225,6 +225,45 @@ spec:
                 description: healthStatus is Healthy, Progressing, Degraded, Missing
                   or Unknown.
                 type: string
+              history:
+                description: history is the last syncs, newest last, which a rollback
+                  can go back to.
+                items:
+                  description: SyncRecord is one sync of an application.
+                  properties:
+                    by:
+                      description: by is who asked for a manual sync or a rollback.
+                      type: string
+                    id:
+                      description: id numbers the syncs of the application, from 1;
+                        a rollback names one by it.
+                      format: int64
+                      type: integer
+                    revision:
+                      description: 'revision is what was synced: the commit of the
+                        source.'
+                      type: string
+                    syncedAt:
+                      description: syncedAt is when the sync finished.
+                      format: date-time
+                      type: string
+                    trigger:
+                      description: 'trigger is how the sync began: Automated by the
+                        policy, Manual by a person, or Rollback.'
+                      enum:
+                      - Automated
+                      - Manual
+                      - Rollback
+                      type: string
+                  required:
+                  - id
+                  - revision
+                  - syncedAt
+                  - trigger
+                  type: object
+                maxItems: 10
+                type: array
+                x-kubernetes-list-type: atomic
               lastSyncedAt:
                 description: lastSyncedAt is the last time a sync finished successfully.
                 format: date-time

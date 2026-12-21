@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -322,8 +324,179 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 			return nil
 		},
 	}
-	app.AddCommand(list, get, syncCmd)
+
+	history := &cobra.Command{
+		Use:   "history NAME",
+		Short: "Show the last syncs of an application, which a rollback can go back to",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			found, err := findApplication(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			a, err := c.Application(cmd.Context(), found.Namespace, found.Name)
+			if err != nil {
+				return err
+			}
+			if f.output == formatJSON {
+				return printJSON(e.Out, a.Status.History)
+			}
+			printHistory(e.Out, a)
+			return nil
+		},
+	}
+
+	var (
+		pause bool
+		yes   bool
+	)
+	rollback := &cobra.Command{
+		Use:   "rollback NAME ID",
+		Short: "Sync an application to an earlier sync of its history",
+		Long: "Syncs the revision of an earlier sync (see 'proa app history'). Git is not changed, so the application\n" +
+			"shows OutOfSync until Git is fixed. Automatic sync would put the newer revision back at once:\n" +
+			"pass --pause-auto-sync to turn it off first (it takes an administrator of the project).",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := strconv.ParseInt(args[1], 10, 64)
+			if err != nil || id < 1 {
+				return fmt.Errorf("%q is not the id of a sync: see 'proa app history %s'", args[1], args[0])
+			}
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			found, err := findApplication(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			a, err := c.Application(cmd.Context(), found.Namespace, found.Name)
+			if err != nil {
+				return err
+			}
+			var to *gitopsv1alpha1.SyncRecord
+			for i := range a.Status.History {
+				if a.Status.History[i].ID == id {
+					to = &a.Status.History[i]
+				}
+			}
+			if to == nil {
+				return fmt.Errorf("%s has no sync %d: see 'proa app history %s'", a.Name, id, a.Name)
+			}
+			_, _ = fmt.Fprintf(e.Out, "Roll back %s/%s from %s to %s (sync %d, %s)\n", a.Namespace, a.Name, shortRevision(a.Status.Revision), shortRevision(to.Revision), to.ID, to.SyncedAt.UTC().Format(time.RFC3339))
+			if pause {
+				_, _ = fmt.Fprintln(e.Out, "Automatic sync will be turned off.")
+			}
+			if !yes && !confirm(e, "Roll back?") {
+				return errors.New("not rolled back")
+			}
+			if err := c.Rollback(cmd.Context(), a.Namespace, a.Name, id, pause); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "Rollback requested for %s/%s\n", a.Namespace, a.Name)
+			return nil
+		},
+	}
+	rollback.Flags().BoolVar(&pause, "pause-auto-sync", false, "Turn automatic sync off first, which a rollback needs when it is on")
+	rollback.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
+
+	var resNamespace string
+	resource := &cobra.Command{
+		Use:     "resource NAME KIND/NAME",
+		Aliases: []string{"manifest"},
+		Short:   "Print the YAML of an object of an application, as it is in the cluster",
+		Long: "Prints the live object, for example 'proa app resource web Deployment/web'. KIND is not case sensitive and can\n" +
+			"be a short name the cluster knows by the kind only (Deployment, Pod, Service). Pods and ReplicaSets that a\n" +
+			"workload created can be read too. The values of a Secret are hidden.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			kind, name, ok := strings.Cut(args[1], "/")
+			if !ok || kind == "" || name == "" {
+				return fmt.Errorf("%q is not KIND/NAME, for example Deployment/web", args[1])
+			}
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			found, err := findApplication(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			nodes, err := c.Tree(cmd.Context(), found.Namespace, found.Name)
+			if err != nil {
+				return err
+			}
+			n, err := pickNode(nodes, kind, name, resNamespace)
+			if err != nil {
+				return err
+			}
+			y, err := c.Resource(cmd.Context(), found.Namespace, found.Name, *n)
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprint(e.Out, y)
+			return nil
+		},
+	}
+	resource.Flags().StringVar(&resNamespace, "resource-namespace", "", "Namespace of the object, when the same KIND/NAME is in more than one")
+
+	app.AddCommand(list, get, syncCmd, history, rollback, resource)
 	return app
+}
+
+// pickNode finds KIND/NAME in the tree of an application.
+func pickNode(nodes []*TreeNode, kind, name, namespace string) (*TreeNode, error) {
+	var found []*TreeNode
+	var walk func([]*TreeNode)
+	walk = func(list []*TreeNode) {
+		for _, n := range list {
+			if strings.EqualFold(n.Kind, kind) && n.Name == name && (namespace == "" || n.Namespace == namespace) {
+				found = append(found, n)
+			}
+			walk(n.Children)
+		}
+	}
+	walk(nodes)
+	switch len(found) {
+	case 0:
+		return nil, fmt.Errorf("the application does not run %s/%s", kind, name)
+	case 1:
+		return found[0], nil
+	}
+	return nil, fmt.Errorf("%d objects are called %s/%s: choose the namespace with --resource-namespace", len(found), kind, name)
+}
+
+// shortRevision is a commit as people say it: seven characters.
+func shortRevision(rev string) string {
+	if len(rev) > 7 {
+		return rev[:7]
+	}
+	return dash(rev)
+}
+
+func printHistory(w io.Writer, a *gitopsv1alpha1.Application) {
+	if len(a.Status.History) == 0 {
+		_, _ = fmt.Fprintln(w, "No syncs yet.")
+		return
+	}
+	tw := table(w)
+	_, _ = fmt.Fprintln(tw, "ID\tREVISION\tWHEN\tTRIGGER\tBY\t")
+	// Newest first, with the sync the application is at marked: the newest one of that revision.
+	current := a.Status.Revision
+	for _, v := range slices.Backward(a.Status.History) {
+		h := v
+		mark := ""
+		if h.Revision == current {
+			mark = "current"
+			current = ""
+		}
+		_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", h.ID, shortRevision(h.Revision), h.SyncedAt.UTC().Format(time.RFC3339), h.Trigger, dash(h.By), mark)
+	}
+	_ = tw.Flush()
 }
 
 func printApplication(w io.Writer, a *gitopsv1alpha1.Application) {

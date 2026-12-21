@@ -17,14 +17,19 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/api"
 	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/controller"
 )
 
 type staticVerifier map[string]auth.Identity
@@ -37,7 +42,10 @@ func (v staticVerifier) Verify(_ context.Context, raw string) (auth.Identity, er
 }
 
 // hub starts the real API handler on a fake Kubernetes client.
-func hub(t *testing.T) *httptest.Server {
+func hub(t *testing.T) *httptest.Server { return hubWith(t, nil) }
+
+// hubWith is hub with a resolver for the clusters of applications, or none.
+func hubWith(t *testing.T, clusters controller.ClusterResolver) *httptest.Server {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := gitopsv1alpha1.AddToScheme(scheme); err != nil {
@@ -55,6 +63,10 @@ func hub(t *testing.T) *httptest.Server {
 		}, Status: gitopsv1alpha1.ApplicationStatus{
 			SyncStatus: "OutOfSync", HealthStatus: "Healthy", Revision: "0123456789abcdef",
 			OutOfSyncReason: "Deployment shop/web: spec.replicas is 2, want 3",
+			History: []gitopsv1alpha1.SyncRecord{
+				{ID: 1, Revision: "aaaaaaa1111111", Trigger: "Automated", SyncedAt: metav1.Time{Time: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}},
+				{ID: 2, Revision: "0123456789abcdef", Trigger: "Manual", By: "ana@example.com", SyncedAt: metav1.Time{Time: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)}},
+			},
 		}},
 		&gitopsv1alpha1.Pipeline{ObjectMeta: inProject("shop"), Spec: gitopsv1alpha1.PipelineSpec{Project: "shop", Stages: []gitopsv1alpha1.Stage{
 			{Name: "dev", Environment: "dev"},
@@ -76,6 +88,7 @@ func hub(t *testing.T) *httptest.Server {
 		Namespace:  "proacd-system",
 		Verifier:   staticVerifier{"tok": {Subject: "1", Email: "ana@example.com", Groups: []string{"team"}}},
 		Authorizer: auth.Authorizer{},
+		Clusters:   clusters,
 	}).Handler())
 	t.Cleanup(srv.Close)
 	return srv
@@ -168,6 +181,36 @@ func TestPromoteAndPause(t *testing.T) {
 	}
 	if out, err = run(t, srv, "tok", "", "pipeline", "resume", "site"); err != nil || !strings.Contains(out, "Resumed site") {
 		t.Errorf("resume: %v\n%s", err, out)
+	}
+}
+
+func TestHistoryAndRollback(t *testing.T) {
+	srv := hub(t)
+
+	out, err := run(t, srv, "tok", "", "app", "history", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "0123456") || !strings.Contains(lines[1], "current") || !strings.Contains(lines[1], "ana@example.com") ||
+		!strings.Contains(lines[2], "aaaaaaa") || strings.Contains(lines[2], "current") {
+		t.Errorf("history is newest first with the current one marked:\n%s", out)
+	}
+
+	if _, err = run(t, srv, "tok", "n\n", "app", "rollback", "web", "1"); err == nil {
+		t.Error("must not roll back when the answer is no")
+	}
+	if _, err = run(t, srv, "tok", "", "app", "rollback", "web", "x", "-y"); err == nil || !strings.Contains(err.Error(), "not the id") {
+		t.Errorf("a bad id: %v", err)
+	}
+	if _, err = run(t, srv, "tok", "", "app", "rollback", "web", "9", "-y"); err == nil || !strings.Contains(err.Error(), "no sync 9") {
+		t.Errorf("an id that is not in the history: %v", err)
+	}
+	if _, err = run(t, srv, "tok", "", "app", "rollback", "web", "2", "-y"); err == nil || !strings.Contains(err.Error(), "already at that revision") {
+		t.Errorf("the current revision: %v", err)
+	}
+	if out, err = run(t, srv, "tok", "y\n", "app", "rollback", "web", "1"); err != nil || !strings.Contains(out, "from 0123456 to aaaaaaa") || !strings.Contains(out, "Rollback requested for proj-shop/web") {
+		t.Errorf("rollback: %v\n%s", err, out)
 	}
 }
 
@@ -470,4 +513,57 @@ func TestImportArgoCD(t *testing.T) {
 			t.Error("a malformed --cluster must fail")
 		}
 	})
+}
+
+type oneCluster struct{ target *controller.TargetCluster }
+
+func (o oneCluster) Resolve(context.Context, string, string) (*controller.TargetCluster, error) {
+	return o.target, nil
+}
+
+func TestAppResource(t *testing.T) {
+	gvk := schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"}
+	mapper := meta.NewDefaultRESTMapper(nil)
+	mapper.Add(gvk, meta.RESTScopeNamespace)
+	m, _ := mapper.RESTMapping(gvk.GroupKind(), gvk.Version)
+	live := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"replicas": int64(3)}}}
+	live.SetGroupVersionKind(gvk)
+	live.SetName("web")
+	live.SetNamespace("shop")
+	target := &controller.TargetCluster{
+		Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{m.Resource: "DeploymentList"}, live),
+		Mapper:  mapper,
+	}
+	srv := hubWith(t, oneCluster{target})
+	// The test application has no resources in its status, so nothing of this cluster is part of it.
+	c := &Client{Server: srv.URL, Token: func(context.Context) (string, error) { return "tok", nil }}
+	if _, err := c.Resource(t.Context(), "proj-shop", "web", TreeNode{Group: "apps", Version: "v1", Kind: "Deployment", Namespace: "shop", Name: "web"}); err == nil {
+		t.Error("an object the application does not run must not be read")
+	}
+	if _, err := run(t, srv, "tok", "", "app", "resource", "web", "web"); err == nil || !strings.Contains(err.Error(), "KIND/NAME") {
+		t.Errorf("a bad reference: %v", err)
+	}
+	if _, err := run(t, srv, "tok", "", "app", "resource", "web", "Deployment/web"); err == nil || !strings.Contains(err.Error(), "does not run") {
+		t.Errorf("an object that is not in the tree: %v", err)
+	}
+}
+
+func TestPickNode(t *testing.T) {
+	tree := []*TreeNode{
+		{Kind: "Deployment", Namespace: "a", Name: "web", Children: []*TreeNode{{Kind: "Pod", Namespace: "a", Name: "web-1"}}},
+		{Kind: "Service", Namespace: "a", Name: "web"},
+		{Kind: "Service", Namespace: "b", Name: "web"},
+	}
+	if n, err := pickNode(tree, "pod", "web-1", ""); err != nil || n.Kind != "Pod" {
+		t.Errorf("a child, by a kind in any case: %v %v", n, err)
+	}
+	if _, err := pickNode(tree, "Service", "web", ""); err == nil || !strings.Contains(err.Error(), "--resource-namespace") {
+		t.Errorf("two objects match: %v", err)
+	}
+	if n, err := pickNode(tree, "Service", "web", "b"); err != nil || n.Namespace != "b" {
+		t.Errorf("the namespace tells them apart: %v %v", n, err)
+	}
+	if _, err := pickNode(tree, "Pod", "nope", ""); err == nil {
+		t.Error("an object that is not there")
+	}
 }

@@ -260,6 +260,8 @@ button, select, input { font: inherit; color: inherit; }
 }
 .list td { padding: 0.85rem 1rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .list tr:last-child td { border-bottom: 0; }
+.history__action { text-align: right; }
+.history .chip { margin-left: 0.4rem; }
 .list tbody tr { cursor: pointer; transition: background 0.1s; }
 .list tbody tr:hover { background: var(--surface-2); }
 .list__name { font-weight: 650; color: var(--ink); }
@@ -662,6 +664,19 @@ button.tree__twist:hover { background: var(--line); color: var(--ink); }
 .tree__ns { font-size: 0.8rem; }
 .tree__info { margin-left: auto; font-size: 0.82rem; text-align: right; }
 .tree__age { flex: none; min-width: 3.4rem; text-align: right; font-size: 0.78rem; }
+button.tree__yaml { flex: none; padding: 0.1rem 0.5rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink-3); font: 600 0.7rem/1.4 var(--font-mono); cursor: pointer; }
+button.tree__yaml:hover, button.tree__yaml:focus-visible { background: var(--line); color: var(--ink); }
+/* The YAML viewer (CodeMirror): colours for the syntax, per theme. */
+.drawer { position: fixed; z-index: 25; top: 0; right: 0; bottom: 0; width: min(40rem, 100%); display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem 1.1rem; background: var(--surface); border-left: 1px solid var(--line-strong); box-shadow: var(--shadow-lg); animation: drawer-in 0.18s ease-out; }
+.drawer__head { display: flex; align-items: center; gap: 0.5rem; }
+.drawer__title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.drawer__title h2 { margin: 0; font-size: 1rem; font-weight: 600; word-break: break-all; }
+.drawer__title .tree__kind { min-width: 0; }
+@keyframes drawer-in { from { transform: translateX(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
+.yamlview { flex: 1; min-height: 0; --y-key: #0b6b8a; --y-str: #14805a; --y-num: #9a6200; --y-kw: #b8243c; --y-com: #6b8591; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); overflow: hidden; }
+:root[data-theme='dark'] .yamlview { --y-key: #6cc4e3; --y-str: #3dd6a0; --y-num: #f2b84b; --y-kw: #ff7b90; --y-com: #7c97a4; }
+.yaml__note { margin: 0; font-size: 0.85rem; }
 @media (max-width: 40rem) { .tree__kind { min-width: 0; } .tree__age { display: none; } }
 @media (prefers-reduced-motion: reduce) { .tree__dot.is-moving, .tree__chev { animation: none; transition: none; } }
 

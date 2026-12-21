@@ -94,6 +94,13 @@
     "moved": "{{project}} agora é o número {{position}} de {{total}}",
     "resetOrder": "Restaurar ordem",
     "treeUnavailable": "Não foi possível ler o estado ao vivo ({{message}}). Mostrando o que a aplicação gerencia.",
+    "yaml": "YAML",
+    "viewYaml": "Ver o YAML de {{kind}} {{name}}",
+    "yamlOf": "YAML de {{kind}} {{name}}",
+    "copyYaml": "Copiar",
+    "yamlCopied": "YAML copiado",
+    "yamlCopyFailed": "Não foi possível copiar o YAML",
+    "secretHidden": "Os valores de um Secret ficam ocultos.",
     "onlyProblems": "Só o que precisa de atenção",
     "expandAll": "Expandir tudo",
     "collapseAll": "Recolher tudo",
@@ -581,5 +588,26 @@
     "secret": "Segredo",
     "once": "Copie agora: ele não será mostrado de novo.",
     "howto": "No GitHub, adicione um webhook com content type application/json e só o evento push. No GitLab, adicione um webhook com esta URL, cole o segredo em Secret token e escolha Push events. O hub precisa ser alcançável pelo host Git."
+  },
+  "history": {
+    "title": "Histórico",
+    "revision": "Revisão",
+    "when": "Quando",
+    "trigger": "Como",
+    "by": "Por",
+    "current": "Atual",
+    "rollback": "Reverter",
+    "rollbackTo": "Reverter para {{revision}}",
+    "rollbackTitle": "Reverter {{name}}",
+    "rollbackText": "Sincronizar {{name}} de {{from}} de volta para {{to}}.",
+    "rollbackNote": "O Git não é alterado, então a aplicação aparece como fora de sincronia até o Git ser corrigido ou um novo sync ser feito.",
+    "pause": "Pausar o sync automático",
+    "pauseHint": "Necessário: com ele ligado, a revisão mais nova seria sincronizada de novo na hora. Só administradores do projeto podem pausá-lo.",
+    "requested": "Rollback de {{name}} para {{revision}} solicitado",
+    "triggers": {
+      "Automated": "Automático",
+      "Manual": "Manual",
+      "Rollback": "Rollback"
+    }
   }
 }

@@ -58,6 +58,9 @@ const (
 	LabelApplicationNamespace = "gitops.proacd.io/application-namespace"
 	// AnnotationSync, set on an Application, requests one sync. The controller removes it.
 	AnnotationSync = "gitops.proacd.io/sync"
+	// AnnotationRollback, set with AnnotationSync on an Application, asks for one sync of an earlier revision of its
+	// source, which must be in its history. The controller removes it.
+	AnnotationRollback = "gitops.proacd.io/rollback"
 	// AnnotationRefresh is set, on an Application or a Pipeline, to the time Git was told to have changed (a webhook).
 	// Changing it wakes the controller, which looks at Git at once; nothing removes it.
 	AnnotationRefresh = "gitops.proacd.io/refresh"
@@ -173,11 +176,12 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	// A sync request is consumed first, so the later status update cannot be
 	// overwritten by the patch response.
-	manual := false
-	if _, ok := app.Annotations[AnnotationSync]; ok {
-		manual = true
+	var sr syncRequest
+	if by, ok := app.Annotations[AnnotationSync]; ok {
+		sr = syncRequest{manual: true, by: by, rollback: app.Annotations[AnnotationRollback]}
 		orig := app.DeepCopy()
 		delete(app.Annotations, AnnotationSync)
+		delete(app.Annotations, AnnotationRollback)
 		if err := r.Patch(ctx, &app, client.MergeFrom(orig)); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -185,7 +189,7 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	next := appResyncInterval
 	cond := metav1.Condition{Type: ConditionReady, ObservedGeneration: app.Generation}
-	if rerr := r.reconcileApp(ctx, &app, manual); rerr != nil {
+	if rerr := r.reconcileApp(ctx, &app, sr); rerr != nil {
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = rerr.Reason
 		cond.Message = rerr.Error()
@@ -277,7 +281,25 @@ func (r *ApplicationReconciler) followEnvironment(ctx context.Context, app *gito
 	return nil
 }
 
-func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1alpha1.Application, manual bool) *reasonError {
+// syncRequest is what someone asked of one reconcile: a sync, and perhaps of an earlier revision.
+type syncRequest struct {
+	manual   bool
+	by       string
+	rollback string
+}
+
+// trigger is how a sync began, as the history says it.
+func (q syncRequest) trigger() string {
+	switch {
+	case q.rollback != "":
+		return triggerRollback
+	case q.manual:
+		return triggerManual
+	}
+	return triggerAutomated
+}
+
+func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1alpha1.Application, req syncRequest) *reasonError {
 	if rerr := r.followEnvironment(ctx, app); rerr != nil {
 		return rerr
 	}
@@ -300,7 +322,14 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 
 	if spec.Source.Builtin != "" {
-		return r.reconcileBuiltin(ctx, app, &project, manual)
+		return r.reconcileBuiltin(ctx, app, &project, req)
+	}
+	if req.rollback != "" {
+		// Automatic sync would put the newer revision back at once, and the person would think the rollback failed.
+		if a := spec.SyncPolicy; a != nil && a.Automated != nil {
+			return fail("RollbackDenied", "turn off automatic sync before rolling back, or it would sync the newer revision again")
+		}
+		spec.Source.TargetRevision = req.rollback
 	}
 
 	// 2. Repository and credentials.
@@ -333,7 +362,10 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	if rerr != nil {
 		return rerr
 	}
-	app.Status.SourceRevision = revision
+	if req.rollback == "" {
+		// A rollback fetches an old commit, which says nothing about the tip of the source.
+		app.Status.SourceRevision = revision
+	}
 
 	// 5. Resolve scopes, apply project rules to every object.
 	items, rerr := prepare(app, &project, target, objs)
@@ -348,8 +380,8 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 
 	// 7. Sync when asked for.
-	if r.shouldSync(app, ev, revision, manual) {
-		if rerr := r.sync(ctx, target, app, items, ev, revision); rerr != nil {
+	if r.shouldSync(app, ev, revision, req.manual) {
+		if rerr := r.sync(ctx, target, app, items, ev, revision, req); rerr != nil {
 			return rerr
 		}
 		ev, err = evaluate(ctx, target, app, items)
@@ -360,13 +392,29 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 
 	// 8. Report.
 	r.report(app, items, ev)
+	if req.rollback != "" {
+		// What was compared is the old revision, so "Synced" would be a lie: the source is somewhere newer.
+		app.Status.SyncStatus = "OutOfSync"
+		app.Status.OutOfSyncReason = fmt.Sprintf("Rolled back to %s; the source is at a newer revision", shortRevision(revision))
+	}
 	return nil
+}
+
+// shortRevision is a commit as people say it.
+func shortRevision(rev string) string {
+	if len(rev) > 7 {
+		return rev[:7]
+	}
+	return rev
 }
 
 // reconcileBuiltin is reconcileApp for software the hub carries: the objects come from the hub itself, at the
 // version it was built with, so there is no repository to read.
-func (r *ApplicationReconciler) reconcileBuiltin(ctx context.Context, app *gitopsv1alpha1.Application, project *gitopsv1alpha1.Project, manual bool) *reasonError {
+func (r *ApplicationReconciler) reconcileBuiltin(ctx context.Context, app *gitopsv1alpha1.Application, project *gitopsv1alpha1.Project, req syncRequest) *reasonError {
 	spec := app.Spec
+	if req.rollback != "" {
+		return fail("RollbackDenied", "software the hub carries has one version: the one of the hub")
+	}
 	if r.Clusters == nil {
 		return fail("ClusterUnavailable", "no cluster resolver configured")
 	}
@@ -389,8 +437,8 @@ func (r *ApplicationReconciler) reconcileBuiltin(ctx context.Context, app *gitop
 	if err != nil {
 		return fail("CompareFailed", "%v", err)
 	}
-	if r.shouldSync(app, ev, revision, manual) {
-		if rerr := r.sync(ctx, target, app, items, ev, revision); rerr != nil {
+	if r.shouldSync(app, ev, revision, req.manual) {
+		if rerr := r.sync(ctx, target, app, items, ev, revision, req); rerr != nil {
 			return rerr
 		}
 		if ev, err = evaluate(ctx, target, app, items); err != nil {
@@ -590,7 +638,7 @@ func (r *ApplicationReconciler) shouldSync(app *gitopsv1alpha1.Application, ev *
 	return revision != app.Status.Revision || auto.Automated.SelfHeal
 }
 
-func (r *ApplicationReconciler) sync(ctx context.Context, target *TargetCluster, app *gitopsv1alpha1.Application, items []item, ev *evaluation, revision string) *reasonError {
+func (r *ApplicationReconciler) sync(ctx context.Context, target *TargetCluster, app *gitopsv1alpha1.Application, items []item, ev *evaluation, revision string, req syncRequest) *reasonError {
 	objs := make([]*unstructured.Unstructured, len(items))
 	for i, it := range items {
 		objs[i] = it.obj
@@ -626,7 +674,36 @@ func (r *ApplicationReconciler) sync(ctx context.Context, target *TargetCluster,
 	app.Status.Resources = refs
 	app.Status.Revision = revision
 	app.Status.LastSyncedAt = &now
+	recordSync(app, revision, req, now)
 	return nil
+}
+
+const (
+	triggerAutomated = "Automated"
+	triggerManual    = "Manual"
+	triggerRollback  = "Rollback"
+	// maxHistory is how many syncs an application remembers.
+	maxHistory = 10
+)
+
+// recordSync adds a sync to the history of the application. The syncs the policy repeats for the same revision
+// (self-heal putting back what someone changed) are not recorded, or they would push the revisions a rollback
+// goes to out of the list.
+func recordSync(app *gitopsv1alpha1.Application, revision string, req syncRequest, at metav1.Time) {
+	h := app.Status.History
+	trigger := req.trigger()
+	if n := len(h); n > 0 && h[n-1].Revision == revision && trigger == triggerAutomated {
+		return
+	}
+	next := int64(1)
+	if n := len(h); n > 0 {
+		next = h[n-1].ID + 1
+	}
+	h = append(h, gitopsv1alpha1.SyncRecord{ID: next, Revision: revision, SyncedAt: at, Trigger: trigger, By: req.by})
+	if len(h) > maxHistory {
+		h = h[len(h)-maxHistory:]
+	}
+	app.Status.History = h
 }
 
 // ensureNamespace creates the destination namespace unless the application brings its own.

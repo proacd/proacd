@@ -94,6 +94,13 @@
     "moved": "{{project}} is now number {{position}} of {{total}}",
     "resetOrder": "Reset order",
     "treeUnavailable": "The live state could not be read ({{message}}). Showing what the application manages.",
+    "yaml": "YAML",
+    "viewYaml": "View the YAML of {{kind}} {{name}}",
+    "yamlOf": "YAML of {{kind}} {{name}}",
+    "copyYaml": "Copy",
+    "yamlCopied": "YAML copied",
+    "yamlCopyFailed": "Could not copy the YAML",
+    "secretHidden": "The values of a Secret are hidden.",
     "onlyProblems": "Only what needs attention",
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
@@ -581,5 +588,26 @@
     "secret": "Secret",
     "once": "Copy it now: it is not shown again.",
     "howto": "On GitHub, add a webhook with content type application/json and only the push event. On GitLab, add a webhook with this URL, paste the secret in Secret token and choose Push events. The hub must be reachable from the Git host."
+  },
+  "history": {
+    "title": "History",
+    "revision": "Revision",
+    "when": "When",
+    "trigger": "How",
+    "by": "By",
+    "current": "Current",
+    "rollback": "Roll back",
+    "rollbackTo": "Roll back to {{revision}}",
+    "rollbackTitle": "Roll back {{name}}",
+    "rollbackText": "Sync {{name}} from {{from}} back to {{to}}.",
+    "rollbackNote": "Git is not changed, so the application shows as out of sync until Git is fixed or a new sync is made.",
+    "pause": "Pause automatic sync",
+    "pauseHint": "Needed: with it on, the newer revision would be synced again at once. Only administrators of the project can pause it.",
+    "requested": "Rollback of {{name}} to {{revision}} requested",
+    "triggers": {
+      "Automated": "Automatic",
+      "Manual": "Manual",
+      "Rollback": "Rollback"
+    }
   }
 }

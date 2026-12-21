@@ -124,6 +124,42 @@ func (c *Client) Sync(ctx context.Context, namespace, name string) error {
 	return c.do(ctx, http.MethodPost, fmt.Sprintf("/api/v1/namespaces/%s/applications/%s/sync", esc(namespace), esc(name)), nil, nil)
 }
 
+// Rollback syncs an application to an earlier sync of its history. With pause, automatic sync is turned off first.
+func (c *Client) Rollback(ctx context.Context, namespace, name string, id int64, pause bool) error {
+	path := fmt.Sprintf("/api/v1/namespaces/%s/applications/%s/rollback", esc(namespace), esc(name))
+	return c.do(ctx, http.MethodPost, path, map[string]any{"id": id, "pauseAutoSync": pause}, nil)
+}
+
+// TreeNode is one object of what an application runs in its cluster.
+type TreeNode struct {
+	Group     string      `json:"group,omitempty"`
+	Version   string      `json:"version"`
+	Kind      string      `json:"kind"`
+	Namespace string      `json:"namespace,omitempty"`
+	Name      string      `json:"name"`
+	Health    string      `json:"health"`
+	Children  []*TreeNode `json:"children,omitempty"`
+}
+
+// Tree reads what an application runs in its cluster, with what the workloads own.
+func (c *Client) Tree(ctx context.Context, namespace, name string) ([]*TreeNode, error) {
+	var out struct {
+		Nodes []*TreeNode `json:"nodes"`
+	}
+	path := fmt.Sprintf("/api/v1/namespaces/%s/applications/%s/tree", esc(namespace), esc(name))
+	return out.Nodes, c.do(ctx, http.MethodGet, path, nil, &out)
+}
+
+// Resource reads the YAML of one object of an application, as it is in the cluster.
+func (c *Client) Resource(ctx context.Context, namespace, name string, n TreeNode) (string, error) {
+	q := url.Values{"group": {n.Group}, "version": {n.Version}, "kind": {n.Kind}, "namespace": {n.Namespace}, "name": {n.Name}}
+	var out struct {
+		YAML string `json:"yaml"`
+	}
+	path := fmt.Sprintf("/api/v1/namespaces/%s/applications/%s/resource?%s", esc(namespace), esc(name), q.Encode())
+	return out.YAML, c.do(ctx, http.MethodGet, path, nil, &out)
+}
+
 // Pipelines lists the pipelines the user may see.
 func (c *Client) Pipelines(ctx context.Context) ([]gitopsv1alpha1.Pipeline, error) {
 	var out struct {

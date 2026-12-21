@@ -25,7 +25,7 @@ export interface Application {
   metadata: Meta
   spec: {
     project: string
-    source: { repository: string; path?: string; targetRevision?: string; type?: 'Directory' | 'Helm' | 'Kustomize'; helm?: { releaseName?: string; valueFiles?: string[] } }
+    source: { repository?: string; builtin?: string; path?: string; targetRevision?: string; type?: 'Directory' | 'Helm' | 'Kustomize'; helm?: { releaseName?: string; valueFiles?: string[] } }
     /** The environment the application is deployed to; the destination is then the one of the environment. */
     environment?: string
     destination: { cluster: string; namespace?: string }
@@ -36,11 +36,22 @@ export interface Application {
     syncStatus?: string
     healthStatus?: string
     revision?: string
+    /** The last syncs, oldest first: a rollback goes back to one of them. */
+    history?: SyncRecord[]
     lastSyncedAt?: string
     outOfSyncReason?: string
     resources?: ResourceRef[]
     conditions?: Condition[]
   }
+}
+
+/** One sync of an application. */
+export interface SyncRecord {
+  id: number
+  revision: string
+  syncedAt: string
+  trigger: 'Automated' | 'Manual' | 'Rollback'
+  by?: string
 }
 
 /** A Repository, as the hub shows it: the credentials themselves are never sent. */

@@ -158,6 +158,17 @@ const clusters: Cluster[] = [
   cluster('edge-sp', 'Edge São Paulo', false, 'v1.31.9', 9000),
 ]
 
+// The first application has a history to roll back through, and automatic sync on, to show what that asks.
+applications[0].spec.syncPolicy = { automated: { selfHeal: true } }
+applications[0].status = {
+  ...applications[0].status,
+  history: [
+    { id: 1, revision: sha('c02d9aa'), syncedAt: ago(9000), trigger: 'Automated' },
+    { id: 2, revision: sha('a91c0e2'), syncedAt: ago(3600), trigger: 'Manual', by: 'rita@acme.dev' },
+    { id: 3, revision: sha('4f6b63d'), syncedAt: ago(240), trigger: 'Automated' },
+  ],
+}
+
 // What the hub finds out by asking each cluster about External Secrets.
 const secretsOf: Record<string, AddonStatus> = {
   'in-cluster': { state: 'Installed', version: 'v0.20.4', managedBy: 'ProaCD' },
@@ -255,6 +266,15 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     }
   }
   if (path === '/api/v1/me') return me
+  const res = /^\/api\/v1\/namespaces\/[^/]+\/applications\/[^/]+\/resource\?(.*)$/.exec(path)
+  if (res) {
+    const q = new URLSearchParams(res[1])
+    const kind = q.get('kind') ?? ''
+    const ns = q.get('namespace') ?? ''
+    const api = q.get('group') ? `${q.get('group')}/${q.get('version')}` : (q.get('version') ?? 'v1')
+    const data = kind === 'Secret' ? 'data:\n  password: <hidden by ProaCD>\n' : ''
+    return { yaml: `apiVersion: ${api}\nkind: ${kind}\nmetadata:\n  name: ${q.get('name')}\n${ns ? `  namespace: ${ns}\n` : ''}${data}` }
+  }
   const tree = /^\/api\/v1\/namespaces\/[^/]+\/applications\/([^/]+)\/tree$/.exec(path)
   if (tree) return demoTree(tree[1])
   if (path === '/api/v1/applications') return { items: applications }
