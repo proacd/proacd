@@ -81,7 +81,38 @@ proa whoami
 
 The Service `proacd-hub` has two ports. `api` (8082) serves the UI, the REST API and the CLI; `agent` (8090) is where agents connect, on the path `/connect`. Both are plain HTTP, so put TLS in front of them: passwords, session tokens and agent tokens travel in requests.
 
-An example with ingress-nginx and cert-manager (adapt the class, the issuer and the host names):
+With the Helm chart, turn the Ingresses on in the values. Both are off by default:
+
+```yaml
+# values.yaml
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  host: proacd.example.com
+  tls:
+    secretName: proacd-tls
+agentIngress:           # only for clusters other than the hub's
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  host: agents.proacd.example.com
+  tls:
+    secretName: proacd-agents-tls
+```
+
+```bash
+helm upgrade --install proacd oci://ghcr.io/proacd/charts/proacd --version 0.1.0 \
+  --namespace proacd-system --create-namespace -f values.yaml
+```
+
+The agents keep one websocket open, so the controller must not close idle connections too early: the two `proxy-*-timeout` annotations do that for ingress-nginx.
+
+Without Helm, create the Ingress yourself. An example with ingress-nginx and cert-manager (adapt the class, the issuer and the host names):
 
 ```yaml
 apiVersion: networking.k8s.io/v1

@@ -193,3 +193,29 @@ networkPolicy:
 ##
 admissionPolicies:
   enabled: true
+
+## Ingress of the UI, the REST API and the CLI (port 8082 of the hub).
+## The hub serves plain HTTP: set tls.secretName, or terminate TLS in front of the Ingress.
+##
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  ## Required when enabled, for example proacd.example.com
+  host: ""
+  tls:
+    secretName: ""
+
+## Ingress of the agents of other clusters (port 8090 of the hub, path /connect). Not needed for in-cluster only.
+## The connection is a long-lived websocket, so raise the timeouts of the controller. With ingress-nginx:
+##   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+##   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+##
+agentIngress:
+  enabled: false
+  className: ""
+  annotations: {}
+  ## Required when enabled, for example agents.proacd.example.com
+  host: ""
+  tls:
+    secretName: ""

@@ -1,0 +1,43 @@
+{{- /* The UI/API and the agents have their own Ingress: they use different ports and usually different hosts. */}}
+{{- range $ingress := list
+      (dict "values" .Values.ingress "name" "ingress" "suffix" "hub" "port" "api" "path" "/")
+      (dict "values" .Values.agentIngress "name" "agentIngress" "suffix" "agents" "port" "agent" "path" "/connect") }}
+{{- if $ingress.values.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/name: {{ include "proacd.name" $ }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version | replace "+" "_" }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+  name: {{ include "proacd.resourceName" (dict "suffix" $ingress.suffix "context" $) }}
+  namespace: {{ $.Release.Namespace }}
+  {{- with $ingress.values.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ingress.values.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ingress.values.tls.secretName }}
+  tls:
+    - hosts:
+        - {{ $ingress.values.host | quote }}
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ required (printf "%s.host is required when %s.enabled is true" $ingress.name $ingress.name) $ingress.values.host | quote }}
+      http:
+        paths:
+          - path: {{ $ingress.path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "proacd.resourceName" (dict "suffix" "hub" "context" $) }}
+                port:
+                  name: {{ $ingress.port }}
+{{- end }}
+{{- end }}
