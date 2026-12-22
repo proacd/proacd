@@ -43,6 +43,8 @@ linters:
       disable:
         - omitzero
         - newexpr
+        # The embedded type name in a struct literal is kept: it reads better with the Kubernetes types.
+        - embedlit
   exclusions:
     generated: lax
     rules:
@@ -55,6 +57,7 @@ linters:
         path: internal/*
       - linters:
           - goconst
+          - unparam
         path: _test\.go
     paths:
       - third_party$

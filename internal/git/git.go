@@ -64,8 +64,7 @@ func (a *Auth) trustedHosts() string {
 
 // explain says how to fix a refusal of the server's host key, in the words of the user.
 func explain(err error) error {
-	var unknown *knownhosts.KeyError
-	if errors.As(err, &unknown) {
+	if unknown, ok := errors.AsType[*knownhosts.KeyError](err); ok {
 		if len(unknown.Want) == 0 {
 			return fmt.Errorf("the host key of the server is not trusted: add its known_hosts to the repository, or to the %s ConfigMap of the hub (%w)", KnownHostsConfigMap, err)
 		}

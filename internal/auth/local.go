@@ -150,8 +150,7 @@ func (l *Local) Login(ctx context.Context, username, password string) (Session, 
 	if err != nil {
 		l.same(password, "not-a-password")
 		l.fail(username)
-		var missing *passwordError
-		if errors.As(err, &missing) {
+		if _, ok := errors.AsType[*passwordError](err); ok {
 			return Session{}, ErrInvalidCredentials
 		}
 		return Session{}, err

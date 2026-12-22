@@ -87,8 +87,7 @@ func TestTooManyFailuresLockTheUserOutForAWhile(t *testing.T) {
 		_, _ = l.Login(context.Background(), "dana", "wrong")
 	}
 	_, err := l.Login(context.Background(), "dana", "s3cret-pass")
-	var th *ThrottledError
-	if !errors.As(err, &th) {
+	if _, ok := errors.AsType[*ThrottledError](err); !ok {
 		t.Fatalf("error = %v, want ThrottledError: even the right password waits", err)
 	}
 	*now = now.Add(lockout + time.Second)
