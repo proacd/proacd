@@ -188,8 +188,8 @@ spec:
   repository: r
   files: [image.yaml]
   stages:
-  - {name: dev, environment: e1}
-  - {name: prod, environment: e2}
+  - {name: dev, environment: e1, path: envs/dev}
+  - {name: prod, environment: e2, path: envs/prod}
 `)
 			_, err := utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred())
