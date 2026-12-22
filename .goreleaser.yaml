@@ -118,18 +118,6 @@ homebrew_casks:
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/proa"]
           end
 
-# The Helm chart is packaged by the "before" hooks, and pushed here as an OCI artifact:
-#   helm install proacd oci://ghcr.io/proacd/charts/proacd --version X.Y.Z -n proacd-system --create-namespace
-# Docker Hub is not used for the chart: its repository would be proacd/proacd, which is the image.
-publishers:
-  - name: helm-chart
-    ids: ["no-artifact-of-the-build"]
-    checksum: false
-    signature: false
-    cmd: helm push {{ .ArtifactPath }} oci://ghcr.io/proacd/charts
-    extra_files:
-      - glob: build/proacd-*.tgz
-
 release:
   github:
     owner: proacd
