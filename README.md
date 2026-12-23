@@ -8,7 +8,7 @@ GitOps with environment promotion built in.
 
 ProaCD is a GitOps engine for Kubernetes: a hub (control plane) reads Git, renders manifests and decides what each cluster should run, while a lightweight agent in every cluster pulls and applies that state. The hub never stores cluster credentials.
 
-> Status: early development (pre-MVP). APIs are `v1alpha1` and will change.
+> Status: 1.0. The Kubernetes API is still `v1alpha1` and can change between releases: read the release notes before you upgrade.
 
 ## MVP scope
 

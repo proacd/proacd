@@ -7,7 +7,7 @@ sidebar:
 
 ProaCD is a GitOps engine for Kubernetes. You keep what you want to run in Git. ProaCD reads it, renders it (plain YAML, Helm or Kustomize), compares it with the cluster, and applies the difference. What sets it apart is that **promoting a change from one environment to the next is part of the product**, with approvals and health checks, not something you assemble from scripts.
 
-> ProaCD is in early development. The API is `v1alpha1` and can still change between releases.
+> ProaCD is a young project. The API is `v1alpha1` and can still change between releases.
 
 ## The parts
 

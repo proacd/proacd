@@ -7,7 +7,7 @@ sidebar:
 
 ProaCD es un motor GitOps para Kubernetes. Guardas en Git lo que quieres ejecutar. ProaCD lo lee, lo renderiza (YAML plano, Helm o Kustomize), lo compara con el clúster y aplica la diferencia. Lo que lo distingue es que **promover un cambio de un entorno al siguiente es parte del producto**, con aprobaciones y comprobaciones de salud, y no algo que armas con scripts.
 
-> ProaCD está en desarrollo temprano. La API es `v1alpha1` y aún puede cambiar entre versiones.
+> ProaCD es un proyecto joven. La API es `v1alpha1` y aún puede cambiar entre versiones.
 
 ## Las partes
 
