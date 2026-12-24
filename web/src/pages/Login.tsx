@@ -51,7 +51,7 @@ export function Login({ signIn, sso }: Props) {
           />
         </label>
         {error && <div className="alert alert--bad" role="alert"><p>{error}</p></div>}
-        <button className="btn btn--primary login__submit" type="submit" disabled={busy || !username || !password}>
+        <button className="btn btn--primary login__submit" type="submit" disabled={busy || !username || !password} aria-busy={busy}>
           {busy ? t('login.signingIn') : t('login.submit')}
         </button>
         {sso && (

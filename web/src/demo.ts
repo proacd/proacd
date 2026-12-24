@@ -75,6 +75,9 @@ const manage = (a: Application, project: string, name: string, environment: stri
 }
 
 // The web of the shop runs in the three environments its pipeline promotes through.
+for (const a of applications) {
+  if (a.status && a.status.healthStatus !== 'Unknown') a.status.images = [`ghcr.io/acme/${a.metadata.name}:1.${a.metadata.name.length}.0`]
+}
 for (const [name, tag] of [['shop-web', '2.14.1'], ['shop-web-stg', '2.14.1'], ['shop-web-prod', '2.13.4']]) {
   const found = applications.find((a) => a.metadata.name === name)
   if (found?.status) found.status.images = [`ghcr.io/acme/web:${tag}`]
@@ -313,6 +316,19 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
       if (i >= 0) applications[i] = { ...applications[i], status: { ...applications[i].status, lastSyncedAt: new Date().toISOString() } }
     }, 3_000)
     return undefined
+  }
+  if (/\/pipelines\/[^/]+\/stages\/[^/]+\/changes$/.test(path)) {
+    const stage = path.split('/').at(-2)!
+    const proposal = pipelines.flatMap((p) => p.status?.stages ?? []).find((s) => s.name === stage && s.proposal)?.proposal ?? ''
+    return {
+      from: 'stg', to: stage, proposal,
+      current: { image: '2.13.4', templates: '9c1a7e2b5d0f4a86b3c1d9e7f2a4b6c8d0e1f3a5' },
+      next: { image: '2.14.1', templates: '4f6b63d91a2c4e8f7b0d3a5c6e9f1b2d4a8c0e7f' },
+      files: [
+        { path: 'release.yaml', before: 'image:\n  tag: 2.13.4\ntemplates:\n  revision: 9c1a7e2\n', after: 'image:\n  tag: 2.14.1\ntemplates:\n  revision: 4f6b63d\n' },
+        { path: 'deployment.yaml', before: 'containers:\n  - name: web\n    resources: {}\n', after: 'containers:\n  - name: web\n    resources:\n      limits:\n        memory: 256Mi\n' },
+      ],
+    }
   }
   const valuesOf = /\/applications\/([^/]+)\/values$/.exec(path)
   if (method === 'GET' && valuesOf) {

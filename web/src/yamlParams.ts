@@ -8,10 +8,6 @@ export interface Param {
   empty?: '[]' | '{}'
 }
 
-export type Kind = 'text' | 'number' | 'boolean'
-
-export const kindOf = (value: Param['value']): Kind => (typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'boolean' : 'text')
-
 /** How a path is written: resources.limits.cpu, hosts[0].name */
 export const paramName = (path: Param['path']) =>
   path.reduce<string>((name, key) => (typeof key === 'number' ? `${name}[${key}]` : name ? `${name}.${key}` : key), '')

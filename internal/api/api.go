@@ -70,6 +70,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/applications/{name}/resource", s.applicationResource)
 	mux.HandleFunc("GET /api/v1/pipelines", s.listPipelines)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}", s.getPipeline)
+	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/changes", s.pipelineChanges)
 	mux.HandleFunc("GET /api/v1/clusters", s.listClusters)
 	mux.HandleFunc("POST /api/v1/clusters/{name}/addons/external-secrets", s.enableExternalSecrets)
 	mux.HandleFunc("DELETE /api/v1/clusters/{name}/addons/external-secrets", s.disableExternalSecrets)

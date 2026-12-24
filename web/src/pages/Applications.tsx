@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api'
+import { ActivityChip } from '../components/ActivityChip'
 import { ApplicationDialog } from '../components/ApplicationDialog'
 import { NewApplicationDialog } from '../components/NewApplicationDialog'
 import { ServiceDialog } from '../components/ServiceDialog'
@@ -15,8 +16,8 @@ import { Page } from '../components/Page'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { PauseButton, PausedChip } from '../components/PauseButton'
 import { SyncButton } from '../components/SyncButton'
-import { ago, countApps, shortRevision } from '../format'
-import { appKey, buildUnits, environmentLabel, type Unit, runningCommit } from '../units'
+import { ago, countApps } from '../format'
+import { appKey, buildUnits, environmentLabel, type Unit, activity, runningVersion } from '../units'
 import type { Application } from '../types'
 
 type View = 'tiles' | 'list'
@@ -187,10 +188,10 @@ export function Applications() {
             return (
               <li key={appKey(a)} className="envs__row">
                 <Link className="envs__name" to={hrefOf(a)}>{environmentLabel(a)}</Link>
-                <span className="pennant">{shortRevision(runningCommit(a))}</span>
-                <span className={`beacon beacon--${stage?.phase === 'WaitingApproval' ? 'warn' : state.tone}`}>
+                <span className="pennant" title={(a.status?.images ?? []).join('\n')}>{runningVersion(a)}</span>
+                {activity(a) ? <ActivityChip app={a} /> : <span className={`beacon beacon--${stage?.phase === 'WaitingApproval' ? 'warn' : state.tone}`}>
                   <span className="beacon__dot" aria-hidden="true" />{t(`status.${stage?.phase === 'WaitingApproval' ? 'WaitingApproval' : state.status}`)}
-                </span>
+                </span>}
                 <SyncButton app={a} compact />
               </li>
             )
@@ -210,7 +211,6 @@ export function Applications() {
           if (u.apps.length > 1) return unitTile(u)
           const a = u.apps[0]
           const href = hrefOf(a)
-          const s = a.spec.source
           return (
             <article key={`${a.metadata.namespace}/${a.metadata.name}`} className={`panel tile tile--${overall(a).tone}`}>
               <header className="tile__head">
@@ -226,12 +226,13 @@ export function Applications() {
               </header>
               <dl className="tile__rows">
                 <Row label={t('apps.destination')}>{a.spec.destination.cluster} <span className="muted">/ {a.spec.destination.namespace ?? '–'}</span></Row>
-                <Row label={t('common.revision')}><span className="pennant" title={`${s.repository} · ${s.path ?? '/'} @ ${s.targetRevision ?? 'HEAD'}`}>{shortRevision(runningCommit(a))}</span> <span className="muted">· {ago(a.status?.lastSyncedAt, i18n.language)}</span></Row>
+                <Row label={t('apps.version')}><span className="pennant" title={(a.status?.images ?? []).join('\n')}>{runningVersion(a)}</span> <span className="muted">· {ago(a.status?.lastSyncedAt, i18n.language)}</span></Row>
               </dl>
               <footer className="tile__foot">
                 <SyncButton app={a} tile />
                 <PauseButton app={a} compact />
                 <PausedChip app={a} />
+                <ActivityChip app={a} />
                 <Link className="btn btn--small" to={href}>{t('apps.details')}</Link>
               </footer>
             </article>
@@ -247,7 +248,7 @@ export function Applications() {
               <th scope="col">{t('apps.destination')}</th>
               <th scope="col">{t('apps.syncStatus')}</th>
               <th scope="col">{t('apps.health')}</th>
-              <th scope="col">{t('common.revision')}</th>
+              <th scope="col">{t('apps.version')}</th>
               <th scope="col">{t('apps.lastSynced')}</th>
               <th scope="col"><span className="sr-only">{t('common.actions')}</span></th>
             </tr>
@@ -264,9 +265,9 @@ export function Applications() {
                 <td>
                   <span className="dest">{a.spec.destination.cluster}<Icon name="arrow" size={13} />{a.spec.destination.namespace ?? '–'}</span>
                 </td>
-                <td><Badge status={a.status?.syncStatus ?? 'Unknown'} /> <PausedChip app={a} /></td>
+                <td><Badge status={a.status?.syncStatus ?? 'Unknown'} /> <PausedChip app={a} /> <ActivityChip app={a} /></td>
                 <td><Badge status={a.status?.healthStatus ?? 'Unknown'} /></td>
-                <td><span className="pennant">{shortRevision(runningCommit(a))}</span></td>
+                <td><span className="pennant" title={(a.status?.images ?? []).join('\n')}>{runningVersion(a)}</span></td>
                 <td className="muted">{ago(a.status?.lastSyncedAt, i18n.language)}</td>
                 <td style={{ textAlign: 'right' }}><PauseButton app={a} compact /> <SyncButton app={a} compact /></td>
               </tr>

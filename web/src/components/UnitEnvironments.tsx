@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
-import { shortRevision } from '../format'
-import { ApproveDialog, type Pending } from '../pages/Pipelines'
 import type { Application, Stage } from '../types'
-import { appKey, environmentLabel, runningCommit, type Unit, imageVersion } from '../units'
+import { appKey, environmentLabel, type Unit, imageVersion } from '../units'
+import { ActivityChip } from './ActivityChip'
+import { ApproveDialog, type Pending } from './ApproveDialog'
 import { Badge } from './Badge'
 import { Icon } from './Icon'
 import { PipelineDialog } from './PipelineDialog'
@@ -47,14 +47,14 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
                 <ul className="envcard__images" aria-label={t('unit.images')}>
                   {a.status!.images!.slice(0, 3).map((image) => {
                     const { name, version } = imageVersion(image)
-                    return <li key={image} title={image}><span className="muted">{name}</span><strong className="mono">{version}</strong></li>
+                    // The name only tells something when there is more than one.
+                    return <li key={image} title={image}>{a.status!.images!.length > 1 && <span className="muted">{name}</span>}<strong className="mono">{version}</strong></li>
                   })}
                   {a.status!.images!.length > 3 && <li className="muted" title={a.status!.images!.slice(3).join('\n')}>+{a.status!.images!.length - 3}</li>}
                 </ul>
               )}
-              <span className="pennant" title={t('unit.commit')}>{shortRevision(runningCommit(a))}</span>
               <span className="envcard__state">
-                <Badge status={a.status?.syncStatus ?? 'Unknown'} /> <Badge status={a.status?.healthStatus ?? 'Unknown'} />
+                <Badge status={a.status?.syncStatus ?? 'Unknown'} /> <Badge status={a.status?.healthStatus ?? 'Unknown'} /> <ActivityChip app={a} />
               </span>
               <span className="muted envcard__dest">{a.spec.destination.cluster} / {a.spec.destination.namespace ?? '–'}</span>
               {pipeline && status?.phase === 'WaitingApproval' && status.proposal && (

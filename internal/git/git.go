@@ -82,7 +82,10 @@ type Options struct {
 }
 
 // Client is the entry point of the package. The zero value is ready to use.
-type Client struct{}
+type Client struct {
+	// Cache, when set, spares downloading again a commit that was downloaded before.
+	Cache *Cache
+}
 
 const (
 	// KnownHostsConfigMap is the ConfigMap, in the namespace of the hub, whose key known_hosts holds the host keys
@@ -255,6 +258,58 @@ func (c *Client) Check(ctx context.Context, o Options) error {
 // Fetch downloads the given revision into dest and returns the resolved commit SHA.
 // The revision may be empty or HEAD (default branch), a branch, a tag or a commit SHA.
 func (c *Client) Fetch(ctx context.Context, o Options, revision, dest string) (string, error) {
+	// Which commit is wanted. A branch is asked to the server every time; a commit needs no asking.
+	var refs []*plumbing.Reference
+	sha := ""
+	if shaPattern.MatchString(revision) && len(revision) == 40 {
+		sha = revision
+	}
+	if sha == "" {
+		var err error
+		if refs, err = o.list(ctx); err != nil {
+			return "", err
+		}
+		sha = branchHead(refs, revision)
+	}
+	if c.Cache != nil && sha != "" && c.Cache.copyTo(cacheKey(o, sha), dest) {
+		return sha, nil
+	}
+	got, err := c.download(ctx, o, revision, dest, refs)
+	if err == nil && c.Cache != nil {
+		c.Cache.keep(cacheKey(o, got), dest)
+	}
+	return got, err
+}
+
+// branchHead is the commit a branch (or the default one) is at, or empty when the revision is something else: a tag
+// may point at an object that is not the commit.
+func branchHead(refs []*plumbing.Reference, revision string) string {
+	name := plumbing.HEAD
+	if revision != "" && revision != headRev {
+		found, ok := findRef(refs, revision)
+		if !ok || !found.IsBranch() {
+			return ""
+		}
+		name = found
+	}
+	// HEAD names a branch, which holds the commit.
+	for range 2 {
+		for _, r := range refs {
+			if r.Name() != name {
+				continue
+			}
+			if r.Type() == plumbing.HashReference {
+				return r.Hash().String()
+			}
+			name = r.Target()
+			break
+		}
+	}
+	return ""
+}
+
+// download clones the revision into dest. refs are the references of the server, when already listed.
+func (c *Client) download(ctx context.Context, o Options, revision, dest string, refs []*plumbing.Reference) (string, error) {
 	am, err := o.auth()
 	if err != nil {
 		return "", err
@@ -273,9 +328,10 @@ func (c *Client) Fetch(ctx context.Context, o Options, revision, dest string) (s
 		cloneOpts.Depth = 1
 		cloneOpts.SingleBranch = true
 	default:
-		refs, err := o.list(ctx)
-		if err != nil {
-			return "", err
+		if refs == nil {
+			if refs, err = o.list(ctx); err != nil {
+				return "", err
+			}
 		}
 		if name, ok := findRef(refs, revision); ok {
 			cloneOpts.ReferenceName = name

@@ -8,6 +8,7 @@ import { Layout } from './components/Layout'
 import { Loading } from './components/State'
 import { ApplicationDetail } from './pages/ApplicationDetail'
 import { Applications } from './pages/Applications'
+import { ApplicationValues } from './pages/ApplicationValues'
 import { Clusters } from './pages/Clusters'
 import { Overview } from './pages/Overview'
 import { Pipelines } from './pages/Pipelines'
@@ -55,6 +56,7 @@ export function App() {
         <Route path="applications" element={<Applications />} />
         <Route path="applications/:namespace/:name" element={<ApplicationDetail />} />
         <Route path="pipelines" element={<Pipelines />} />
+        <Route path="applications/:namespace/:name/values" element={<ApplicationValues />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:namespace/:name" element={<ProjectDetail />}>
           <Route index element={<ProjectOverview />} />

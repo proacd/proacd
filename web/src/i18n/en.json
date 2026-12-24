@@ -169,7 +169,9 @@
     "paused": "Sync paused",
     "pausedToast": "Automatic sync of {{name}} paused",
     "resumed": "Automatic sync of {{name}} resumed",
-    "syncEnv": "Sync {{environment}}"
+    "syncEnv": "Sync {{environment}}",
+    "version": "Version",
+    "loadingApp": "Loading application…"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -279,7 +281,9 @@
       "newer": "{{tag}} available",
       "interval": "Check every (minutes)",
       "intervalHint": "How often the registries are read. Empty means 2; the minimum is 1."
-    }
+    },
+    "details": "Show details",
+    "lessDetails": "Hide details"
   },
   "clusters": {
     "title": "Clusters",
@@ -712,12 +716,56 @@
     "exists": "{{name}} already exists",
     "cannotAdd": "This name goes through a value that is not an object.",
     "pending": "Press Add to include this parameter, or clear the name.",
-    "typeOf": "Type of {{name}}",
-    "text": "Text",
-    "number": "Number",
-    "boolean": "True/false",
     "empty": "{{value}} — edit in YAML",
     "invalid": "Invalid YAML: {{error}}",
-    "notObject": "Only the YAML editor can show this text."
+    "notObject": "Only the YAML editor can show this text.",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "approve": {
+    "title": "Approve {{app}} to {{stage}}",
+    "submit": "Approve and send to {{stage}}",
+    "stale": "What waits here just changed. Close and open again to see it.",
+    "text": "You are sending to {{to}} what is running in {{from}}.",
+    "now": "{{stage}} runs today",
+    "after": "{{stage}} will run",
+    "templatesChange": "The templates also change, from {{from}} to {{to}}.",
+    "templatesSame": "The templates do not change.",
+    "warning": "The templates could not be compared: {{error}}",
+    "files_one": "{{count}} file changes",
+    "files_other": "{{count}} files change"
+  },
+  "settings": {
+    "title": "Settings",
+    "intro": "What you change here applies to {{environment}}, unless you choose all environments.",
+    "asYaml": "Edit as YAML",
+    "asForm": "Back to the form",
+    "version": "Version",
+    "tag": "Image version in {{environment}}",
+    "tagHint": "The tag of the image, for example 1.4.0.",
+    "advanced": "Advanced",
+    "revision": "Commit of the templates",
+    "list": "Settings",
+    "general": "General value: {{value}}",
+    "appliesTo": "Applies to",
+    "scopeOf": "Where {{name}} applies",
+    "onlyHere": "Only {{environment}}",
+    "all": "All environments",
+    "useGeneral": "Use the general value",
+    "removeAll": "Remove from all environments",
+    "addTitle": "Add a setting",
+    "name": "Name",
+    "pending": "Not saved yet",
+    "everywhere": "all environments",
+    "absent": "not set",
+    "textOnly": "The text changed, with no change of values.",
+    "discard": "Discard",
+    "known": {
+      "replicas": "Number of copies (replicas)",
+      "port": "Port",
+      "host": "Address (host)",
+      "image_repository": "Image"
+    },
+    "loading": "Reading the settings from Git…"
   }
 }

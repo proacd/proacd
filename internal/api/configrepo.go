@@ -54,7 +54,7 @@ func (s *Server) gitClient() GitClient {
 	if s.Git != nil {
 		return s.Git
 	}
-	return &git.Client{}
+	return &git.Client{Cache: git.Shared}
 }
 
 // configRepository finds the Repository ProaCD writes to, or nil when none is connected.

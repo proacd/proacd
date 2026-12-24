@@ -51,6 +51,7 @@ vi.mock('../api', () => ({
     pipelines: () => Promise.resolve(current),
     me: () => Promise.resolve({ admin: false, identity: { subject: 'rita' }, projects: [{ namespace: 'proacd-system', name: 'shop', permissions: ['promote'] }] }),
     approve: (...a: unknown[]) => approve(...a),
+    stageChanges: () => Promise.resolve({ from: 'dev', to: 'prod', proposal: 'abc123def456', current: { image: '1.0.0' }, next: { image: '1.1.0' }, files: [] }),
     promoteNow: (...a: unknown[]) => promoteNow(...a),
     pausePipeline: (...a: unknown[]) => pausePipeline(...a),
   },
@@ -105,10 +106,12 @@ describe('Pipelines', () => {
     expect(screen.getByText('Healthy')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(screen.getByRole('dialog')).toHaveTextContent('abc123def456')
+    // What changes is said before the approval is given.
+    expect(await screen.findByText('1.1.0')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveTextContent('1.0.0')
     expect(approve).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1])
+    await userEvent.click(screen.getByRole('button', { name: 'Approve and send to prod' }))
     await waitFor(() => expect(approve).toHaveBeenCalledWith('default', 'shop', 'prod', 'abc123def456'))
   })
 
@@ -124,5 +127,15 @@ describe('Pipelines', () => {
     await setup('pt-BR')
     expect(await screen.findByText('Aguardando aprovação')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Aprovar' })).toBeInTheDocument()
+  })
+})
+
+describe('Pipelines in order', () => {
+  it('shows them in short until the details are asked for', async () => {
+    current = [{ ...pipeline, status: { stages: [{ name: 'dev', phase: 'Healthy' }, { name: 'prod', phase: 'Healthy' }] } }]
+    await setup('en')
+    await userEvent.click(await screen.findByRole('button', { name: 'Show details' }))
+    expect(screen.getByRole('button', { name: 'Hide details' })).toBeInTheDocument()
+    expect(screen.getAllByText('Needs approval').length).toBeGreaterThan(1)
   })
 })

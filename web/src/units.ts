@@ -44,6 +44,24 @@ export const environmentColors = ['#0b6e8e', '#6d4fc4', '#3d55b8', '#96408c', '#
 
 export const environmentColor = (position: number) => environmentColors[position % environmentColors.length]
 
+/** The versions of the images an application runs, as one short text. */
+export const runningVersion = (a: Application) =>
+  [...new Set((a.status?.images ?? []).map((i) => imageVersion(i).version))].join(', ') || '–'
+
+/**
+ * What is going on with an application right now: it was just created and nothing is known yet, or a change is on
+ * its way to the cluster. A failure is not activity: it waits for a person.
+ */
+export function activity(a: Application): 'loading' | 'syncing' | undefined {
+  const s = a.status
+  if ((s?.conditions ?? []).some((c) => c.status !== 'True')) return undefined
+  if (s?.healthStatus === 'Progressing') return 'syncing'
+  if (!s?.syncStatus) return 'loading'
+  const automated = Boolean(a.spec.syncPolicy?.automated) && !a.spec.paused
+  if (automated && s.syncStatus === 'OutOfSync' && s.sourceRevision && s.revision !== s.sourceRevision) return 'syncing'
+  return undefined
+}
+
 /** What an environment runs: for a managed application, the commit of the templates of its version. */
 export const runningCommit = (a: Application) => (a.spec.source.values ? a.status?.templatesRevision : a.status?.revision)
 

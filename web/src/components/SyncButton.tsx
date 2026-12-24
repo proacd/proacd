@@ -29,7 +29,7 @@ export function SyncButton({ app, compact = false, tile = false, environment }: 
     },
     onError: (e) => {
       endSync(app)
-      toast(e instanceof Error ? e.message : String(e))
+      toast(e instanceof Error ? e.message : String(e), 'bad')
     },
   })
   const pending = usePendingSync(app)

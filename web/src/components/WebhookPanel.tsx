@@ -44,11 +44,11 @@ export function WebhookPanel({ repository }: { repository: RepositoryRef }) {
         </div>
       )}
       <div className="row">
-        <button type="button" className="btn btn--small" disabled={make.isPending} onClick={() => make.mutate()}>
+        <button type="button" className="btn btn--small" disabled={make.isPending} aria-busy={make.isPending} onClick={() => make.mutate()}>
           {has ? t('webhook.renew') : t('webhook.create')}
         </button>
         {has && (
-          <button type="button" className="btn btn--small" disabled={drop.isPending} onClick={() => drop.mutate()}>{t('webhook.remove')}</button>
+          <button type="button" className="btn btn--small" disabled={drop.isPending} aria-busy={drop.isPending} onClick={() => drop.mutate()}>{t('webhook.remove')}</button>
         )}
       </div>
     </fieldset>

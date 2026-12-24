@@ -38,6 +38,8 @@ export interface Application {
     syncStatus?: string
     healthStatus?: string
     revision?: string
+    /** The revision at the tip of the source: newer than revision while a change waits to be synced. */
+    sourceRevision?: string
     /** For a managed application, the commit of the templates that run. */
     templatesRevision?: string
     /** The images of the containers that are running in the cluster. */
@@ -49,6 +51,17 @@ export interface Application {
     resources?: ResourceRef[]
     conditions?: Condition[]
   }
+}
+
+/** What approving a stage of a pipeline would change. */
+export interface StageChanges {
+  from: string
+  to: string
+  proposal: string
+  current: { image?: string; templates?: string }
+  next: { image?: string; templates?: string }
+  files: { path: string; before: string; after: string }[]
+  warning?: string
 }
 
 /** One sync of an application. */

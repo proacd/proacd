@@ -497,7 +497,7 @@ func (r *ApplicationReconciler) renderSource(ctx context.Context, app *gitopsv1a
 func (r *ApplicationReconciler) fetchAndRender(ctx context.Context, spec gitopsv1alpha1.ApplicationSpec, repo gitopsv1alpha1.Repository, auth *git.Auth, cluster render.ClusterInfo) (string, []*unstructured.Unstructured, *reasonError) {
 	fetcher := r.Fetcher
 	if fetcher == nil {
-		fetcher = &git.Client{}
+		fetcher = &git.Client{Cache: git.Shared}
 	}
 
 	tmp, err := os.MkdirTemp("", "proacd-src-")

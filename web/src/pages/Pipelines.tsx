@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
+import { ApproveDialog, type Pending } from '../components/ApproveDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
@@ -12,13 +13,8 @@ import { Empty, ErrorBox, Loading } from '../components/State'
 import { useToast } from '../components/Toast'
 import { shortRevision, stageMessage, until } from '../format'
 import { administers } from './Environments'
+import { runningVersion } from '../units'
 import type { Pipeline, Stage, StageStatus } from '../types'
-
-export interface Pending {
-  pipeline: Pipeline
-  stage: string
-  status: StageStatus
-}
 
 type Urgency = 'gate' | 'failed' | 'moving' | 'scheduled' | 'done' | 'ahead'
 
@@ -66,6 +62,14 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
+  const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications })
+  // A pipeline with everything in order is shown in short, until somebody asks for more.
+  const [opened, setOpened] = useState<string[]>([])
+  const versionIn = (p: Pipeline, environment?: string) => {
+    const app = (applications.data ?? []).find((a) => a.spec.project === p.spec.project && a.spec.environment === environment &&
+      a.spec.source.values && p.spec.stages.some((s) => s.path?.startsWith(`${a.spec.source.values!.path}/`)))
+    return app ? runningVersion(app) : '–'
+  }
   const approve = useMutation({
     mutationFn: (p: Pending) =>
       api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? ''),
@@ -84,12 +88,12 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
       toast(t('pipelines.promotingNow', { pipeline: v.p.metadata.name, stage: v.stage }))
       void qc.invalidateQueries({ queryKey: ['pipelines'] })
     },
-    onError: (e) => toast(e instanceof Error ? e.message : String(e)),
+    onError: (e) => toast(e instanceof Error ? e.message : String(e), 'bad'),
   })
   const pause = useMutation({
     mutationFn: (v: { p: Pipeline; paused: boolean }) => api.pausePipeline(v.p.metadata.namespace, v.p.metadata.name, v.paused),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['pipelines'] }),
-    onError: (e) => toast(e instanceof Error ? e.message : String(e)),
+    onError: (e) => toast(e instanceof Error ? e.message : String(e), 'bad'),
   })
 
   const all = (q.data ?? []).filter((p) => !project || p.spec.project === project.name)
@@ -106,8 +110,11 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
 
   const card = (p: Pipeline) => {
     const w = worst(p)
+    const key = `${p.metadata.namespace}/${p.metadata.name}`
+    const calm = p.spec.stages.every((s) => urgency(statusOf(p, s.name).phase) === 'done') && !p.status?.images?.some((x) => x.message)
+    const short = calm && !opened.includes(key)
     return (
-      <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}`}>
+      <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}${short ? ' pipe--short' : ''}`}>
         <header className="pipe__head">
           <ProjectIcon name={p.spec.project} size={34} />
           <div className="pipe__id">
@@ -126,7 +133,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
             <button
               className="icon-tab" data-tip={t(p.spec.paused ? 'pipelines.resumeTitle' : 'pipelines.pauseTitle')}
               aria-label={`${t(p.spec.paused ? 'pipelines.resume' : 'pipelines.pause')}: ${p.metadata.name}`}
-              disabled={pause.isPending} onClick={() => pause.mutate({ p, paused: !p.spec.paused })}
+              disabled={pause.isPending} aria-busy={pause.isPending && pause.variables?.p === p} onClick={() => pause.mutate({ p, paused: !p.spec.paused })}
             >
               <Icon name={p.spec.paused ? 'play' : 'pause'} size={15} />
             </button>
@@ -137,6 +144,17 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
             </button>
           )}
         </header>
+        {short ? (
+          <ol className="calm">
+            {p.spec.stages.map((s) => (
+              <li key={s.name}>
+                <Icon name="check" size={14} />
+                <span>{s.name}</span>
+                <strong className="mono">{versionIn(p, s.environment)}</strong>
+              </li>
+            ))}
+          </ol>
+        ) : (<>
         {(p.spec.images ?? []).length > 0 && (
           <ul className="pipe__images">
             {p.spec.images?.map((img) => {
@@ -161,12 +179,20 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
                 stage={stage}
                 status={statusOf(p, stage.name)}
                 canPromote={mayPromote(p.spec.project) && !p.spec.paused}
+                promoting={promoteNow.isPending && promoteNow.variables?.p === p && promoteNow.variables.stage === stage.name}
                 onPromoteNow={(proposal) => promoteNow.mutate({ p, stage: stage.name, proposal })}
                 onApprove={(status) => setPending({ pipeline: p, stage: stage.name, status })}
               />
             </Fragment>
           ))}
         </ol>
+        </>)}
+        {calm && (
+          <button type="button" className="btn btn--small pipe__more" aria-expanded={!short}
+            onClick={() => setOpened((old) => (old.includes(key) ? old.filter((x) => x !== key) : [...old, key]))}>
+            <Icon name="chevron" size={14} />{t(short ? 'pipelines.details' : 'pipelines.lessDetails')}
+          </button>
+        )}
       </article>
     )
   }
@@ -242,10 +268,11 @@ function Message({ text }: { text: string }) {
   )
 }
 
-function StageCard({ stage, status, canPromote, onPromoteNow, onApprove }: {
+function StageCard({ stage, status, canPromote, promoting, onPromoteNow, onApprove }: {
   stage: Stage
   status: StageStatus
   canPromote: boolean
+  promoting: boolean
   onPromoteNow: (proposal: string) => void
   onApprove: (s: StageStatus) => void
 }) {
@@ -278,7 +305,7 @@ function StageCard({ stage, status, canPromote, onPromoteNow, onApprove }: {
         </span>
       )}
       {scheduled && status.proposal && canPromote && (
-        <button className="btn btn--small flow__approve" data-tip={t('pipelines.promoteNowTitle')} onClick={() => onPromoteNow(status.proposal!)}>
+        <button className="btn btn--small flow__approve" data-tip={t('pipelines.promoteNowTitle')} disabled={promoting} aria-busy={promoting} onClick={() => onPromoteNow(status.proposal!)}>
           <Icon name="arrow" size={14} />{t('pipelines.promoteNow')}
         </button>
       )}
@@ -289,43 +316,5 @@ function StageCard({ stage, status, canPromote, onPromoteNow, onApprove }: {
         </button>
       )}
     </li>
-  )
-}
-
-export function ApproveDialog({ pending, busy, error, onCancel, onConfirm }: {
-  pending: Pending
-  busy: boolean
-  error: unknown
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  const { t } = useTranslation()
-  const cancel = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    cancel.current?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onCancel])
-
-  return (
-    <div className="overlay" onClick={onCancel}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="approve-title" onClick={(e) => e.stopPropagation()}>
-        <div className="dialog__route">
-          {pending.pipeline.metadata.name}<Icon name="arrow" size={16} />{pending.stage}
-        </div>
-        <h2 className="dialog__title" id="approve-title">{t('pipelines.approveTitle')}</h2>
-        <p className="muted">{t('pipelines.approveText')}</p>
-        {pending.status.message && <p className="dialog__what">{stageMessage(pending.status.message)}</p>}
-        <p className="dialog__id">{t('pipelines.proposal')}: <code>{pending.status.proposal}</code></p>
-        {error != null && <ErrorBox error={error} />}
-        <div className="dialog__actions">
-          <button ref={cancel} className="btn" onClick={onCancel}>{t('common.cancel')}</button>
-          <button className="btn btn--warn" disabled={busy} onClick={onConfirm}>
-            <Icon name="check" size={16} />{t('pipelines.approve')}
-          </button>
-        </div>
-      </div>
-    </div>
   )
 }

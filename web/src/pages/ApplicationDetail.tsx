@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
+import { ActivityChip } from '../components/ActivityChip'
 import { ApplicationDialog } from '../components/ApplicationDialog'
 import { Badge } from '../components/Badge'
 import { EnvironmentSwitch } from '../components/EnvironmentSwitch'
@@ -11,7 +12,6 @@ import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
 import { PauseButton, PausedChip } from '../components/PauseButton'
 import { ResourceTree } from '../components/ResourceTree'
-import { ValuesDialog } from '../components/ValuesDialog'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { SyncButton } from '../components/SyncButton'
 import { UnitEnvironments } from '../components/UnitEnvironments'
@@ -53,7 +53,6 @@ export function ApplicationDetail() {
   })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState(false)
-  const [editingValues, setEditingValues] = useState(false)
   const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
   const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
@@ -90,7 +89,7 @@ export function ApplicationDetail() {
       badge={environment && <EnvironmentSwitch apps={unit.apps} current={a} />}
       actions={(
         <>
-          <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} />
+          <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} /><ActivityChip app={a} />
           {canSync && <PauseButton app={a} />}
           <SyncButton app={a} environment={environment} />
         </>
@@ -148,9 +147,9 @@ export function ApplicationDetail() {
       {section === 'config' && (
         <div className="choices">
           {managed && (
-            <button type="button" className="choice" onClick={() => setEditingValues(true)}>
+            <Link className="choice" to={`/applications/${namespace}/${name}/values`}>
               <Icon name="edit" size={20} /><strong>{t('managed.values')}</strong><span className="muted">{t('unit.valuesText')}</span>
-            </button>
+            </Link>
           )}
           <button type="button" className="choice" onClick={() => setEditing(true)}>
             <Icon name="edit" size={20} /><strong>{t('unit.settings')}</strong><span className="muted">{t('unit.settingsText')}</span>
@@ -158,7 +157,6 @@ export function ApplicationDetail() {
         </div>
       )}
       {section === 'history' && <HistoryPanel key={appKey(a)} app={a} canRollback={canSync} />}
-      {editingValues && <ValuesDialog app={a} onClose={() => setEditingValues(false)} />}
       {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>
   )

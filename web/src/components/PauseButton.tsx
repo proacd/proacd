@@ -19,19 +19,19 @@ export function PauseButton({ app, compact = false }: { app: Application; compac
       void qc.invalidateQueries({ queryKey: ['application', namespace, name] })
       void qc.invalidateQueries({ queryKey: ['applications'] })
     },
-    onError: (e) => toast(e instanceof Error ? e.message : String(e)),
+    onError: (e) => toast(e instanceof Error ? e.message : String(e), 'bad'),
   })
   const label = t(paused ? 'apps.resume' : 'apps.pause')
   const icon = <Icon name={paused ? 'play' : 'pause'} size={compact ? 15 : 16} />
   return compact ? (
     <button
-      className="icon-tab" data-tip={label} aria-label={`${label}: ${name}`} disabled={change.isPending}
+      className="icon-tab" data-tip={label} aria-label={`${label}: ${name}`} disabled={change.isPending} aria-busy={change.isPending}
       onClick={(e) => { e.stopPropagation(); change.mutate() }}
     >
       {icon}
     </button>
   ) : (
-    <button className="btn" disabled={change.isPending} onClick={() => change.mutate()}>{icon}{label}</button>
+    <button className="btn" disabled={change.isPending} aria-busy={change.isPending} onClick={() => change.mutate()}>{icon}{label}</button>
   )
 }
 

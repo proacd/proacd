@@ -265,3 +265,38 @@ func TestEditingValues(t *testing.T) {
 		t.Fatalf("an application of another repository: %d", code)
 	}
 }
+
+func TestPipelineChanges(t *testing.T) {
+	h, remote := configHub(t)
+	admin, owner := h.as(t, "admin"), h.as(t, "pam")
+	h.do(t, "POST", configPath, admin, map[string]any{"url": "https://git.example.com/acme/config.git"})
+	if code, out := h.do(t, "POST", configPath+"/applications", owner, newAPI("dev", "stg")); code != http.StatusCreated {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	changes := "/api/v1/namespaces/" + shopNS + "/pipelines/api/stages/stg/changes"
+	if code, out := h.do(t, "GET", changes, owner, nil); code != http.StatusOK || len(out["files"].([]any)) != 0 {
+		t.Fatalf("nothing to promote: %d %v", code, out)
+	}
+
+	sha := remote.push(t, map[string]string{"proacd/extra.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: extra\n"})
+	values := "/api/v1/namespaces/" + shopNS + "/applications/api-dev/values"
+	_, v := h.do(t, "GET", values, owner, nil)
+	v["release"] = "image:\n  tag: 1.5.0\ntemplates:\n  revision: " + sha + "\n"
+	if code, out := h.do(t, "PUT", values, owner, v); code != http.StatusOK {
+		t.Fatalf("save: %d %v", code, out)
+	}
+
+	code, out := h.do(t, "GET", changes, owner, nil)
+	if code != http.StatusOK {
+		t.Fatalf("changes: %d %v", code, out)
+	}
+	current, next := out["current"].(map[string]any), out["next"].(map[string]any)
+	files := out["files"].([]any)
+	if current["image"] != "1.4.2" || next["image"] != "1.5.0" || out["from"] != "dev" || out["proposal"] == "" || len(files) != 2 ||
+		files[1].(map[string]any)["path"] != "extra.yaml" || files[1].(map[string]any)["before"] != "" {
+		t.Fatalf("changes = %v", out)
+	}
+	if code, _ := h.do(t, "GET", "/api/v1/namespaces/"+shopNS+"/pipelines/api/stages/dev/changes", owner, nil); code != http.StatusNotFound {
+		t.Fatalf("the first stage: %d", code)
+	}
+}

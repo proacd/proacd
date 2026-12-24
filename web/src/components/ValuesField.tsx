@@ -1,27 +1,12 @@
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { kindOf, paramName, paramPath, removeParam, setParam, toParams, yamlError, type Kind, type Param } from '../yamlParams'
+import { humanName } from '../settings'
+import { paramName, paramPath, removeParam, setParam, toParams, yamlError, type Param } from '../yamlParams'
 import { Icon } from './Icon'
+import { onEnter, SettingInput } from './SettingInput'
 import { Loading } from './State'
 
 const CodeEditor = lazy(() => import('./CodeEditor'))
-
-/** What a typed text is worth as a kind, or undefined while it is not one yet. */
-const typed = (kind: Kind, text: string): Param['value'] | undefined => {
-  if (kind === 'boolean') return text === 'true'
-  if (kind === 'text') return text
-  return text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : undefined
-}
-
-/** Guesses the kind of a new value from what was typed. */
-const guess = (text: string): Kind => (text === 'true' || text === 'false' ? 'boolean' : text !== '' && String(Number(text)) === text ? 'number' : 'text')
-
-/** In a form, Enter in one of these fields must not save the whole form. */
-const onEnter = (run?: () => void) => (e: React.KeyboardEvent) => {
-  if (e.key !== 'Enter') return
-  e.preventDefault()
-  run?.()
-}
 
 /**
  * Edits YAML values in two ways: as a list of parameters and their values, for who does not want to write YAML, or
@@ -77,7 +62,7 @@ function Params({ label, params, text, onChange, suggestions }: { label: string;
     if (!name.trim() || path.length === 0 || path.some((k) => k === '')) return setProblem(t('values.badName'))
     if (names.has(paramName(path))) return setProblem(t('values.exists', { name: name.trim() }))
     try {
-      onChange(setParam(text, path, typed(guess(next), next) ?? next))
+      onChange(setParam(text, path, next === 'true' || next === 'false' ? next === 'true' : next !== '' && String(Number(next)) === next ? Number(next) : next))
     } catch {
       return setProblem(t('values.cannotAdd'))
     }
@@ -113,46 +98,10 @@ function Params({ label, params, text, onChange, suggestions }: { label: string;
 function Row({ param, onValue, onRemove }: { param: Param; onValue: (v: Param['value']) => void; onRemove: () => void }) {
   const { t } = useTranslation()
   const name = paramName(param.path)
-  const [kind, setKind] = useState<Kind>(kindOf(param.value))
-  // What is being typed: a number is not one while it is half written.
-  const [draft, setDraft] = useState(param.value === null ? '' : String(param.value))
-
-  const type = (next: Kind) => {
-    setKind(next)
-    const text = next === 'boolean' ? String(draft === 'true') : next === 'number' && typed('number', draft) === undefined ? '0' : draft
-    setDraft(text)
-    onValue(typed(next, text) ?? text)
-  }
-  const change = (text: string) => {
-    setDraft(text)
-    const v = typed(kind, text)
-    if (v !== undefined) onValue(v)
-  }
-
   return (
     <div className="params__row">
-      <span className="params__name mono" title={name}>{name}</span>
-      {param.empty ? (
-        <span className="muted params__empty">{t('values.empty', { value: param.empty })}</span>
-      ) : kind === 'boolean' ? (
-        <select aria-label={name} value={draft} onChange={(e) => change(e.target.value)}>
-          <option value="true">true</option>
-          <option value="false">false</option>
-        </select>
-      ) : (
-        <input
-          aria-label={name} value={draft} onChange={(e) => change(e.target.value)} onKeyDown={onEnter()}
-          inputMode={kind === 'number' ? 'decimal' : undefined} required={kind === 'number'} pattern={kind === 'number' ? '\\s*-?[0-9]*\\.?[0-9]+\\s*' : undefined}
-          autoCapitalize="none" spellCheck={false}
-        />
-      )}
-      {param.empty ? <span /> : (
-        <select aria-label={t('values.typeOf', { name })} value={kind} onChange={(e) => type(e.target.value as Kind)}>
-          <option value="text">{t('values.text')}</option>
-          <option value="number">{t('values.number')}</option>
-          <option value="boolean">{t('values.boolean')}</option>
-        </select>
-      )}
+      <span className="params__name" title={name}><strong>{humanName(name)}</strong><span className="mono muted">{name}</span></span>
+      {param.empty ? <span className="muted params__empty">{t('values.empty', { value: param.empty })}</span> : <SettingInput label={name} value={param.value} onChange={onValue} />}
       <button type="button" className="icon-tab" data-tip={t('values.remove')} aria-label={`${t('values.remove')}: ${name}`} onClick={onRemove}><Icon name="trash" size={14} /></button>
     </div>
   )

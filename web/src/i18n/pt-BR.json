@@ -169,7 +169,9 @@
     "paused": "Sync pausado",
     "pausedToast": "Sync automático de {{name}} pausado",
     "resumed": "Sync automático de {{name}} retomado",
-    "syncEnv": "Sincronizar {{environment}}"
+    "syncEnv": "Sincronizar {{environment}}",
+    "version": "Versão",
+    "loadingApp": "Carregando aplicação…"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -279,7 +281,9 @@
       "newer": "{{tag}} disponível",
       "interval": "Consultar a cada (minutos)",
       "intervalHint": "De quanto em quanto tempo os registries são lidos. Vazio são 2; o mínimo é 1."
-    }
+    },
+    "details": "Ver detalhes",
+    "lessDetails": "Ocultar detalhes"
   },
   "clusters": {
     "title": "Clusters",
@@ -712,12 +716,56 @@
     "exists": "{{name}} já existe",
     "cannotAdd": "Esse nome passa por um valor que não é um objeto.",
     "pending": "Clique em Adicionar para incluir o parâmetro, ou apague o nome.",
-    "typeOf": "Tipo de {{name}}",
-    "text": "Texto",
-    "number": "Número",
-    "boolean": "Sim/não",
     "empty": "{{value}} — edite em YAML",
     "invalid": "YAML inválido: {{error}}",
-    "notObject": "Este texto só pode ser mostrado no editor YAML."
+    "notObject": "Este texto só pode ser mostrado no editor YAML.",
+    "yes": "Sim",
+    "no": "Não"
+  },
+  "approve": {
+    "title": "Aprovar {{app}} para {{stage}}",
+    "submit": "Aprovar e enviar para {{stage}}",
+    "stale": "O que está esperando aqui acabou de mudar. Feche e abra de novo para ver.",
+    "text": "Você está enviando para {{to}} o que está rodando em {{from}}.",
+    "now": "{{stage}} roda hoje",
+    "after": "{{stage}} vai rodar",
+    "templatesChange": "Os templates também mudam, de {{from}} para {{to}}.",
+    "templatesSame": "Os templates não mudam.",
+    "warning": "Não foi possível comparar os templates: {{error}}",
+    "files_one": "{{count}} arquivo muda",
+    "files_other": "{{count}} arquivos mudam"
+  },
+  "settings": {
+    "title": "Configurações",
+    "intro": "O que você mudar aqui vale para {{environment}}, a não ser que escolha todos os ambientes.",
+    "asYaml": "Editar como YAML",
+    "asForm": "Voltar ao formulário",
+    "version": "Versão",
+    "tag": "Versão da imagem em {{environment}}",
+    "tagHint": "A tag da imagem, por exemplo 1.4.0.",
+    "advanced": "Avançado",
+    "revision": "Commit dos templates",
+    "list": "Configurações",
+    "general": "Valor geral: {{value}}",
+    "appliesTo": "Vale para",
+    "scopeOf": "Onde vale {{name}}",
+    "onlyHere": "Só {{environment}}",
+    "all": "Todos os ambientes",
+    "useGeneral": "Usar o valor geral",
+    "removeAll": "Remover de todos os ambientes",
+    "addTitle": "Adicionar uma configuração",
+    "name": "Nome",
+    "pending": "Ainda não salvo",
+    "everywhere": "todos os ambientes",
+    "absent": "não definido",
+    "textOnly": "O texto mudou, sem mudança de valores.",
+    "discard": "Descartar",
+    "known": {
+      "replicas": "Quantidade de cópias (réplicas)",
+      "port": "Porta",
+      "host": "Endereço (host)",
+      "image_repository": "Imagem"
+    },
+    "loading": "Lendo as configurações do Git…"
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Application, Pipeline } from './types'
-import { buildUnits, imageVersion } from './units'
+import { buildUnits, imageVersion, activity } from './units'
 
 const managed = (name: string, environment: string) =>
   ({ metadata: { namespace: 'proj-shop', name }, spec: { project: 'shop', environment,
@@ -32,5 +32,16 @@ describe('imageVersion', () => {
     expect(imageVersion('registry.local:5000/acme/web:1.4.0')).toEqual({ name: 'web', version: '1.4.0' })
     expect(imageVersion('ghcr.io/acme/web@sha256:0123456789abcdef')).toEqual({ name: 'web', version: 'sha256:0123456' })
     expect(imageVersion('localhost:5000/nginx')).toEqual({ name: 'nginx', version: 'latest' })
+  })
+})
+
+describe('activity', () => {
+  const app = (status: object, automated = true) => ({ spec: { syncPolicy: automated ? { automated: {} } : {} }, status }) as never
+  it('says when something is on its way to the cluster', () => {
+    expect(activity(app({}))).toBe('loading')
+    expect(activity(app({ syncStatus: 'Synced', healthStatus: 'Progressing' }))).toBe('syncing')
+    expect(activity(app({ syncStatus: 'OutOfSync', revision: 'a', sourceRevision: 'b' }))).toBe('syncing')
+    expect(activity(app({ syncStatus: 'OutOfSync', revision: 'a', sourceRevision: 'b' }, false))).toBeUndefined()
+    expect(activity(app({ healthStatus: 'Progressing', conditions: [{ type: 'Ready', status: 'False' }] }))).toBeUndefined()
   })
 })

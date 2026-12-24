@@ -56,7 +56,7 @@ func (r *ApplicationReconciler) valuesRepository(ctx context.Context, project *g
 func (r *ApplicationReconciler) fetchManaged(ctx context.Context, name string, spec gitopsv1alpha1.ApplicationSpec, repo gitopsv1alpha1.Repository, auth *git.Auth, v *valuesSource, cluster render.ClusterInfo) (revision, templates string, objs []*unstructured.Unstructured, rerr *reasonError) {
 	fetcher := r.Fetcher
 	if fetcher == nil {
-		fetcher = &git.Client{}
+		fetcher = &git.Client{Cache: git.Shared}
 	}
 	tmp, err := os.MkdirTemp("", "proacd-managed-")
 	if err != nil {

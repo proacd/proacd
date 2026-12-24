@@ -1,6 +1,7 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ErrorBox } from './State'
+import { useToast } from './Toast'
 
 interface Props {
   title: string
@@ -23,6 +24,12 @@ export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger
   const { t } = useTranslation()
   const box = useRef<HTMLDivElement>(null)
   const down = useRef(false)
+  const toast = useToast()
+
+  // The error also shows as a notice: in a long form it may be out of sight.
+  useEffect(() => {
+    if (error != null) toast(error instanceof Error ? error.message : String(error), 'bad')
+  }, [error, toast])
 
   useEffect(() => {
     const first = box.current?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled):not([role=combobox]), select, textarea, button.btn')
@@ -48,7 +55,7 @@ export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger
         {extra && <div className="dialog__extra">{extra}</div>}
         <button type="button" className="btn" onClick={onClose}>{onSubmit ? t('common.cancel') : t('common.close')}</button>
         {onSubmit && (
-          <button type="submit" className={`btn ${danger ? 'btn--warn' : 'btn--primary'}`} disabled={busy}>
+          <button type="submit" className={`btn ${danger ? 'btn--warn' : 'btn--primary'}`} disabled={busy} aria-busy={busy}>
             {submitLabel ?? t('common.save')}
           </button>
         )}

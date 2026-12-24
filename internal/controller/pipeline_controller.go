@@ -361,7 +361,7 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		run.newForge = forge.NewClient
 	}
 	if run.gp == nil {
-		run.gp = &git.Client{}
+		run.gp = &git.Client{Cache: git.Shared}
 	}
 	if run.branch == "" {
 		run.branch = "main"
