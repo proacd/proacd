@@ -899,12 +899,13 @@ button[aria-busy='true']::before { display: inline-block; vertical-align: -0.1em
 .savebar__actions { display: flex; gap: 0.5rem; }
 @media (max-width: 50rem) { .setrow, .setadd__row { grid-template-columns: minmax(0, 1fr); } }
 
-/* A pipeline with every environment in order. */
+/* A pipeline with every environment in order: one line. */
 .pipe--short { border-color: var(--good); }
-.calm { list-style: none; margin: 0; padding: 0 1.1rem 0.5rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.calm li { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.8rem; border-radius: 10px; background: var(--good-soft); color: var(--good); font-weight: 600; }
-.calm strong { color: var(--ink); }
-.pipe__more { align-self: flex-start; margin: 0 1.1rem 0.9rem; }
+.pipe--short .pipe__head { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+.pipe__version { display: inline-flex; align-items: baseline; gap: 0.45rem; margin-left: auto; font-size: 0.82rem; }
+.pipe__version strong { font-size: 1.05rem; color: var(--ink); }
+.pipe--short .pipe__version ~ .chip { margin-left: 0; }
+.pipe__more { flex: none; }
 .pipe__more[aria-expanded='true'] svg { transform: rotate(180deg); }
 
 /* A place kept for what is still coming. */

@@ -126,9 +126,16 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
             <h2 className="pipe__name">{p.metadata.name}</h2>
             <span className="muted">{p.spec.project}</span>
           </div>
-          <span className="steps" role="img" aria-label={t('pipelines.progress', { done: p.spec.stages.filter((s) => urgency(statusOf(p, s.name).phase) === 'done').length, total: p.spec.stages.length })}>
+          {!short && <span className="steps" role="img" aria-label={t('pipelines.progress', { done: p.spec.stages.filter((s) => urgency(statusOf(p, s.name).phase) === 'done').length, total: p.spec.stages.length })}>
             {p.spec.stages.map((s) => <i key={s.name} className={`steps__bar steps__bar--${urgency(statusOf(p, s.name).phase)}`} />)}
-          </span>
+          </span>}
+          {short && <span className="pipe__version" title={t('pipelines.sameVersion')}><strong className="mono">{[...versions][0]}</strong><span className="muted">{t('pipelines.sameVersion')}</span></span>}
+          {calm && (
+            <button type="button" className="btn btn--small pipe__more" aria-expanded={!short}
+              onClick={() => setOpened((old) => (old.includes(key) ? old.filter((x) => x !== key) : [...old, key]))}>
+              <Icon name="chevron" size={14} />{t(short ? 'pipelines.details' : 'pipelines.lessDetails')}
+            </button>
+          )}
           <span className={`chip chip--${healthy && behind ? 'warn' : summaryTone[w]}`}>
             <span className="chip__dot" aria-hidden="true" />
             {t(healthy && behind ? 'pipelines.versionsDiffer' : `pipelines.summary.${w}`)}
@@ -149,17 +156,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
             </button>
           )}
         </header>
-        {short ? (
-          <ol className="calm">
-            {p.spec.stages.map((s) => (
-              <li key={s.name}>
-                <Icon name="check" size={14} />
-                <span>{s.name}</span>
-                <strong className="mono">{versionIn(p, s.environment)}</strong>
-              </li>
-            ))}
-          </ol>
-        ) : (<>
+        {!short && (<>
         {(p.spec.images ?? []).length > 0 && (
           <ul className="pipe__images">
             {p.spec.images?.map((img) => {
@@ -192,12 +189,6 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
           ))}
         </ol>
         </>)}
-        {calm && (
-          <button type="button" className="btn btn--small pipe__more" aria-expanded={!short}
-            onClick={() => setOpened((old) => (old.includes(key) ? old.filter((x) => x !== key) : [...old, key]))}>
-            <Icon name="chevron" size={14} />{t(short ? 'pipelines.details' : 'pipelines.lessDetails')}
-          </button>
-        )}
       </article>
     )
   }

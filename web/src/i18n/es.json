@@ -284,7 +284,8 @@
     },
     "details": "Ver detalles",
     "lessDetails": "Ocultar detalles",
-    "versionsDiffer": "Versiones diferentes"
+    "versionsDiffer": "Versiones diferentes",
+    "sameVersion": "en todos los entornos"
   },
   "clusters": {
     "title": "Clústeres",
