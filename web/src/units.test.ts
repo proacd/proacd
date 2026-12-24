@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Application, Pipeline } from './types'
-import { buildUnits, imageVersion, activity } from './units'
+import { buildUnits, imageVersion, activity, withApprovals } from './units'
 
 const managed = (name: string, environment: string) =>
   ({ metadata: { namespace: 'proj-shop', name }, spec: { project: 'shop', environment,
@@ -43,5 +43,18 @@ describe('activity', () => {
     expect(activity(app({ syncStatus: 'OutOfSync', revision: 'a', sourceRevision: 'b' }))).toBe('syncing')
     expect(activity(app({ syncStatus: 'OutOfSync', revision: 'a', sourceRevision: 'b' }, false))).toBeUndefined()
     expect(activity(app({ healthStatus: 'Progressing', conditions: [{ type: 'Ready', status: 'False' }] }))).toBeUndefined()
+  })
+})
+
+describe('withApprovals', () => {
+  it('says an approval was given while the hub has not acted on it', () => {
+    const pipeline = (annotation: string) => ({
+      metadata: { name: 'web', namespace: 'p', annotations: { 'approve.gitops.proacd.io/prod': annotation } },
+      spec: { project: 'p', stages: [] },
+      status: { stages: [{ name: 'prod', phase: 'WaitingApproval', proposal: 'abc' }] },
+    })
+    expect(withApprovals(pipeline('abc')).status?.stages?.[0].phase).toBe('Approved')
+    // An approval of an older change does not count for this one.
+    expect(withApprovals(pipeline('old')).status?.stages?.[0].phase).toBe('WaitingApproval')
   })
 })

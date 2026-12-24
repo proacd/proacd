@@ -6,7 +6,7 @@ export function Badge({ status }: { status?: string }) {
   const { t } = useTranslation()
   const label = status ? t(`status.${status}`, { defaultValue: status }) : '–'
   const t1 = tone(status)
-  const moving = status === 'Progressing' || status === 'Promoting'
+  const moving = status === 'Progressing' || status === 'Promoting' || status === 'Approved'
   return (
     <span className={`chip chip--${t1}`}>
       <span className={moving ? 'chip__dot chip__dot--moving' : 'chip__dot'} aria-hidden="true" />

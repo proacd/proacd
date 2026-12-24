@@ -283,7 +283,8 @@
       "intervalHint": "How often the registries are read. Empty means 2; the minimum is 1."
     },
     "details": "Show details",
-    "lessDetails": "Hide details"
+    "lessDetails": "Hide details",
+    "versionsDiffer": "Different versions"
   },
   "clusters": {
     "title": "Clusters",
@@ -320,7 +321,8 @@
     "WaitingApproval": "Waiting for approval",
     "Promoting": "Promoting",
     "Failed": "Failed",
-    "Scheduled": "Scheduled"
+    "Scheduled": "Scheduled",
+    "Approved": "Waiting for sync"
   },
   "overview": {
     "title": "Overview",

@@ -283,7 +283,8 @@
       "intervalHint": "Cada cuánto se leen los registries. Vacío son 2; el mínimo es 1."
     },
     "details": "Ver detalles",
-    "lessDetails": "Ocultar detalles"
+    "lessDetails": "Ocultar detalles",
+    "versionsDiffer": "Versiones diferentes"
   },
   "clusters": {
     "title": "Clústeres",
@@ -320,7 +321,8 @@
     "WaitingApproval": "Esperando aprobación",
     "Promoting": "Promoviendo",
     "Failed": "Falló",
-    "Scheduled": "Programado"
+    "Scheduled": "Programado",
+    "Approved": "Esperando sincronización"
   },
   "overview": {
     "title": "Resumen",

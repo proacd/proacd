@@ -4,6 +4,7 @@ export interface Meta {
   name: string
   namespace: string
   resourceVersion?: string
+  annotations?: Record<string, string>
 }
 
 export interface Condition {

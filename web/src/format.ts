@@ -14,6 +14,7 @@ export function tone(status?: string): 'good' | 'warn' | 'bad' | 'muted' {
     case 'Progressing':
     case 'WaitingApproval':
     case 'Scheduled':
+    case 'Approved':
     case 'Promoting':
       return 'warn'
     case 'Degraded':

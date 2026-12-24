@@ -22,6 +22,7 @@ function urgency(phase?: string): Urgency {
   switch (phase) {
     case 'WaitingApproval': return 'gate'
     case 'Failed': return 'failed'
+    case 'Approved':
     case 'Promoting': return 'moving'
     case 'Scheduled': return 'scheduled'
     case 'Healthy': return 'done'
@@ -111,7 +112,11 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const card = (p: Pipeline) => {
     const w = worst(p)
     const key = `${p.metadata.namespace}/${p.metadata.name}`
-    const calm = p.spec.stages.every((s) => urgency(statusOf(p, s.name).phase) === 'done') && !p.status?.images?.some((x) => x.message)
+    const healthy = p.spec.stages.every((s) => urgency(statusOf(p, s.name).phase) === 'done')
+    // In order means healthy and running the same version everywhere: an unknown version does not count as the same.
+    const versions = new Set(p.spec.stages.map((s) => versionIn(p, s.environment)))
+    const behind = versions.size > 1 && !versions.has('–')
+    const calm = healthy && versions.size === 1 && !versions.has('–') && !p.status?.images?.some((x) => x.message)
     const short = calm && !opened.includes(key)
     return (
       <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}${short ? ' pipe--short' : ''}`}>
@@ -124,9 +129,9 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
           <span className="steps" role="img" aria-label={t('pipelines.progress', { done: p.spec.stages.filter((s) => urgency(statusOf(p, s.name).phase) === 'done').length, total: p.spec.stages.length })}>
             {p.spec.stages.map((s) => <i key={s.name} className={`steps__bar steps__bar--${urgency(statusOf(p, s.name).phase)}`} />)}
           </span>
-          <span className={`chip chip--${summaryTone[w]}`}>
+          <span className={`chip chip--${healthy && behind ? 'warn' : summaryTone[w]}`}>
             <span className="chip__dot" aria-hidden="true" />
-            {t(`pipelines.summary.${w}`)}
+            {t(healthy && behind ? 'pipelines.versionsDiffer' : `pipelines.summary.${w}`)}
           </span>
           {p.spec.paused && <span className="chip chip--warn"><Icon name="pause" size={12} />{t('pipelines.paused')}</span>}
           {mayPromote(p.spec.project) && (

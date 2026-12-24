@@ -43,12 +43,18 @@ const scheduled: Pipeline = {
 }
 
 let current: Pipeline[] = [pipeline]
+let running: Record<string, string> = {}
 const approve = vi.fn().mockResolvedValue(undefined)
 const promoteNow = vi.fn().mockResolvedValue(undefined)
 const pausePipeline = vi.fn().mockResolvedValue(undefined)
 vi.mock('../api', () => ({
   api: {
     pipelines: () => Promise.resolve(current),
+    applications: () => Promise.resolve(Object.entries(running).map(([environment, tag]) => ({
+      metadata: { name: environment, namespace: 'default' },
+      spec: { project: 'shop', environment, source: { values: { path: 'apps/web' } } },
+      status: { images: [`ghcr.io/acme/web:${tag}`] },
+    }))),
     me: () => Promise.resolve({ admin: false, identity: { subject: 'rita' }, projects: [{ namespace: 'proacd-system', name: 'shop', permissions: ['promote'] }] }),
     approve: (...a: unknown[]) => approve(...a),
     stageChanges: () => Promise.resolve({ from: 'dev', to: 'prod', proposal: 'abc123def456', current: { image: '1.0.0' }, next: { image: '1.1.0' }, files: [] }),
@@ -131,11 +137,26 @@ describe('Pipelines', () => {
 })
 
 describe('Pipelines in order', () => {
+  const healthy: Pipeline = {
+    ...pipeline,
+    spec: { ...pipeline.spec, stages: pipeline.spec.stages.map((s) => ({ ...s, path: `apps/web/${s.name}/release.yaml` })) },
+    status: { stages: [{ name: 'dev', phase: 'Healthy' }, { name: 'prod', phase: 'Healthy' }] },
+  }
+
   it('shows them in short until the details are asked for', async () => {
-    current = [{ ...pipeline, status: { stages: [{ name: 'dev', phase: 'Healthy' }, { name: 'prod', phase: 'Healthy' }] } }]
+    current = [healthy]
+    running = { dev: '1.0.0', prod: '1.0.0' }
     await setup('en')
     await userEvent.click(await screen.findByRole('button', { name: 'Show details' }))
     expect(screen.getByRole('button', { name: 'Hide details' })).toBeInTheDocument()
     expect(screen.getAllByText('Needs approval').length).toBeGreaterThan(1)
+  })
+
+  it('does not take different versions as in order, however healthy', async () => {
+    current = [healthy]
+    running = { dev: '1.1.0', prod: '1.0.0' }
+    await setup('en')
+    expect(await screen.findByText('Different versions')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show details' })).not.toBeInTheDocument()
   })
 })

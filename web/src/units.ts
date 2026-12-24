@@ -44,6 +44,19 @@ export const environmentColors = ['#0b6e8e', '#6d4fc4', '#3d55b8', '#96408c', '#
 
 export const environmentColor = (position: number) => environmentColors[position % environmentColors.length]
 
+/**
+ * An approval is recorded on the pipeline before the hub acts on it. Until then the stage still says it waits for
+ * one; here it says it was given, so nobody is asked twice.
+ */
+export function withApprovals(p: Pipeline): Pipeline {
+  if (!p.status?.stages) return p
+  const stages = p.status.stages.map((s) =>
+    s.phase === 'WaitingApproval' && s.proposal && p.metadata.annotations?.[`approve.gitops.proacd.io/${s.name}`] === s.proposal
+      ? { ...s, phase: 'Approved', message: undefined }
+      : s)
+  return { ...p, status: { ...p.status, stages } }
+}
+
 /** The versions of the images an application runs, as one short text. */
 export const runningVersion = (a: Application) =>
   [...new Set((a.status?.images ?? []).map((i) => imageVersion(i).version))].join(', ') || '–'

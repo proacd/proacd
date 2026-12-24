@@ -1,3 +1,4 @@
+import { withApprovals } from './units'
 import { endSession, idToken } from './auth'
 import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges } from './types'
 
@@ -82,7 +83,7 @@ export const api = {
   updateEnvironment: (ns: string, name: string, body: EnvironmentInput) =>
     call<Environment>('PUT', `/api/v1/namespaces/${seg(ns)}/environments/${seg(name)}`, body),
   deleteEnvironment: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/environments/${seg(name)}`),
-  pipelines: async () => (await call<{ items: Pipeline[] }>('GET', '/api/v1/pipelines')).items,
+  pipelines: async () => (await call<{ items: Pipeline[] }>('GET', '/api/v1/pipelines')).items.map(withApprovals),
   stageChanges: (ns: string, name: string, stage: string) =>
     call<StageChanges>('GET', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/changes`),
   approve: (ns: string, name: string, stage: string, proposal: string) =>

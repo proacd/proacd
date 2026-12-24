@@ -57,6 +57,9 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
                 <Badge status={a.status?.syncStatus ?? 'Unknown'} /> <Badge status={a.status?.healthStatus ?? 'Unknown'} /> <ActivityChip app={a} />
               </span>
               <span className="muted envcard__dest">{a.spec.destination.cluster} / {a.spec.destination.namespace ?? '–'}</span>
+              {(status?.phase === 'Approved' || status?.phase === 'Promoting') && (
+                <span className="chip activity" role="status">{t('status.Approved')}</span>
+              )}
               {pipeline && status?.phase === 'WaitingApproval' && status.proposal && (
                 <button type="button" className="btn btn--warn btn--small" onClick={() => setPending({ pipeline, stage: status.name, status })}>
                   <Icon name="check" size={14} />{t('pipelines.approve')}
