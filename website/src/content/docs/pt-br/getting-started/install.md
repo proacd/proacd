@@ -29,7 +29,7 @@ Use o manifesto de uma versão específica (`.../releases/download/v1.0.0/proacd
 O chart é um artefato OCI e instala o mesmo que o manifesto (CRDs, RBAC, o hub, seu Service e as políticas de admissão):
 
 ```bash
-helm install proacd oci://ghcr.io/proacd/charts/proacd --version 1.0.0 \
+helm install proacd oci://ghcr.io/proacd/charts/proacd --version 1.1.0 \
   --namespace proacd-system --create-namespace
 ```
 
@@ -106,7 +106,7 @@ agentIngress:           # só para clusters diferentes do cluster do hub
 ```
 
 ```bash
-helm upgrade --install proacd oci://ghcr.io/proacd/charts/proacd --version 1.0.0 \
+helm upgrade --install proacd oci://ghcr.io/proacd/charts/proacd --version 1.1.0 \
   --namespace proacd-system --create-namespace -f values.yaml
 ```
 
