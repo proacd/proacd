@@ -43,6 +43,12 @@ Cada ambiente precisa do seu próprio cluster e namespace. Cada serviço ganha u
 
 Na página da aplicação, **Valores** mostra três textos: o que é só daquele ambiente, a versão que ele roda e o que todos os ambientes compartilham. Salvar é um commit no seu nome. O ProaCD renderiza o serviço antes e recusa valores que o quebrariam.
 
+## Promover entre ambientes
+
+No projeto, em **Pipelines**, crie um pipeline, escolha o repositório de configuração e o **serviço**. O ProaCD propõe uma etapa por ambiente do serviço; ordene e marque quais exigem aprovação. A promoção copia a versão (`release.yaml`) de um ambiente para o próximo, com um commit, depois que o anterior está saudável. Para começar sozinho, monitore a imagem com a chave `image.tag` (veja [atualização automática de imagens](/pt-br/guides/image-updates/)).
+
+Só a versão é promovida. Uma mudança nos valores comuns chega a todos os ambientes de uma vez, e quem administra o projeto também pode editar uma versão direto em **Valores**, sem aprovação.
+
 ## O que é gravado
 
 ```text
@@ -61,4 +67,4 @@ Um projeto só usa a própria pasta, `projects/<projeto>/`. Nunca coloque segred
 
 ## Ainda não
 
-Usar o seu próprio chart por essas telas, promover entre ambientes com pipeline nessa estrutura e criar o repositório para você ainda não estão disponíveis.
+Usar o seu próprio chart por essas telas e criar o repositório para você ainda não estão disponíveis.

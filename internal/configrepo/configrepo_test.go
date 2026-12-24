@@ -56,6 +56,17 @@ func TestCheckPath(t *testing.T) {
 	}
 }
 
+func TestAppOf(t *testing.T) {
+	for p, want := range map[string]string{
+		"projects/shop/apps/api/dev/release.yaml": "projects/shop/apps/api", "/projects/shop/apps/api": "projects/shop/apps/api",
+		"projects/shop": "", "envs/dev": "", "projects/shop/apps/api/../web/release.yaml": "projects/shop/apps/web",
+	} {
+		if got := AppOf(p); got != want {
+			t.Errorf("%q: %q", p, got)
+		}
+	}
+}
+
 // What is written has to render: this is what the controller does with it.
 func TestWrittenApplicationRenders(t *testing.T) {
 	root := t.TempDir()

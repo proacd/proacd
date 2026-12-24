@@ -63,6 +63,14 @@ const manyApps = Array.from({ length: 22 }, (_, i) => {
 })
 applications.push(...manyApps)
 
+// One service created by form, in the repository ProaCD writes.
+for (const [env, cluster] of [['shop-dev', 'in-cluster'], ['shop-prod', 'eu-west']]) {
+  const service = app(`checkout-${env}`, 'shop', cluster, env, 'projects/shop/apps/checkout', 'Synced', 'Healthy', '4f6b63d', 500)
+  service.spec.environment = env
+  service.spec.source = { ...service.spec.source, repository: 'proacd-config', helm: { releaseName: 'checkout', valueFiles: [`${env}/values.yaml`, `${env}/release.yaml`] } }
+  applications.push(service)
+}
+
 const pipelines: Pipeline[] = [
   {
     metadata: inProject('shop', 'shop'),
@@ -279,13 +287,14 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     }
   }
   if (path === '/api/v1/config-repository' && method === 'GET') {
-    return { connected: true, name: 'shop-config', branch: 'main', url: 'https://git.acme.dev/shop/config.git' }
+    return { connected: true, name: 'proacd-config', branch: 'main', url: 'https://git.acme.dev/platform/proacd-config.git' }
   }
   if (method !== 'GET') return undefined
   if (path === '/api/v1/repositories') {
     return {
       items: [
         { namespace: 'proacd-system', name: 'shop-config', url: 'https://git.acme.dev/shop/config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, webhook: true, ready: 'True', lastCheck: new Date(Date.now() - 120_000).toISOString(), applications: 12 },
+        { namespace: 'proacd-system', name: 'proacd-config', url: 'https://git.acme.dev/platform/proacd-config.git', provider: 'gitlab', hasCredentials: true, managedCredentials: true, ready: 'True', lastCheck: new Date(Date.now() - 30_000).toISOString(), applications: 2 },
         { namespace: 'proacd-system', name: 'payments-config', url: 'git@git.acme.dev:payments/config.git', hasCredentials: true, secret: 'payments-deploy-key', ready: 'True', lastCheck: new Date(Date.now() - 300_000).toISOString(), applications: 2 },
         { namespace: 'proacd-system', name: 'legacy-charts', url: 'https://charts.acme.dev/legacy.git', hasCredentials: false, ready: 'False', message: 'authentication required', lastCheck: new Date(Date.now() - 60_000).toISOString(), applications: 0 },
       ],

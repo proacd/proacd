@@ -60,6 +60,15 @@ func ProjectDir(project string) string { return path.Join("projects", project) }
 // AppDir is the folder of an application, relative to the root of the repository.
 func AppDir(project, app string) string { return path.Join(ProjectDir(project), "apps", app) }
 
+// AppOf is the folder of the application a path of the repository belongs to, or empty when it is in none.
+func AppOf(p string) string {
+	parts := strings.Split(strings.TrimPrefix(path.Clean("/"+p), "/"), "/")
+	if len(parts) < 4 || parts[0] != "projects" || parts[2] != "apps" {
+		return ""
+	}
+	return path.Join(parts[:4]...)
+}
+
 // CheckPath refuses a path of the configuration repository outside the folder of the project. Other
 // repositories are not restricted. Without this, one project could deploy, and so read, the configuration
 // of another.

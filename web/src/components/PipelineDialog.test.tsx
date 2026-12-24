@@ -12,6 +12,7 @@ import { ToastProvider } from './Toast'
 const createPipeline = vi.fn()
 const updatePipeline = vi.fn()
 const createEnvironment = vi.fn()
+const config = { connected: false, name: 'proacd-config' }
 
 const project: Project = {
   metadata: { namespace: 'default', name: 'shop' },
@@ -23,8 +24,10 @@ vi.mock('../api', () => ({
   api: {
     me: () => Promise.resolve({ identity: { subject: 'a' }, admin: false, projects: [{ namespace: 'default', name: 'shop', permissions: ['admin'] }] }),
     projects: () => Promise.resolve([project]),
-    repositories: () => Promise.resolve([{ namespace: 'default', name: 'shop-config', url: 'u', applications: 0 }, { namespace: 'default', name: 'other', url: 'u', applications: 0 }]),
+    repositories: () => Promise.resolve([...(config.connected ? [{ namespace: 'default', name: 'proacd-config', url: 'u', applications: 0 }] : []), { namespace: 'default', name: 'shop-config', url: 'u', applications: 0 }, { namespace: 'default', name: 'other', url: 'u', applications: 0 }]),
     environments: () => Promise.resolve(envs),
+    configRepository: () => Promise.resolve(config),
+    applications: () => Promise.resolve(['prod', 'dev'].map((n) => ({ metadata: { name: `api-shop-${n}` }, spec: { project: 'shop', environment: `shop-${n}`, source: { repository: 'proacd-config', path: 'projects/shop/apps/api' } } }))),
     clusters: () => Promise.resolve([]),
     users: () => Promise.resolve([]),
     createPipeline: (...a: unknown[]) => createPipeline(...a),
@@ -53,7 +56,22 @@ const pick = async (dialog: HTMLElement, label: string, option: string) => {
 }
 
 describe('PipelineDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => { vi.clearAllMocks(); config.connected = false })
+
+  it('promotes the version file of a service of the configuration repository', async () => {
+    config.connected = true
+    createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'api' }, spec: {} })
+    const dialog = await setup()
+    await within(dialog).findByLabelText('Service')
+    await pick(dialog, 'Service', 'api')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
+    await waitFor(() => expect(createPipeline).toHaveBeenCalled())
+    const sent = createPipeline.mock.calls[0][1]
+    expect(sent.name).toBe('api')
+    expect(sent.spec).toMatchObject({ repository: 'proacd-config', layout: 'File', strategy: 'Commit' })
+    expect(sent.spec.stages.map((s: { path: string }) => s.path)).toEqual(['projects/shop/apps/api/shop-dev/release.yaml', 'projects/shop/apps/api/shop-prod/release.yaml'])
+    expect(sent.spec.stages[1].approval).toEqual({ required: true, groups: [] })
+  })
 
   it('creates a pipeline with its stages in order, an approval and the repository of the project', async () => {
     createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })

@@ -284,6 +284,9 @@ func (s *Server) checkPipeline(ctx context.Context, project *gitopsv1alpha1.Proj
 		}
 		return err
 	}
+	if configrepo.Is(&repo) {
+		spec.Branch = configrepo.Branch(&repo)
+	}
 	allowed := project.DeepCopy()
 	configrepo.Allow(allowed, &repo)
 	if !controller.RepositoryAllowed(allowed, spec.Repository) {

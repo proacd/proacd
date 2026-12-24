@@ -683,6 +683,10 @@
     "valuesReleaseHint": "O que roda neste ambiente.",
     "valuesCommon": "Comum a todos os ambientes",
     "valuesCommonHint": "Mudar aqui muda todos os ambientes do serviço.",
-    "saved": "Commit dos valores feito"
+    "saved": "Commit dos valores feito",
+    "service": "Serviço",
+    "chooseService": "Escolha um serviço",
+    "noService": "Este projeto ainda não tem serviço. Crie um em Aplicações.",
+    "serviceHint": "A versão passa de um ambiente para o próximo. Os valores comuns valem para todos de uma vez."
   }
 }

@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/forge"
 	"github.com/proacd/proacd/internal/git"
 )
@@ -307,6 +308,59 @@ var _ = Describe("Pipeline Controller", func() {
 		p := reconcilePipeline(e)
 		Expect(e.git.pushes).To(BeEmpty())
 		Expect(stage(p, "stg").Message).To(ContainSubstring(`Waiting for stage "dev" to deploy sha-1`))
+	})
+
+	It("counts a commit that changed nothing of the previous stage as running it", func() {
+		e := setup()
+		app(e, "dev", "Synced", "Healthy", "older-sha")
+		app(e, "stg", "Synced", "Healthy", "sha-1")
+		app(e, "prod", "Synced", "Healthy", "sha-1")
+		var dev gitopsv1alpha1.Application
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ProjectNamespace(e.id), Name: e.id + "-dev"}, &dev)).To(Succeed())
+		dev.Status.SourceRevision = "sha-1"
+		Expect(k8sClient.Status().Update(ctx, &dev)).To(Succeed())
+		pipeline(e, nil)
+
+		reconcilePipeline(e)
+		Expect(e.git.pushes).To(HaveLen(1))
+	})
+
+	It("promotes one service of the configuration repository, whatever else shares its environments", func() {
+		e := setup()
+		var repo gitopsv1alpha1.Repository
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: e.id}, &repo)).To(Succeed())
+		repo.Annotations = map[string]string{configrepo.Annotation: "true"}
+		Expect(k8sClient.Update(ctx, &repo)).To(Succeed())
+		dir := "projects/" + e.id + "/apps/api"
+		e.git.files = map[string]string{
+			dir + "/dev/release.yaml": image("v2"), dir + "/stg/release.yaml": image("v1"), dir + "/prod/release.yaml": image("v1"),
+		}
+		healthyAll(e, "sha-1")
+		for _, s := range []string{"dev", "stg", "prod"} {
+			var a gitopsv1alpha1.Application
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ProjectNamespace(e.id), Name: e.id + "-" + s}, &a)).To(Succeed())
+			a.Spec.Source.Path = dir
+			Expect(k8sClient.Update(ctx, &a)).To(Succeed())
+		}
+		// Another service of the same environment, broken and on another commit.
+		other := &gitopsv1alpha1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "other-dev", Namespace: ProjectNamespace(e.id)},
+			Spec: gitopsv1alpha1.ApplicationSpec{
+				Project: e.id, Source: gitopsv1alpha1.ApplicationSource{Repository: e.id, Path: "projects/" + e.id + "/apps/other"},
+				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "c", Namespace: e.id + "-dev"},
+			},
+		}
+		Expect(k8sClient.Create(ctx, other)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, other) })
+		pipeline(e, func(p *gitopsv1alpha1.Pipeline) {
+			p.Spec.Layout, p.Spec.Files = "File", nil
+			for i := range p.Spec.Stages {
+				p.Spec.Stages[i].Path = dir + "/" + p.Spec.Stages[i].Name + "/release.yaml"
+			}
+		})
+
+		p := reconcilePipeline(e)
+		Expect(e.git.result[dir+"/stg/release.yaml"]).To(Equal(image("v2")), stage(p, "stg").Message)
 	})
 
 	Context("with a promoteAfter time", func() {

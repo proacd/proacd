@@ -683,6 +683,10 @@
     "valuesReleaseHint": "Lo que se ejecuta en este entorno.",
     "valuesCommon": "Común a todos los entornos",
     "valuesCommonHint": "Cambiar esto cambia todos los entornos del servicio.",
-    "saved": "Commit de los valores hecho"
+    "saved": "Commit de los valores hecho",
+    "service": "Servicio",
+    "chooseService": "Elige un servicio",
+    "noService": "Este proyecto aún no tiene servicios. Crea uno en Aplicaciones.",
+    "serviceHint": "La versión pasa de un entorno al siguiente. Los valores comunes se aplican a todos a la vez."
   }
 }

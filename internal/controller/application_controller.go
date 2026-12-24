@@ -694,6 +694,8 @@ const (
 	triggerAutomated = "Automated"
 	triggerManual    = "Manual"
 	triggerRollback  = "Rollback"
+	// syncSynced is the sync status of an application that matches its source.
+	syncSynced = "Synced"
 	// maxHistory is how many syncs an application remembers.
 	maxHistory = 10
 )
@@ -736,7 +738,7 @@ func ensureNamespace(ctx context.Context, target *TargetCluster, name string, ob
 
 func (r *ApplicationReconciler) report(app *gitopsv1alpha1.Application, items []item, ev *evaluation) {
 	if ev.inSync() {
-		app.Status.SyncStatus = "Synced"
+		app.Status.SyncStatus = syncSynced
 		app.Status.OutOfSyncReason = ""
 	} else {
 		app.Status.SyncStatus = "OutOfSync"

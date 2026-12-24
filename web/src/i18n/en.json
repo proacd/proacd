@@ -683,6 +683,10 @@
     "valuesReleaseHint": "What runs in this environment.",
     "valuesCommon": "Common to all environments",
     "valuesCommonHint": "Changing this changes every environment of the service.",
-    "saved": "Values committed"
+    "saved": "Values committed",
+    "service": "Service",
+    "chooseService": "Choose a service",
+    "noService": "This project has no service yet. Create one in Applications.",
+    "serviceHint": "The version goes from one environment to the next. Common values apply to all of them at once."
   }
 }

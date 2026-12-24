@@ -53,6 +53,15 @@ const minutesOf = (duration?: string): string => {
   return total ? String(Math.round((total / 60) * 100) / 100) : ''
 }
 
+/** The folder of a service of the configuration repository that a path belongs to, or nothing. */
+const serviceOf = (path?: string) => /^projects\/[^/]+\/apps\/[^/]+/.exec(path ?? '')?.[0] ?? ''
+
+/** Where an environment usually comes in a promotion, to order the stages proposed for a service. */
+const rank = (environment: string) => {
+  const found = ['dev', 'test', 'qa', 'stg', 'staging', 'hom', 'prod'].findIndex((n) => environment.includes(n))
+  return found < 0 ? 5 : found
+}
+
 /** Creates a pipeline, or changes where it writes, how it promotes and the stages it goes through. */
 export function PipelineDialog({ pipeline, project: initialProject, onClose }: Props) {
   const { t } = useTranslation()
@@ -81,6 +90,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const [stages, setStages] = useState<StageForm[]>((spec?.stages ?? []).map(fromStage))
   const [images, setImages] = useState<ImageForm[]>((spec?.images ?? []).map(fromImage))
   const [interval, setCheckInterval] = useState(minutesOf(spec?.imageCheckInterval))
+  const [serviceChoice, setService] = useState(serviceOf(spec?.stages[0]?.path))
   const [newEnv, setNewEnv] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -88,14 +98,33 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const chosen = projectChoice || (manageable.length === 1 ? projectKey(manageable[0]) : '')
   const project = (projects.data ?? []).find((p) => projectKey(p) === chosen)
 
+  const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
+  const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications, enabled: Boolean(config.data?.connected) })
+
+  // The configuration repository is open to every project, whatever its list of repositories says.
   const repoOptions = withCurrent(
-    (repositories.data ?? []).filter((r) => r.namespace === project?.metadata.namespace && allows(project?.spec.sourceRepositories, r.name)).map((r) => r.name),
+    (repositories.data ?? []).filter((r) => r.namespace === project?.metadata.namespace && (allows(project?.spec.sourceRepositories, r.name) || r.name === config.data?.name)).map((r) => r.name),
     spec?.repository,
   )
-  const repoValue = repoOptions.includes(repository) ? repository : (repoOptions[0] ?? '')
+  const own = (applications.data ?? []).filter((a) => a.spec.project === project?.metadata.name && a.spec.source.repository === config.data?.name)
+  // A project with services created by form starts from them.
+  const preferred = own.length > 0 && config.data?.name && repoOptions.includes(config.data.name) ? config.data.name : (repoOptions[0] ?? '')
+  const repoValue = repoOptions.includes(repository) ? repository : preferred
   const envNames = (environments.data ?? [])
     .filter((e) => e.spec.project === project?.metadata.name)
     .map((e) => e.metadata.name)
+  // In the configuration repository a pipeline promotes one service: the version file of each environment.
+  const managed = Boolean(config.data?.connected) && repoValue === config.data?.name
+  const services = [...new Set(own.map((a) => serviceOf(a.spec.source.path)).filter(Boolean))].sort()
+  const service = withCurrent(services, serviceOf(spec?.stages[0]?.path) || undefined).includes(serviceChoice) ? serviceChoice : ''
+  const environmentsOf = (dir: string) => own.filter((a) => serviceOf(a.spec.source.path) === dir).map((a) => a.spec.environment ?? '').filter(Boolean)
+  const chooseService = (dir: string) => {
+    setService(dir)
+    setStages([...new Set(environmentsOf(dir))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+      .map((e) => ({ name: e, environment: e, path: '', required: rank(e) === rank('prod'), groups: [], wait: '', unit: 'd' })))
+    if (!name) setName(dir.slice(dir.lastIndexOf('/') + 1))
+  }
+  const fileLayout = managed || layout === 'File'
   const groupNames = [...new Set([
     ...(accounts.data ?? []).flatMap((u) => u.groups),
     ...(projects.data ?? []).flatMap((p) => (p.spec.roles ?? []).flatMap((r) => r.groups ?? [])),
@@ -116,15 +145,15 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
       project: project?.metadata.name ?? '',
       repository: repoValue,
       branch: branch.trim() || undefined,
-      strategy,
-      layout,
+      strategy: managed ? 'Commit' as const : strategy,
+      layout: managed ? 'File' as const : layout,
       // A file is copied whole: there are no patterns to list.
-      files: layout === 'File' ? undefined : files,
+      files: fileLayout ? undefined : files,
       images: images.length > 0 ? images.map((f) => ({
         ...f.image,
         name: f.image.name.trim(),
         repository: f.image.repository.trim(),
-        write: { ...f.image.write, file: layout === 'File' ? undefined : f.image.write.file?.trim(), key: f.image.write.key.trim() },
+        write: { ...f.image.write, file: fileLayout ? undefined : f.image.write.file?.trim(), key: f.image.write.key.trim() },
       })) : undefined,
       // An untouched field keeps what was written in a manifest, such as 90s.
       imageCheckInterval: interval === minutesOf(spec?.imageCheckInterval) ? spec?.imageCheckInterval : interval ? `${interval}m` : undefined,
@@ -133,7 +162,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
         ...spec?.stages.find((o) => o.name === s.name),
         name: s.name.trim(),
         environment: s.environment,
-        path: s.path.trim(),
+        path: managed ? `${service}/${s.environment}/release.yaml` : s.path.trim(),
         approval: s.required || s.groups.length > 0 ? { required: s.required, groups: s.groups } : undefined,
         // The first stage receives no promotion, so it has no wait.
         promoteAfter: i > 0 ? promoteAfter(s) : undefined,
@@ -181,7 +210,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   return (
     <>
       <Dialog
-        wide busy={save.isPending} error={save.error} onClose={() => { if (!newEnv) onClose() }} onSubmit={() => { if (!noStages && !newEnv) save.mutate() }}
+        wide busy={save.isPending} error={save.error} onClose={() => { if (!newEnv) onClose() }} onSubmit={() => { if (!noStages && !newEnv && (!managed || service)) save.mutate() }}
         title={pipeline ? t('pipelines.form.editTitle', { name: pipeline.metadata.name }) : t('pipelines.form.newTitle')}
         submitLabel={pipeline ? t('common.save') : t('pipelines.form.create')}
         extra={pipeline && (
@@ -214,13 +243,25 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
             />
             <small className="muted">{noRepo ? t('pipelines.form.noRepository') : t('pipelines.form.repositoryHint')}</small>
           </div>
+          {managed ? (
+            <div className="field">
+              <span>{t('managed.service')}</span>
+              <SelectInput
+                label={t('managed.service')} value={service} onChange={chooseService} required disabled={!project}
+                placeholder={t('managed.chooseService')} options={withCurrent(services, service || undefined).map((d) => ({ value: d, label: d.slice(d.lastIndexOf('/') + 1) }))}
+              />
+              <small className="muted">{t(project && services.length === 0 ? 'managed.noService' : 'managed.serviceHint')}</small>
+            </div>
+          ) : (
           <label className="field">
             <span>{t('pipelines.form.branch')}</span>
             <input value={branch} onChange={(e) => setBranch(e.target.value)} autoCapitalize="none" spellCheck={false} placeholder="main" />
             <small className="muted">{t('pipelines.form.branchHint')}</small>
           </label>
+          )}
         </div>
 
+        {!managed && (<>
         <div className="field">
           <span>{t('pipelines.form.strategy')}</span>
           <SelectInput
@@ -257,7 +298,9 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
           <small className="muted">{t(layout === 'File' ? 'pipelines.form.layoutFileHint' : 'pipelines.form.layoutDirectoryHint')}</small>
         </div>
 
-        {layout === 'Directory' && (
+        </>)}
+
+        {!fileLayout && (
           <div className="field">
             <span>{t('pipelines.form.files')}</span>
             <ChipsInput value={files} onChange={setFiles} label={t('pipelines.form.files')} placeholder={t('pipelines.form.filesPlaceholder')} suggestions={['image.yaml', 'values.yaml']} />
@@ -265,7 +308,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
           </div>
         )}
 
-        <ImagesField value={images} onChange={setImages} fileLayout={layout === 'File'} />
+        <ImagesField value={images} onChange={setImages} fileLayout={fileLayout} />
         {images.length > 0 && (
           <label className="field">
             <span>{t('pipelines.images.interval')}</span>
@@ -287,6 +330,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
                 <button type="button" className="icon-tab" data-tip={t('pipelines.form.moveDown')} aria-label={`${t('pipelines.form.moveDown')}: ${s.name}`} disabled={i === stages.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={14} /></button>
                 <button type="button" className="icon-tab" data-tip={t('pipelines.form.removeStage')} aria-label={`${t('pipelines.form.removeStage')}: ${s.name}`} onClick={() => setStages(stages.filter((_, j) => j !== i))}><Icon name="trash" size={14} /></button>
               </div>
+              {!managed && (
               <label className="field">
                 <span>{t(layout === 'File' ? 'pipelines.form.stageFile' : 'pipelines.form.stageFolder')}</span>
                 <input
@@ -296,12 +340,13 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
                 />
                 <small className="muted">{t(layout === 'File' ? 'pipelines.form.stageFileHint' : 'pipelines.form.stageFolderHint')}</small>
               </label>
+              )}
               <div className="field">
                 <span>{t('pipelines.form.environment')}</span>
                 <SelectInput
                   label={`${t('pipelines.form.environment')} ${s.name}`} value={s.environment} onChange={(v) => setStage(i, { environment: v })} required
                   placeholder={t('pipelines.form.chooseEnvironment')} icon={<Icon name="layers" size={15} />}
-                  options={withCurrent(envNames, s.environment || undefined).map((e) => ({ value: e, label: e }))}
+                  options={withCurrent(managed ? environmentsOf(service) : envNames, s.environment || undefined).map((e) => ({ value: e, label: e }))}
                 />
               </div>
               {i > 0 && (

@@ -134,7 +134,7 @@ func summarize(apps []gitopsv1alpha1.Application) stageState {
 	s := stageState{apps: len(apps), allSync: true}
 	healths := make([]string, 0, len(apps))
 	for i, a := range apps {
-		if a.Status.SyncStatus != "Synced" {
+		if a.Status.SyncStatus != syncSynced {
 			s.allSync = false
 		}
 		switch h := a.Status.HealthStatus; h {
@@ -143,15 +143,49 @@ func summarize(apps []gitopsv1alpha1.Application) stageState {
 		default:
 			healths = append(healths, engine.Progressing) // Unknown or not computed yet
 		}
-		switch {
+		switch rev := runningRevision(a); {
 		case i == 0:
-			s.revision = a.Status.Revision
-		case s.revision != a.Status.Revision:
+			s.revision = rev
+		case s.revision != rev:
 			s.revision = ""
 		}
 	}
 	s.health = engine.Aggregate(healths)
 	return s
+}
+
+// runningRevision is the commit whose content the application runs. A commit that changes nothing of an
+// application leaves it Synced without a new sync, as happens when a repository holds more than one: what it
+// runs is then what was last compared, not what was last synced.
+func runningRevision(a gitopsv1alpha1.Application) string {
+	if a.Status.SyncStatus == syncSynced && a.Status.SourceRevision != "" {
+		return a.Status.SourceRevision
+	}
+	return a.Status.Revision
+}
+
+// pipelineApplications are the applications the stages are judged by. A pipeline of one service of the
+// configuration repository looks only at that service; any other looks at everything in the environments.
+func pipelineApplications(apps []gitopsv1alpha1.Application, repo *gitopsv1alpha1.Repository, stages []gitopsv1alpha1.Stage) []gitopsv1alpha1.Application {
+	if !configrepo.Is(repo) || len(stages) == 0 {
+		return apps
+	}
+	service := configrepo.AppOf(stages[0].Path)
+	for _, s := range stages[1:] {
+		if configrepo.AppOf(s.Path) != service {
+			return apps
+		}
+	}
+	if service == "" {
+		return apps
+	}
+	var out []gitopsv1alpha1.Application
+	for _, a := range apps {
+		if a.Spec.Source.Repository == repo.Name && path.Clean(a.Spec.Source.Path) == service {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // checkout is a lazily cloned copy of the repository branch.
@@ -321,9 +355,10 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 	if err := r.List(ctx, &apps, client.InNamespace(p.Namespace)); err != nil {
 		return nil, fail("ApplicationsError", "listing applications: %v", err)
 	}
+	watched := pipelineApplications(apps.Items, &repo, spec.Stages)
 	states := make([]stageState, len(spec.Stages))
 	for i := range spec.Stages {
-		states[i] = summarize(applicationsFor(apps.Items, envs[i]))
+		states[i] = summarize(applicationsFor(watched, envs[i]))
 	}
 
 	run := &pipelineRun{
