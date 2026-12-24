@@ -302,6 +302,13 @@ spec:
                 maxItems: 10
                 type: array
                 x-kubernetes-list-type: atomic
+              images:
+                description: images are the images of the containers that are running
+                  in the cluster.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: atomic
               lastSyncedAt:
                 description: lastSyncedAt is the last time a sync finished successfully.
                 format: date-time

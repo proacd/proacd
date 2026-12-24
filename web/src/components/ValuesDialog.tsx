@@ -3,9 +3,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import type { Application, ServiceValues } from '../types'
+import { paramName, toParams } from '../yamlParams'
 import { Dialog } from './Dialog'
 import { ErrorBox, Loading } from './State'
 import { useToast } from './Toast'
+import { ValuesField } from './ValuesField'
 
 /** Edits the values of an application ProaCD manages; saving is a commit. */
 export function ValuesDialog({ app, onClose }: { app: Application; onClose: () => void }) {
@@ -36,19 +38,17 @@ function Editor({ app, initial, onClose }: { app: Application; initial: ServiceV
       onClose()
     },
   })
-  const field = (key: 'environment' | 'release' | 'common', label: string, hint: string, rows: number) => (
-    <label className="field">
-      <span>{label}</span>
-      <textarea className="mono" rows={rows} value={values[key]} onChange={(e) => setValues({ ...values, [key]: e.target.value })} spellCheck={false} />
-      <small className="muted">{hint}</small>
-    </label>
+  const field = (key: 'environment' | 'release' | 'common', label: string, hint: string, suggestions?: string[]) => (
+    <ValuesField label={label} hint={hint} value={values[key]} suggestions={suggestions} onChange={(v) => setValues((old) => ({ ...old, [key]: v }))} />
   )
+  // What all environments share is what one of them is likely to change.
+  const shared = (toParams(values.common) ?? []).map((p) => paramName(p.path))
   return (
     <Dialog wide busy={save.isPending} error={save.error} onClose={onClose} onSubmit={() => save.mutate()}
       title={t('managed.valuesTitle', { name })} submitLabel={t('common.save')}>
-      {field('environment', t('managed.valuesEnvironment', { environment }), t('managed.valuesEnvironmentHint'), 5)}
-      {field('release', t('managed.valuesRelease'), t('managed.valuesReleaseHint'), 3)}
-      {field('common', t('managed.valuesCommon'), t('managed.valuesCommonHint'), 10)}
+      {field('environment', t('managed.valuesEnvironment', { environment }), t('managed.valuesEnvironmentHint'), shared)}
+      {field('release', t('managed.valuesRelease'), t('managed.valuesReleaseHint'))}
+      {field('common', t('managed.valuesCommon'), t('managed.valuesCommonHint'))}
     </Dialog>
   )
 }

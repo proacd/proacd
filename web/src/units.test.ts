@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Application, Pipeline } from './types'
-import { buildUnits } from './units'
+import { buildUnits, imageVersion } from './units'
 
 const managed = (name: string, environment: string) =>
   ({ metadata: { namespace: 'proj-shop', name }, spec: { project: 'shop', environment,
@@ -24,5 +24,13 @@ describe('buildUnits', () => {
     const pipeline = { metadata: { name: 'api' }, spec: { project: 'shop', repository: 'config', stages: [
       { name: 'dev', environment: 'shop-dev', path: 'projects/shop/apps/api/shop-dev/release.yaml' }] } } as unknown as Pipeline
     expect(buildUnits([managed('api-dev', 'shop-dev')], [pipeline], 'config')[0].pipeline).toBe(pipeline)
+  })
+})
+
+describe('imageVersion', () => {
+  it('reads the tag or the digest, also from a registry with a port', () => {
+    expect(imageVersion('registry.local:5000/acme/web:1.4.0')).toEqual({ name: 'web', version: '1.4.0' })
+    expect(imageVersion('ghcr.io/acme/web@sha256:0123456789abcdef')).toEqual({ name: 'web', version: 'sha256:0123456' })
+    expect(imageVersion('localhost:5000/nginx')).toEqual({ name: 'nginx', version: 'latest' })
   })
 })

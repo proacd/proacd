@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import { ApplicationDialog } from '../components/ApplicationDialog'
 import { Badge } from '../components/Badge'
+import { EnvironmentSwitch } from '../components/EnvironmentSwitch'
 import { HistoryPanel } from '../components/HistoryPanel'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
@@ -16,7 +17,7 @@ import { SyncButton } from '../components/SyncButton'
 import { UnitEnvironments } from '../components/UnitEnvironments'
 import { ago, formatTime, shortRevision } from '../format'
 import type { ResourceRef } from '../types'
-import { appKey, buildUnits } from '../units'
+import { appKey, buildUnits, environmentLabel } from '../units'
 
 function groupByKind(resources: ResourceRef[]): [string, ResourceRef[]][] {
   const groups = new Map<string, ResourceRef[]>()
@@ -77,6 +78,8 @@ export function ApplicationDetail() {
   const others = (applications.data ?? []).filter((x) => appKey(x) !== appKey(a))
   const unit = buildUnits([a, ...others], pipelines.data ?? [], config.data?.connected ? config.data.name : undefined)
     .find((u) => u.apps.some((x) => appKey(x) === appKey(a)))!
+  // With several environments, the page says loudly which one all of it is about.
+  const environment = unit.apps.length > 1 ? environmentLabel(a) : undefined
   const sections = (['envs', 'config', 'history'] as const).filter((x) => x !== 'config' || canEdit)
 
   return (
@@ -84,11 +87,12 @@ export function ApplicationDetail() {
       eyebrow={a.spec.project}
       title={unit.apps.length > 1 ? unit.name : a.metadata.name}
       back={back}
+      badge={environment && <EnvironmentSwitch apps={unit.apps} current={a} />}
       actions={(
         <>
           <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} />
           {canSync && <PauseButton app={a} />}
-          <SyncButton app={a} />
+          <SyncButton app={a} environment={environment} />
         </>
       )}
     >
@@ -153,7 +157,7 @@ export function ApplicationDetail() {
           </button>
         </div>
       )}
-      {section === 'history' && <HistoryPanel app={a} canRollback={canSync} />}
+      {section === 'history' && <HistoryPanel key={appKey(a)} app={a} canRollback={canSync} />}
       {editingValues && <ValuesDialog app={a} onClose={() => setEditingValues(false)} />}
       {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>

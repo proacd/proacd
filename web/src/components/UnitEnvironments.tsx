@@ -6,7 +6,7 @@ import { api } from '../api'
 import { shortRevision } from '../format'
 import { ApproveDialog, type Pending } from '../pages/Pipelines'
 import type { Application, Stage } from '../types'
-import { appKey, environmentLabel, runningCommit, type Unit } from '../units'
+import { appKey, environmentLabel, runningCommit, type Unit, imageVersion } from '../units'
 import { Badge } from './Badge'
 import { Icon } from './Icon'
 import { PipelineDialog } from './PipelineDialog'
@@ -42,7 +42,17 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
               <Link className="envcard__name" aria-current={appKey(a) === appKey(current)} to={`/applications/${a.metadata.namespace}/${a.metadata.name}`}>
                 {environmentLabel(a)}
               </Link>
-              <span className="pennant">{shortRevision(runningCommit(a))}</span>
+              {appKey(a) === appKey(current) && unit.apps.length > 1 && <span className="envcard__here"><Icon name="check" size={12} />{t('unit.viewing')}</span>}
+              {(a.status?.images ?? []).length > 0 && (
+                <ul className="envcard__images" aria-label={t('unit.images')}>
+                  {a.status!.images!.slice(0, 3).map((image) => {
+                    const { name, version } = imageVersion(image)
+                    return <li key={image} title={image}><span className="muted">{name}</span><strong className="mono">{version}</strong></li>
+                  })}
+                  {a.status!.images!.length > 3 && <li className="muted" title={a.status!.images!.slice(3).join('\n')}>+{a.status!.images!.length - 3}</li>}
+                </ul>
+              )}
+              <span className="pennant" title={t('unit.commit')}>{shortRevision(runningCommit(a))}</span>
               <span className="envcard__state">
                 <Badge status={a.status?.syncStatus ?? 'Unknown'} /> <Badge status={a.status?.healthStatus ?? 'Unknown'} />
               </span>

@@ -6,6 +6,7 @@ import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
 import { PipelineDialog } from '../components/PipelineDialog'
+import { ProjectGroups, useProjectOrder } from '../components/ProjectGroups'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { useToast } from '../components/Toast'
@@ -60,6 +61,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const toast = useToast()
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+  const [order, setOrder] = useProjectOrder()
   const [editing, setEditing] = useState<Pipeline | 'new' | null>(null)
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
@@ -102,6 +104,85 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
     .filter((p) => filter === 'all' || has(p, filter))
     .sort((x, y) => order.indexOf(worst(x)) - order.indexOf(worst(y)) || x.metadata.name.localeCompare(y.metadata.name))
 
+  const card = (p: Pipeline) => {
+    const w = worst(p)
+    return (
+      <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}`}>
+        <header className="pipe__head">
+          <ProjectIcon name={p.spec.project} size={34} />
+          <div className="pipe__id">
+            <h2 className="pipe__name">{p.metadata.name}</h2>
+            <span className="muted">{p.spec.project}</span>
+          </div>
+          <span className="steps" role="img" aria-label={t('pipelines.progress', { done: p.spec.stages.filter((s) => urgency(statusOf(p, s.name).phase) === 'done').length, total: p.spec.stages.length })}>
+            {p.spec.stages.map((s) => <i key={s.name} className={`steps__bar steps__bar--${urgency(statusOf(p, s.name).phase)}`} />)}
+          </span>
+          <span className={`chip chip--${summaryTone[w]}`}>
+            <span className="chip__dot" aria-hidden="true" />
+            {t(`pipelines.summary.${w}`)}
+          </span>
+          {p.spec.paused && <span className="chip chip--warn"><Icon name="pause" size={12} />{t('pipelines.paused')}</span>}
+          {mayPromote(p.spec.project) && (
+            <button
+              className="icon-tab" data-tip={t(p.spec.paused ? 'pipelines.resumeTitle' : 'pipelines.pauseTitle')}
+              aria-label={`${t(p.spec.paused ? 'pipelines.resume' : 'pipelines.pause')}: ${p.metadata.name}`}
+              disabled={pause.isPending} onClick={() => pause.mutate({ p, paused: !p.spec.paused })}
+            >
+              <Icon name={p.spec.paused ? 'play' : 'pause'} size={15} />
+            </button>
+          )}
+          {administers(me.data, p.spec.project) && (
+            <button className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`} onClick={() => setEditing(p)}>
+              <Icon name="edit" size={15} />
+            </button>
+          )}
+        </header>
+        {(p.spec.images ?? []).length > 0 && (
+          <ul className="pipe__images">
+            {p.spec.images?.map((img) => {
+              const s = p.status?.images?.find((x) => x.name === img.name)
+              return (
+                <li key={img.name}>
+                  <Icon name="layers" size={13} />
+                  <strong>{img.name}</strong>
+                  <span className="mono">{img.repository}{s?.written ? `:${s.written}` : ''}</span>
+                  {s?.latest && s.latest !== s.written && <span className="chip chip--warn">{t('pipelines.images.newer', { tag: s.latest })}</span>}
+                  {s?.message && <span className="muted">{s.message}</span>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        <ol className="flow">
+          {p.spec.stages.map((stage, i) => (
+            <Fragment key={stage.name}>
+              {i > 0 && <li className="flow__link" aria-hidden="true"><Icon name="arrow" size={14} /></li>}
+              <StageCard
+                stage={stage}
+                status={statusOf(p, stage.name)}
+                canPromote={mayPromote(p.spec.project) && !p.spec.paused}
+                onPromoteNow={(proposal) => promoteNow.mutate({ p, stage: stage.name, proposal })}
+                onApprove={(status) => setPending({ pipeline: p, stage: stage.name, status })}
+              />
+            </Fragment>
+          ))}
+        </ol>
+      </article>
+    )
+  }
+
+  // Without a project open, the pipelines are under the one each belongs to.
+  const groups = [...new Set(shown.map((p) => p.spec.project))].map((name) => {
+    const rows = shown.filter((p) => p.spec.project === name)
+    return {
+      project: name,
+      count: rows.length,
+      bad: rows.filter((p) => has(p, 'failed')).length,
+      warn: rows.filter((p) => has(p, 'gate')).length,
+      children: <div className="stack">{rows.map(card)}</div>,
+    }
+  })
+
   return (
     <Page
       bare={Boolean(project)} eyebrow={t('nav.fleet')} title={t('pipelines.title')}
@@ -127,74 +208,9 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
         <div className="panel"><Empty title={t('pipelines.noMatch')} /></div>
       )}
 
-      <div className="stack">
-        {shown.map((p) => {
-          const w = worst(p)
-          return (
-            <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}`}>
-              <header className="pipe__head">
-                <ProjectIcon name={p.spec.project} size={34} />
-                <div className="pipe__id">
-                  <h2 className="pipe__name">{p.metadata.name}</h2>
-                  <span className="muted">{p.spec.project}</span>
-                </div>
-                <span className="steps" role="img" aria-label={t('pipelines.progress', { done: p.spec.stages.filter((s) => urgency(statusOf(p, s.name).phase) === 'done').length, total: p.spec.stages.length })}>
-                  {p.spec.stages.map((s) => <i key={s.name} className={`steps__bar steps__bar--${urgency(statusOf(p, s.name).phase)}`} />)}
-                </span>
-                <span className={`chip chip--${summaryTone[w]}`}>
-                  <span className="chip__dot" aria-hidden="true" />
-                  {t(`pipelines.summary.${w}`)}
-                </span>
-                {p.spec.paused && <span className="chip chip--warn"><Icon name="pause" size={12} />{t('pipelines.paused')}</span>}
-                {mayPromote(p.spec.project) && (
-                  <button
-                    className="icon-tab" data-tip={t(p.spec.paused ? 'pipelines.resumeTitle' : 'pipelines.pauseTitle')}
-                    aria-label={`${t(p.spec.paused ? 'pipelines.resume' : 'pipelines.pause')}: ${p.metadata.name}`}
-                    disabled={pause.isPending} onClick={() => pause.mutate({ p, paused: !p.spec.paused })}
-                  >
-                    <Icon name={p.spec.paused ? 'play' : 'pause'} size={15} />
-                  </button>
-                )}
-                {administers(me.data, p.spec.project) && (
-                  <button className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`} onClick={() => setEditing(p)}>
-                    <Icon name="edit" size={15} />
-                  </button>
-                )}
-              </header>
-              {(p.spec.images ?? []).length > 0 && (
-                <ul className="pipe__images">
-                  {p.spec.images?.map((img) => {
-                    const s = p.status?.images?.find((x) => x.name === img.name)
-                    return (
-                      <li key={img.name}>
-                        <Icon name="layers" size={13} />
-                        <strong>{img.name}</strong>
-                        <span className="mono">{img.repository}{s?.written ? `:${s.written}` : ''}</span>
-                        {s?.latest && s.latest !== s.written && <span className="chip chip--warn">{t('pipelines.images.newer', { tag: s.latest })}</span>}
-                        {s?.message && <span className="muted">{s.message}</span>}
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-              <ol className="flow">
-                {p.spec.stages.map((stage, i) => (
-                  <Fragment key={stage.name}>
-                    {i > 0 && <li className="flow__link" aria-hidden="true"><Icon name="arrow" size={14} /></li>}
-                    <StageCard
-                      stage={stage}
-                      status={statusOf(p, stage.name)}
-                      canPromote={mayPromote(p.spec.project) && !p.spec.paused}
-                      onPromoteNow={(proposal) => promoteNow.mutate({ p, stage: stage.name, proposal })}
-                      onApprove={(status) => setPending({ pipeline: p, stage: stage.name, status })}
-                    />
-                  </Fragment>
-                ))}
-              </ol>
-            </article>
-          )
-        })}
-      </div>
+      {project ? <div className="stack">{shown.map(card)}</div> : (
+        <ProjectGroups groups={groups} order={order} setOrder={setOrder} collapsedKey="proacd.pipelines.collapsed" />
+      )}
 
       {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} project={project?.name} onClose={() => setEditing(null)} />}
       {pending && (

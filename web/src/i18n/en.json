@@ -168,7 +168,8 @@
     "resume": "Resume sync",
     "paused": "Sync paused",
     "pausedToast": "Automatic sync of {{name}} paused",
-    "resumed": "Automatic sync of {{name}} resumed"
+    "resumed": "Automatic sync of {{name}} resumed",
+    "syncEnv": "Sync {{environment}}"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -690,6 +691,33 @@
     "openProject": "Open projects",
     "valuesText": "The values and the version of this environment.",
     "settings": "Application settings",
-    "settingsText": "Source, destination and how this environment syncs."
+    "settingsText": "Source, destination and how this environment syncs.",
+    "viewingEnvironment": "Environment",
+    "viewing": "Viewing",
+    "images": "Images running",
+    "commit": "Commit running"
+  },
+  "values": {
+    "mode": "How to edit: {{label}}",
+    "params": "Parameters",
+    "value": "Value",
+    "add": "Add",
+    "remove": "Remove",
+    "none": "No parameter yet.",
+    "namePlaceholder": "name, e.g. resources.limits.cpu",
+    "newName": "New parameter in {{label}}",
+    "newValue": "Value of the new parameter in {{label}}",
+    "nameHint": "A dot goes down a level (resources.limits.cpu) and [0] is the first item of a list.",
+    "badName": "Write the name as resources.limits.cpu",
+    "exists": "{{name}} already exists",
+    "cannotAdd": "This name goes through a value that is not an object.",
+    "pending": "Press Add to include this parameter, or clear the name.",
+    "typeOf": "Type of {{name}}",
+    "text": "Text",
+    "number": "Number",
+    "boolean": "True/false",
+    "empty": "{{value}} — edit in YAML",
+    "invalid": "Invalid YAML: {{error}}",
+    "notObject": "Only the YAML editor can show this text."
   }
 }

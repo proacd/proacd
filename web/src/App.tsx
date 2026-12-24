@@ -10,6 +10,7 @@ import { ApplicationDetail } from './pages/ApplicationDetail'
 import { Applications } from './pages/Applications'
 import { Clusters } from './pages/Clusters'
 import { Overview } from './pages/Overview'
+import { Pipelines } from './pages/Pipelines'
 import { ProjectDetail, ProjectOverview } from './pages/ProjectDetail'
 import { ProjectEnvironments, ProjectPipelines } from './pages/ProjectTabs'
 import { Projects } from './pages/Projects'
@@ -53,6 +54,7 @@ export function App() {
         <Route path="overview" element={<Overview />} />
         <Route path="applications" element={<Applications />} />
         <Route path="applications/:namespace/:name" element={<ApplicationDetail />} />
+        <Route path="pipelines" element={<Pipelines />} />
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:namespace/:name" element={<ProjectDetail />}>
           <Route index element={<ProjectOverview />} />

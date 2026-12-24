@@ -67,9 +67,10 @@ export function Layout() {
   const nav: { to: string; icon: IconName; label: string; count?: number }[] = [
     { to: '/overview', icon: 'overview', label: t('nav.overview') },
     { to: '/applications', icon: 'apps', label: t('nav.applications'), count: outOfSync },
+    { to: '/pipelines', icon: 'pipelines', label: t('nav.pipelines'), count: waitingIn() },
   ]
   const fleet: typeof nav = [
-    { to: '/projects', icon: 'folder', label: t('nav.projects'), count: waitingIn() },
+    { to: '/projects', icon: 'folder', label: t('nav.projects') },
     { to: '/clusters', icon: 'clusters', label: t('nav.clusters') },
   ]
   const at = (section: string) => `/projects/${open?.namespace}/${open?.name}/${section}`

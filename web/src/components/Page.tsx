@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { Icon } from './Icon'
 
 /** The frame every page shares: what it is, what it is called, and what can be done here. */
-export function Page({ eyebrow, title, back, actions, bare, children }: {
+export function Page({ eyebrow, title, badge, back, actions, bare, children }: {
   eyebrow?: string
   title: string
+  /** Stands next to the title: which one of several things is being looked at. */
+  badge?: ReactNode
   back?: { to: string; label: string }
   actions?: ReactNode
   /** A page inside another one (a tab of a project): no title of its own, only its actions. */
@@ -31,7 +33,10 @@ export function Page({ eyebrow, title, back, actions, bare, children }: {
         <div className="head">
           <div>
             {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-            <h1 className="title">{title}</h1>
+            <div className="head__title">
+              <h1 className="title">{title}</h1>
+              {badge}
+            </div>
           </div>
           {actions && <div className="head__actions">{actions}</div>}
         </div>

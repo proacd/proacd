@@ -3,9 +3,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { environmentRank } from '../units'
+import { paramName, toParams } from '../yamlParams'
 import { Dialog } from './Dialog'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
+import { ValuesField } from './ValuesField'
 
 /**
  * Creates an application managed by ProaCD: the templates stay in its repository, the values and the version of
@@ -43,6 +45,8 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
     .sort((a, b) => environmentRank(a) - environmentRank(b) || a.localeCompare(b))
   const chosen = envs.filter((e) => !off.includes(e))
   const repoNames = (repositories.data ?? []).filter((r) => (!r.type || r.type === 'git') && r.name !== config.data?.name).map((r) => r.name)
+
+  const shared = (toParams(values) ?? []).map((p) => paramName(p.path))
 
   const create = useMutation({
     mutationFn: () => api.createService({
@@ -95,11 +99,7 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
         {text(t('managed.image'), image, setImage, 'ghcr.io/acme/api', true)}
         {text(t('managed.tag'), tag, setTag, '1.0.0', true)}
       </div>
-      <label className="field">
-        <span>{t('managed.valuesCommon')}</span>
-        <textarea className="mono" rows={5} value={values} onChange={(e) => setValues(e.target.value)} placeholder="port: 8080" spellCheck={false} />
-        <small className="muted">{t('managed.valuesCommonHint')}</small>
-      </label>
+      <ValuesField label={t('managed.valuesCommon')} hint={t('managed.valuesCommonHint')} value={values} onChange={setValues} />
       <fieldset className="field field--group">
         <legend>{t('managed.environments')}</legend>
         {project && envs.length === 0 && <p className="muted">{t('managed.noEnvironments')}</p>}
@@ -110,8 +110,8 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
               <span>{e}</span>
             </label>
             {!off.includes(e) && (
-              <textarea className="mono" rows={2} value={envValues[e] ?? ''} aria-label={t('managed.valuesEnvironment', { environment: e })} spellCheck={false}
-                placeholder={t('managed.valuesEnvironment', { environment: e })} onChange={(ev) => setEnvValues({ ...envValues, [e]: ev.target.value })} />
+              <ValuesField label={t('managed.valuesEnvironment', { environment: e })} value={envValues[e] ?? ''} suggestions={shared}
+                onChange={(v) => setEnvValues((old) => ({ ...old, [e]: v }))} />
             )}
           </div>
         ))}

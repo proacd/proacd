@@ -1,0 +1,2 @@
+# Defaults of the templates. The values kept by ProaCD win over these.
+replicas: 1

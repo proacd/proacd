@@ -9,6 +9,7 @@ import { NewApplicationDialog } from '../components/NewApplicationDialog'
 import { ServiceDialog } from '../components/ServiceDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
+import { ProjectGroups, useProjectOrder } from '../components/ProjectGroups'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Page } from '../components/Page'
 import { Empty, ErrorBox, Loading } from '../components/State'
@@ -150,26 +151,7 @@ export function Applications() {
   const units = buildUnits(all, pipelines.data ?? [], config.data?.connected ? config.data.name : undefined)
   const unitOf = new Map(units.flatMap((u) => u.apps.map((a) => [appKey(a), u] as const)))
   const matching = [...new Set(items.map((a) => unitOf.get(appKey(a))!))]
-  const [collapsed, setCollapsed] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('proacd.apps.collapsed') ?? '[]') as string[] } catch { return [] }
-  })
-  const toggle = (project: string) => {
-    const next = collapsed.includes(project) ? collapsed.filter((x) => x !== project) : [...collapsed, project]
-    localStorage.setItem('proacd.apps.collapsed', JSON.stringify(next))
-    setCollapsed(next)
-  }
-  // The order of the projects is the user's own, kept in this browser.
-  const [order, setOrderState] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('proacd.apps.order') ?? '[]') as string[] } catch { return [] }
-  })
-  const setOrder = (next: string[]) => {
-    localStorage.setItem('proacd.apps.order', JSON.stringify(next))
-    setOrderState(next)
-  }
-  const [dragging, setDragging] = useState<string | null>(null)
-  const [over, setOver] = useState<{ key: string; after: boolean } | null>(null)
-  const [announce, setAnnounce] = useState('')
-  const handles = useRef(new Map<string, HTMLButtonElement>())
+  const [order, setOrder] = useProjectOrder()
   const [limits, setLimits] = useState<Record<string, number>>({})
   const visible = <T,>(key: string, rows: T[]) => rows.slice(0, limits[key] ?? pageSize)
   const more = (key: string, rows: unknown[]) => {
@@ -296,30 +278,10 @@ export function Applications() {
 
   const byProject = new Map<string, Unit[]>()
   for (const u of matching) byProject.set(u.project, [...(byProject.get(u.project) ?? []), u])
-  const position = (name: string) => { const i = order.indexOf(name); return i < 0 ? Infinity : i }
-  const groups = [...byProject.entries()].sort(([x], [y]) => {
-    const px = position(x), py = position(y)
-    return px === py ? x.localeCompare(y) : px < py ? -1 : 1
+  const groups = [...byProject.entries()].map(([project, rows]) => {
+    const c = countApps(rows.flatMap((u) => u.apps))
+    return { project, count: rows.length, bad: c.unhealthy, warn: c.outOfSync, children: <>{body(visible(project, rows))}{more(project, rows)}</> }
   })
-  const names = groups.map(([name]) => name)
-  const place = (name: string, to: number) => {
-    const rest = names.filter((x) => x !== name)
-    rest.splice(Math.max(0, Math.min(to, rest.length)), 0, name)
-    setOrder([...rest, ...order.filter((x) => !rest.includes(x))])
-  }
-  const dropOn = (target: string, after: boolean) => {
-    if (!dragging || dragging === target) return
-    const rest = names.filter((x) => x !== dragging)
-    place(dragging, rest.indexOf(target) + (after ? 1 : 0))
-  }
-  const nudge = (name: string, by: number) => {
-    const from = names.indexOf(name)
-    const to = from + by
-    if (to < 0 || to >= names.length) return
-    place(name, to)
-    setAnnounce(t('apps.moved', { project: name, position: to + 1, total: names.length }))
-    requestAnimationFrame(() => handles.current.get(name)?.focus())
-  }
 
   return (
     <Page
@@ -367,60 +329,7 @@ export function Applications() {
         <div className="panel"><Empty title={all.length === 0 ? t('apps.noneYet') : t('apps.noMatch')}>{all.length === 0 ? t('apps.noneYetHint') : undefined}</Empty></div>
       )}
       {items.length > 0 && !group && <>{body(visible('*', matching))}{more('*', matching)}</>}
-      <p className="sr-only" role="status" aria-live="polite">{announce}</p>
-      {items.length > 0 && group && groups.map(([project, rows]) => {
-        const open = !collapsed.includes(project)
-        const c = countApps(rows.flatMap((u) => u.apps))
-        return (
-          <section
-            key={project}
-            className={`group${dragging === project ? ' group--dragging' : ''}${over?.key === project ? (over.after ? ' group--after' : ' group--before') : ''}`}
-            aria-label={project}
-            onDragOver={(e) => {
-              if (!dragging || dragging === project) return
-              e.preventDefault()
-              const r = e.currentTarget.getBoundingClientRect()
-              setOver({ key: project, after: e.clientY > r.top + r.height / 2 })
-            }}
-            onDrop={(e) => { e.preventDefault(); dropOn(project, over?.after ?? false); setDragging(null); setOver(null) }}
-          >
-            <h2 className="group__head">
-              <button
-                className="group__grip"
-                ref={(el) => { if (el) handles.current.set(project, el); else handles.current.delete(project) }}
-                draggable
-                aria-label={t('apps.reorder', { project })}
-                data-tip-align="start" data-tip={t('apps.reorderHint')}
-                onDragStart={(e) => {
-                  setDragging(project)
-                  e.dataTransfer.effectAllowed = 'move'
-                  e.dataTransfer.setData('text/plain', project)
-                  const head = e.currentTarget.closest('h2')
-                  if (head) e.dataTransfer.setDragImage(head, 16, 16)
-                }}
-                onDragEnd={() => { setDragging(null); setOver(null) }}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowUp') { e.preventDefault(); nudge(project, -1) }
-                  if (e.key === 'ArrowDown') { e.preventDefault(); nudge(project, 1) }
-                }}
-              >
-                <Icon name="grip" size={16} strokeWidth={3} />
-              </button>
-              <button className="group__toggle" aria-expanded={open} onClick={() => toggle(project)} data-tip-align="start" data-tip={open ? t('apps.collapse') : t('apps.expand')}>
-                <Icon name="chevron" size={16} className={open ? 'group__chev group__chev--open' : 'group__chev'} />
-                <ProjectIcon name={project} size={26} />
-                <span className="group__name">{project}</span>
-                <span className="group__n">{rows.length}</span>
-                <span className="group__state">
-                  {c.unhealthy > 0 && <span className="group__flag group__flag--bad"><i className="tone-bad" />{c.unhealthy}</span>}
-                  {c.outOfSync > 0 && <span className="group__flag group__flag--warn"><i className="tone-warn" />{c.outOfSync}</span>}
-                </span>
-              </button>
-            </h2>
-            {open && <>{body(visible(project, rows))}{more(project, rows)}</>}
-          </section>
-        )
-      })}
+      {items.length > 0 && group && <ProjectGroups groups={groups} order={order} setOrder={setOrder} collapsedKey="proacd.apps.collapsed" />}
       {creating === 'choose' && (
         <NewApplicationDialog connected={Boolean(config.data?.connected)} onClose={() => setCreating(null)}
           onManaged={() => setCreating('managed')} onRepository={() => setCreating('repository')} />

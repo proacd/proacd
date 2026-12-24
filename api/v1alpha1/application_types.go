@@ -249,6 +249,11 @@ type ApplicationStatus struct {
 	// +optional
 	TemplatesRevision string `json:"templatesRevision,omitempty"`
 
+	// images are the images of the containers that are running in the cluster.
+	// +listType=atomic
+	// +optional
+	Images []string `json:"images,omitempty"`
+
 	// lastSyncedAt is the last time a sync finished successfully.
 	// +optional
 	LastSyncedAt *metav1.Time `json:"lastSyncedAt,omitempty"`

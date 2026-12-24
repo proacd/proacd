@@ -806,3 +806,41 @@ button.tree__yaml:hover, button.tree__yaml:focus-visible { background: var(--lin
 .rules { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.8rem 1.1rem; }
 .rules p { margin: 0.2rem 0 0; font-size: 0.85rem; }
 .sections { margin-bottom: 1rem; }
+
+/* Values edited as parameters or as YAML. */
+.values__head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.values__head .tab { padding: 0.25rem 0.7rem; font-size: 0.76rem; }
+.values__head .tab:disabled { opacity: 0.5; cursor: not-allowed; }
+.values__error { color: var(--bad); }
+.yamlview--edit { flex: none; font-weight: 400; }
+.yamlview--edit .cm-editor { max-height: 18rem; min-height: 8rem; }
+.yamlview--edit .cm-content, .yamlview--edit .cm-gutter { min-height: 8rem; }
+.params { display: flex; flex-direction: column; gap: 0.4rem; font-weight: 400; }
+.params__none { margin: 0; }
+.params__row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 6.5rem 2rem; gap: 0.4rem; align-items: center; }
+.params__row--add { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; padding-top: 0.4rem; border-top: 1px dashed var(--line); }
+.params__row input, .params__row select { min-width: 0; width: 100%; padding: 0.45rem 0.65rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font: inherit; font-size: 0.88rem; }
+.params__row input:focus-visible, .params__row select:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.params__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.params__empty { font-size: 0.82rem; }
+@media (max-width: 34rem) {
+  .params__row { grid-template-columns: minmax(0, 1fr) 2rem; }
+  .params__row--add { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Which environment the application page is about. */
+.head__title { display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap; }
+.envswitch { display: inline-flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; padding: 0.25rem; border-radius: 99px; border: 1px solid var(--line-strong); background: var(--surface); }
+.envswitch__label { padding: 0 0.5rem 0 0.6rem; font-size: 0.78rem; font-weight: 600; color: var(--ink-3); }
+.envswitch__item { padding: 0.25rem 0.85rem; border-radius: 99px; font-size: 0.86rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+.envswitch__item:hover { background: var(--surface-2); text-decoration: none; color: var(--ink); }
+.envswitch__item[aria-current], .envswitch__item[aria-current]:hover { background: var(--env); color: #fff; }
+.envcard { position: relative; }
+.envcard--on { box-shadow: 0 0 0 2px var(--brand); background: var(--brand-soft); }
+.envcard__here { position: absolute; top: 0.9rem; right: 0.9rem; display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.6rem; border-radius: 99px; background: var(--brand); color: var(--brand-ink); font-size: 0.74rem; font-weight: 700; }
+
+/* What runs in each environment. */
+.envcard__images { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; max-width: 100%; font-size: 0.82rem; }
+.envcard__images li { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; }
+.envcard__images li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.envcard__images strong { font-size: 0.98rem; color: var(--ink); }

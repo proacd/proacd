@@ -770,6 +770,13 @@ func ensureNamespace(ctx context.Context, target *TargetCluster, name string, ob
 }
 
 func (r *ApplicationReconciler) report(app *gitopsv1alpha1.Application, items []item, ev *evaluation) {
+	var live []*unstructured.Unstructured
+	for _, it := range items {
+		if obj := ev.live[it.ref]; obj != nil {
+			live = append(live, obj)
+		}
+	}
+	app.Status.Images = runningImages(live)
 	if ev.inSync() {
 		app.Status.SyncStatus = syncSynced
 		app.Status.OutOfSyncReason = ""

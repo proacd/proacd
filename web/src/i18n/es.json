@@ -168,7 +168,8 @@
     "resume": "Reanudar sync",
     "paused": "Sync en pausa",
     "pausedToast": "Sync automático de {{name}} en pausa",
-    "resumed": "Sync automático de {{name}} reanudado"
+    "resumed": "Sync automático de {{name}} reanudado",
+    "syncEnv": "Sincronizar {{environment}}"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -690,6 +691,33 @@
     "openProject": "Abrir proyectos",
     "valuesText": "Los valores y la versión de este entorno.",
     "settings": "Ajustes de la aplicación",
-    "settingsText": "Origen, destino y cómo se sincroniza este entorno."
+    "settingsText": "Origen, destino y cómo se sincroniza este entorno.",
+    "viewingEnvironment": "Entorno",
+    "viewing": "Viendo ahora",
+    "images": "Imágenes en ejecución",
+    "commit": "Commit en ejecución"
+  },
+  "values": {
+    "mode": "Cómo editar: {{label}}",
+    "params": "Parámetros",
+    "value": "Valor",
+    "add": "Añadir",
+    "remove": "Quitar",
+    "none": "Todavía no hay parámetros.",
+    "namePlaceholder": "nombre, p. ej. resources.limits.cpu",
+    "newName": "Nuevo parámetro en {{label}}",
+    "newValue": "Valor del nuevo parámetro en {{label}}",
+    "nameHint": "El punto baja un nivel (resources.limits.cpu) y [0] es el primer elemento de una lista.",
+    "badName": "Escribe el nombre como resources.limits.cpu",
+    "exists": "{{name}} ya existe",
+    "cannotAdd": "Ese nombre pasa por un valor que no es un objeto.",
+    "pending": "Pulsa Añadir para incluir el parámetro, o borra el nombre.",
+    "typeOf": "Tipo de {{name}}",
+    "text": "Texto",
+    "number": "Número",
+    "boolean": "Sí/no",
+    "empty": "{{value}} — edítalo en YAML",
+    "invalid": "YAML no válido: {{error}}",
+    "notObject": "Este texto solo se puede mostrar en el editor YAML."
   }
 }

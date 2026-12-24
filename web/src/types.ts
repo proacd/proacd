@@ -40,6 +40,8 @@ export interface Application {
     revision?: string
     /** For a managed application, the commit of the templates that run. */
     templatesRevision?: string
+    /** The images of the containers that are running in the cluster. */
+    images?: string[]
     /** The last syncs, oldest first: a rollback goes back to one of them. */
     history?: SyncRecord[]
     lastSyncedAt?: string

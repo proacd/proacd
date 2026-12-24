@@ -75,6 +75,10 @@ const manage = (a: Application, project: string, name: string, environment: stri
 }
 
 // The web of the shop runs in the three environments its pipeline promotes through.
+for (const [name, tag] of [['shop-web', '2.14.1'], ['shop-web-stg', '2.14.1'], ['shop-web-prod', '2.13.4']]) {
+  const found = applications.find((a) => a.metadata.name === name)
+  if (found?.status) found.status.images = [`ghcr.io/acme/web:${tag}`]
+}
 for (const [name, environment] of [['shop-web', 'shop-dev'], ['shop-web-stg', 'shop-stg'], ['shop-web-prod', 'shop-prod']]) {
   manage(applications.find((a) => a.metadata.name === name)!, 'shop', 'web', environment)
 }

@@ -26,6 +26,24 @@ export const environmentLabel = (a: Application) => {
   return name.startsWith(`${a.spec.project}-`) ? name.slice(a.spec.project.length + 1) : name
 }
 
+/** An image as its short name and the version of it that runs: the tag, or the start of the digest. */
+export function imageVersion(image: string): { name: string; version: string } {
+  const [ref, digest] = image.split('@')
+  const last = ref.slice(ref.lastIndexOf('/') + 1)
+  const colon = last.indexOf(':')
+  const name = colon < 0 ? last : last.slice(0, colon)
+  return { name, version: colon >= 0 ? last.slice(colon + 1) : digest ? digest.slice(0, 'sha256:'.length + 7) : 'latest' }
+}
+
+/**
+ * Colours that only tell environments apart, whatever they are called and however many there are: they are given in
+ * order and start again after the last. No red, amber or green, which would read as the state of the environment.
+ * White text reads on all of them.
+ */
+export const environmentColors = ['#0b6e8e', '#6d4fc4', '#3d55b8', '#96408c', '#51687a', '#7a5a48']
+
+export const environmentColor = (position: number) => environmentColors[position % environmentColors.length]
+
 /** What an environment runs: for a managed application, the commit of the templates of its version. */
 export const runningCommit = (a: Application) => (a.spec.source.values ? a.status?.templatesRevision : a.status?.revision)
 

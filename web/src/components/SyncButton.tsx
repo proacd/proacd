@@ -8,7 +8,13 @@ import { endSync, startSync, syncFinished, usePendingSync } from './syncing'
 import { useToast } from './Toast'
 
 /** Asks for one sync and shows it until the result arrives. `compact` is the icon-only form used on list rows. */
-export function SyncButton({ app, compact = false, tile = false }: { app: Application; compact?: boolean; tile?: boolean }) {
+export function SyncButton({ app, compact = false, tile = false, environment }: {
+  app: Application
+  compact?: boolean
+  tile?: boolean
+  /** Named on the button when the page is about one of several environments. */
+  environment?: string
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -46,7 +52,7 @@ export function SyncButton({ app, compact = false, tile = false }: { app: Applic
   }, [pending, qc, namespace, name])
 
   const icon = <Icon name="sync" size={compact ? 15 : 16} className={busy ? 'spin' : undefined} />
-  const label = busy ? t('apps.syncing') : t('apps.sync')
+  const label = busy ? t('apps.syncing') : environment ? t('apps.syncEnv', { environment }) : t('apps.sync')
   if (tile) {
     return (
       <button className="btn btn--small" disabled={busy} aria-busy={busy} onClick={() => sync.mutate()}>

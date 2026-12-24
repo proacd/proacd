@@ -32,12 +32,16 @@ describe('ServiceDialog', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'api' } })
     fireEvent.change(screen.getByLabelText('Image'), { target: { value: 'ghcr.io/acme/api' } })
     fireEvent.change(screen.getByLabelText('Version'), { target: { value: '1.0.0' } })
-    fireEvent.change(screen.getByLabelText('Only in prod'), { target: { value: 'replicas: 4' } })
+    // A parameter and its value, without writing YAML.
+    fireEvent.change(screen.getByLabelText('New parameter in Only in prod'), { target: { value: 'replicas' } })
+    fireEvent.change(screen.getByLabelText('Value of the new parameter in Only in prod'), { target: { value: '4' } })
+    fireEvent.keyDown(screen.getByLabelText('Value of the new parameter in Only in prod'), { key: 'Enter' })
+    expect(createService).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Create application' }))
     await waitFor(() => expect(createService).toHaveBeenCalledWith({
       name: 'api', project: 'shop', image: 'ghcr.io/acme/api', tag: '1.0.0', values: '', automated: true, follow: true,
       source: { repository: 'shop-api', path: undefined, branch: undefined }, policy: undefined,
-      environments: [{ environment: 'dev', values: '' }, { environment: 'prod', values: 'replicas: 4' }],
+      environments: [{ environment: 'dev', values: '' }, { environment: 'prod', values: 'replicas: 4\n' }],
     }))
   })
 })
