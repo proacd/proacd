@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api'
 import { ApplicationDialog } from '../components/ApplicationDialog'
+import { NewApplicationDialog } from '../components/NewApplicationDialog'
 import { ServiceDialog } from '../components/ServiceDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
@@ -14,6 +15,7 @@ import { Empty, ErrorBox, Loading } from '../components/State'
 import { PauseButton, PausedChip } from '../components/PauseButton'
 import { SyncButton } from '../components/SyncButton'
 import { ago, countApps, shortRevision } from '../format'
+import { appKey, buildUnits, environmentLabel, type Unit, runningCommit } from '../units'
 import type { Application } from '../types'
 
 type View = 'tiles' | 'list'
@@ -107,8 +109,8 @@ export function Applications() {
   const navigate = useNavigate()
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const canCreate = Boolean(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')))
-  const [creating, setCreating] = useState(false)
-  const [service, setService] = useState(false)
+  // Creating starts by choosing the way, then opens the form of that way.
+  const [creating, setCreating] = useState<'choose' | 'repository' | 'managed' | null>(null)
   const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
   const [text, setText] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
@@ -143,6 +145,11 @@ export function Applications() {
       `${a.metadata.namespace}/${a.metadata.name} ${a.spec.project} ${a.spec.destination.cluster}`.toLowerCase().includes(needle),
     )
     .sort(comparators[sort])
+  // One card for each application, with its environments. A filter or a search that finds one of them shows it whole.
+  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
+  const units = buildUnits(all, pipelines.data ?? [], config.data?.connected ? config.data.name : undefined)
+  const unitOf = new Map(units.flatMap((u) => u.apps.map((a) => [appKey(a), u] as const)))
+  const matching = [...new Set(items.map((a) => unitOf.get(appKey(a))!))]
   const [collapsed, setCollapsed] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('proacd.apps.collapsed') ?? '[]') as string[] } catch { return [] }
   })
@@ -164,8 +171,8 @@ export function Applications() {
   const [announce, setAnnounce] = useState('')
   const handles = useRef(new Map<string, HTMLButtonElement>())
   const [limits, setLimits] = useState<Record<string, number>>({})
-  const visible = (key: string, rows: Application[]) => rows.slice(0, limits[key] ?? pageSize)
-  const more = (key: string, rows: Application[]) => {
+  const visible = <T,>(key: string, rows: T[]) => rows.slice(0, limits[key] ?? pageSize)
+  const more = (key: string, rows: unknown[]) => {
     const shown = Math.min(limits[key] ?? pageSize, rows.length)
     if (shown >= rows.length) return null
     return (
@@ -175,11 +182,52 @@ export function Applications() {
     )
   }
 
-  const body = (rows: Application[]) =>
+  const hrefOf = (a: Application) => `/applications/${a.metadata.namespace}/${a.metadata.name}`
+  // The environment that most needs attention speaks for the application.
+  const worstOf = (u: Unit) => [...u.apps].sort((x, y) => rank[overall(x).tone] - rank[overall(y).tone])[0]
+
+  const unitTile = (u: Unit) => {
+    const worst = overall(worstOf(u))
+    return (
+      <article key={u.key} className={`panel tile tile--${worst.tone}`}>
+        <header className="tile__head">
+          <ProjectIcon name={u.project} size={34} />
+          <div className="tile__id">
+            <Link className="tile__name" to={hrefOf(u.apps[0])}>{u.name}</Link>
+            <div className="tile__project">{u.project}</div>
+          </div>
+          <span className={`beacon beacon--${worst.tone}`}><span className="beacon__dot" aria-hidden="true" />{t(`status.${worst.status}`)}</span>
+        </header>
+        <ul className="envs">
+          {u.apps.map((a) => {
+            const state = overall(a)
+            const stage = u.pipeline?.status?.stages?.find((x) => x.name === u.pipeline?.spec.stages.find((s) => s.environment === a.spec.environment)?.name)
+            return (
+              <li key={appKey(a)} className="envs__row">
+                <Link className="envs__name" to={hrefOf(a)}>{environmentLabel(a)}</Link>
+                <span className="pennant">{shortRevision(runningCommit(a))}</span>
+                <span className={`beacon beacon--${stage?.phase === 'WaitingApproval' ? 'warn' : state.tone}`}>
+                  <span className="beacon__dot" aria-hidden="true" />{t(`status.${stage?.phase === 'WaitingApproval' ? 'WaitingApproval' : state.status}`)}
+                </span>
+                <SyncButton app={a} compact />
+              </li>
+            )
+          })}
+        </ul>
+        <footer className="tile__foot">
+          <Link className="btn btn--small" to={hrefOf(u.apps[0])}>{t('apps.details')}</Link>
+        </footer>
+      </article>
+    )
+  }
+
+  const body = (rows: Unit[]) =>
     view === 'tiles' ? (
       <div className="tiles">
-        {rows.map((a) => {
-          const href = `/applications/${a.metadata.namespace}/${a.metadata.name}`
+        {rows.map((u) => {
+          if (u.apps.length > 1) return unitTile(u)
+          const a = u.apps[0]
+          const href = hrefOf(a)
           const s = a.spec.source
           return (
             <article key={`${a.metadata.namespace}/${a.metadata.name}`} className={`panel tile tile--${overall(a).tone}`}>
@@ -196,7 +244,7 @@ export function Applications() {
               </header>
               <dl className="tile__rows">
                 <Row label={t('apps.destination')}>{a.spec.destination.cluster} <span className="muted">/ {a.spec.destination.namespace ?? '–'}</span></Row>
-                <Row label={t('common.revision')}><span className="pennant" title={`${s.repository} · ${s.path ?? '/'} @ ${s.targetRevision ?? 'HEAD'}`}>{shortRevision(a.status?.revision)}</span> <span className="muted">· {ago(a.status?.lastSyncedAt, i18n.language)}</span></Row>
+                <Row label={t('common.revision')}><span className="pennant" title={`${s.repository} · ${s.path ?? '/'} @ ${s.targetRevision ?? 'HEAD'}`}>{shortRevision(runningCommit(a))}</span> <span className="muted">· {ago(a.status?.lastSyncedAt, i18n.language)}</span></Row>
               </dl>
               <footer className="tile__foot">
                 <SyncButton app={a} tile />
@@ -223,7 +271,7 @@ export function Applications() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((a) => (
+            {rows.flatMap((u) => u.apps).map((a) => (
               <tr key={`${a.metadata.namespace}/${a.metadata.name}`} onClick={() => navigate(`/applications/${a.metadata.namespace}/${a.metadata.name}`)}>
                 <td>
                   <Link className="list__name" to={`/applications/${a.metadata.namespace}/${a.metadata.name}`} onClick={(e) => e.stopPropagation()}>
@@ -236,7 +284,7 @@ export function Applications() {
                 </td>
                 <td><Badge status={a.status?.syncStatus ?? 'Unknown'} /> <PausedChip app={a} /></td>
                 <td><Badge status={a.status?.healthStatus ?? 'Unknown'} /></td>
-                <td><span className="pennant">{shortRevision(a.status?.revision)}</span></td>
+                <td><span className="pennant">{shortRevision(runningCommit(a))}</span></td>
                 <td className="muted">{ago(a.status?.lastSyncedAt, i18n.language)}</td>
                 <td style={{ textAlign: 'right' }}><PauseButton app={a} compact /> <SyncButton app={a} compact /></td>
               </tr>
@@ -246,8 +294,8 @@ export function Applications() {
       </div>
     )
 
-  const byProject = new Map<string, Application[]>()
-  for (const a of items) byProject.set(a.spec.project, [...(byProject.get(a.spec.project) ?? []), a])
+  const byProject = new Map<string, Unit[]>()
+  for (const u of matching) byProject.set(u.project, [...(byProject.get(u.project) ?? []), u])
   const position = (name: string) => { const i = order.indexOf(name); return i < 0 ? Infinity : i }
   const groups = [...byProject.entries()].sort(([x], [y]) => {
     const px = position(x), py = position(y)
@@ -278,8 +326,7 @@ export function Applications() {
       eyebrow={t('nav.fleet')} title={t('apps.title')}
       actions={canCreate && (
         <>
-          <button className={config.data?.connected ? 'btn' : 'btn btn--primary'} onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('apps.form.new')}</button>
-          {config.data?.connected && <button className="btn btn--primary" onClick={() => setService(true)}><Icon name="plus" size={16} />{t('managed.newService')}</button>}
+          <button className="btn btn--primary" onClick={() => setCreating('choose')}><Icon name="plus" size={16} />{t('apps.form.new')}</button>
         </>
       )}
     >
@@ -319,11 +366,11 @@ export function Applications() {
       {q.data && items.length === 0 && (
         <div className="panel"><Empty title={all.length === 0 ? t('apps.noneYet') : t('apps.noMatch')}>{all.length === 0 ? t('apps.noneYetHint') : undefined}</Empty></div>
       )}
-      {items.length > 0 && !group && <>{body(visible('*', items))}{more('*', items)}</>}
+      {items.length > 0 && !group && <>{body(visible('*', matching))}{more('*', matching)}</>}
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {items.length > 0 && group && groups.map(([project, rows]) => {
         const open = !collapsed.includes(project)
-        const c = countApps(rows)
+        const c = countApps(rows.flatMap((u) => u.apps))
         return (
           <section
             key={project}
@@ -374,8 +421,12 @@ export function Applications() {
           </section>
         )
       })}
-      {creating && <ApplicationDialog onClose={() => setCreating(false)} />}
-      {service && <ServiceDialog onClose={() => setService(false)} />}
+      {creating === 'choose' && (
+        <NewApplicationDialog connected={Boolean(config.data?.connected)} onClose={() => setCreating(null)}
+          onManaged={() => setCreating('managed')} onRepository={() => setCreating('repository')} />
+      )}
+      {creating === 'repository' && <ApplicationDialog onClose={() => setCreating(null)} />}
+      {creating === 'managed' && <ServiceDialog onClose={() => setCreating(null)} />}
     </Page>
   )
 }

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ import (
 	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/controller"
 	"github.com/proacd/proacd/internal/git"
+	"github.com/proacd/proacd/internal/imageupdate"
 	"github.com/proacd/proacd/internal/render"
 )
 
@@ -37,14 +40,14 @@ type GitClient interface {
 const (
 	configRepositoryName = "proacd-config"
 	gitTimeout           = time.Minute
+	repoTypeGit          = "git"
 	// pushAttempts covers a commit made by somebody else between the clone and the push.
 	pushAttempts = 3
 )
 
 var (
-	imageTag    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
-	imageName   = regexp.MustCompile(`^[a-z0-9]+([._:/-]+[a-z0-9]+)*$`)
-	envVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	imageTag  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	imageName = regexp.MustCompile(`^[a-z0-9]+([._:/-]+[a-z0-9]+)*$`)
 )
 
 func (s *Server) gitClient() GitClient {
@@ -99,6 +102,27 @@ func (s *Server) commit(r *http.Request, repo *gitopsv1alpha1.Repository, messag
 			return err
 		}
 	}
+}
+
+// checkoutConfig downloads the configuration repository into a work directory that cleanup removes.
+func (s *Server) checkoutConfig(ctx context.Context, repo *gitopsv1alpha1.Repository) (dir string, cleanup func(), err error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	opts, err := s.gitOptions(ctx, repo)
+	if err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp("", "proacd-config-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(tmp) }
+	dir = filepath.Join(tmp, "src")
+	if _, err := s.gitClient().Fetch(ctx, opts, configrepo.Branch(repo), dir); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return dir, cleanup, nil
 }
 
 type configRepositoryView struct {
@@ -167,7 +191,7 @@ func (s *Server) connectConfigRepository(w http.ResponseWriter, r *http.Request)
 			Name: configRepositoryName, Namespace: s.Namespace,
 			Annotations: map[string]string{configrepo.Annotation: "true", configrepo.BranchAnnotation: branch},
 		},
-		Spec: gitopsv1alpha1.RepositorySpec{URL: strings.TrimSpace(in.URL), Type: "git", InsecureSkipTLSVerify: in.InsecureSkipTLSVerify},
+		Spec: gitopsv1alpha1.RepositorySpec{URL: strings.TrimSpace(in.URL), Type: repoTypeGit, InsecureSkipTLSVerify: in.InsecureSkipTLSVerify},
 	}
 	if !in.Credentials.empty() {
 		repo.Spec.SecretRef = &gitopsv1alpha1.SecretReference{Name: repo.Name + managedSecretSuffix}
@@ -211,66 +235,197 @@ func (s *Server) connectConfigRepository(w http.ResponseWriter, r *http.Request)
 
 type managedEnvironment struct {
 	Environment string `json:"environment"`
-	Replicas    int    `json:"replicas"`
-	Domain      string `json:"domain,omitempty"`
+	// Values are those of this environment only, as YAML.
+	Values string `json:"values,omitempty"`
+}
+
+// managedSourceBody is where the templates of an application are.
+type managedSourceBody struct {
+	Repository string `json:"repository"`
+	// Path is the folder of the templates, proacd when empty.
+	Path   string `json:"path,omitempty"`
+	Branch string `json:"branch,omitempty"`
 }
 
 type managedBody struct {
-	Name         string               `json:"name"`
-	Project      string               `json:"project"`
-	Image        string               `json:"image"`
-	Tag          string               `json:"tag"`
-	Port         int                  `json:"port"`
-	Env          map[string]string    `json:"env,omitempty"`
+	Name    string            `json:"name"`
+	Project string            `json:"project"`
+	Source  managedSourceBody `json:"source"`
+	Image   string            `json:"image"`
+	Tag     string            `json:"tag"`
+	// Values are common to every environment, as YAML.
+	Values string `json:"values,omitempty"`
+	// Environments are in the order a version goes through them.
 	Environments []managedEnvironment `json:"environments"`
-	Automated    bool                 `json:"automated"`
+	// Automated syncs each environment as soon as its version or values change.
+	Automated bool `json:"automated"`
+	// Follow takes a new image or a change of the templates to the first environment by itself.
+	Follow bool `json:"follow"`
+	// Policy says which image tags are followed. Any version of at least 0.0.0 when empty.
+	Policy gitopsv1alpha1.ImagePolicy `json:"policy,omitzero"`
 }
 
-// maxName leaves room for the environment in the name of an application.
-const maxName = 40
+const (
+	// maxName leaves room for the environment in the name of an application.
+	maxName = 40
+	// defaultTemplates is the folder of templates when none is chosen.
+	defaultTemplates = "proacd"
+)
 
 func checkManaged(in *managedBody) error {
 	in.Image, in.Tag = strings.TrimSpace(in.Image), strings.TrimSpace(in.Tag)
+	in.Source.Path = strings.Trim(path.Clean("/"+strings.TrimSpace(in.Source.Path)), "/")
+	if in.Source.Path == "" {
+		in.Source.Path = defaultTemplates
+	}
+	if in.Source.Branch = strings.TrimSpace(in.Source.Branch); in.Source.Branch == "" {
+		in.Source.Branch = "HEAD"
+	}
 	if errs := validation.IsDNS1035Label(in.Name); len(errs) > 0 || len(in.Name) > maxName {
 		return &fieldError{fmt.Sprintf("the name must start with a letter, use lowercase letters, digits and dashes, and have at most %d characters", maxName)}
 	}
-	if !imageName.MatchString(in.Image) || strings.Contains(filepath.Base(in.Image), ":") {
+	if in.Source.Repository == "" {
+		return &fieldError{"choose the repository of the application"}
+	}
+	if !imageName.MatchString(in.Image) || strings.Contains(path.Base(in.Image), ":") {
 		return &fieldError{"the image must be an address without a version, for example ghcr.io/acme/api"}
 	}
 	if !imageTag.MatchString(in.Tag) {
 		return &fieldError{"the version is not a valid image tag"}
 	}
-	if in.Port < 1 || in.Port > 65535 {
-		return &fieldError{"the port must be between 1 and 65535"}
-	}
-	for name := range in.Env {
-		if !envVariable.MatchString(name) {
-			return &fieldError{"the variable " + name + " may only have letters, digits and _, and not start with a digit"}
-		}
-	}
 	if len(in.Environments) == 0 {
 		return &fieldError{"choose at least one environment"}
 	}
 	seen := map[string]bool{}
-	for i := range in.Environments {
-		e := &in.Environments[i]
-		e.Domain = strings.TrimSpace(e.Domain)
+	for _, e := range in.Environments {
 		if seen[e.Environment] || len(validation.IsDNS1123Subdomain(e.Environment)) > 0 {
 			return &fieldError{"each environment must be chosen once"}
 		}
 		seen[e.Environment] = true
-		if e.Replicas < 0 || e.Replicas > 100 {
-			return &fieldError{"replicas must be between 0 and 100"}
+		if _, err := parseValues(e.Values, "the values of "+e.Environment); err != nil {
+			return err
 		}
-		if e.Domain != "" && len(validation.IsDNS1123Subdomain(e.Domain)) > 0 {
-			return &fieldError{"the domain " + e.Domain + " is not a host name"}
-		}
+	}
+	if !in.Follow {
+		return nil
+	}
+	if in.Policy.Semver == "" && in.Policy.Pattern == "" {
+		in.Policy.Semver = ">=0.0.0"
+	}
+	if _, err := imageupdate.NewSelector(imageupdate.Policy{Semver: in.Policy.Semver, Pattern: in.Policy.Pattern}); err != nil {
+		return &fieldError{err.Error()}
 	}
 	return nil
 }
 
-// createManagedApplication writes the folder of an application in the configuration repository and creates one
-// Application for each environment.
+func parseValues(text, what string) (map[string]any, error) {
+	doc := map[string]any{}
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		return nil, &fieldError{what + " are not a YAML object: " + err.Error()}
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	return doc, nil
+}
+
+// commonValues are the values of every environment: what the person wrote, and the image.
+func commonValues(text, image string) (map[string]any, error) {
+	values, err := parseValues(text, "the common values")
+	if err != nil {
+		return nil, err
+	}
+	section, _ := values["image"].(map[string]any)
+	if section == nil {
+		section = map[string]any{}
+	}
+	section["repository"] = image
+	values["image"] = section
+	return values, nil
+}
+
+// fetchTemplates checks that the project may read the repository of the application and downloads it. The
+// caller removes the work directory, which holds dir.
+func (s *Server) fetchTemplates(ctx context.Context, project *gitopsv1alpha1.Project, src managedSourceBody, revision string) (work, dir, sha string, err error) {
+	var repo gitopsv1alpha1.Repository
+	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: src.Repository}, &repo); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", "", "", &fieldError{"the repository " + src.Repository + " does not exist"}
+		}
+		return "", "", "", err
+	}
+	if !controller.RepositoryAllowed(project, repo.Name) {
+		return "", "", "", &fieldError{"the project " + project.Name + " does not allow the repository " + repo.Name}
+	}
+	if configrepo.Is(&repo) || (repo.Spec.Type != "" && repo.Spec.Type != repoTypeGit) {
+		return "", "", "", &fieldError{"the templates must be in a Git repository of the application"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	opts, err := s.gitOptions(ctx, &repo)
+	if err != nil {
+		return "", "", "", &fieldError{"could not use the repository " + repo.Name + ": " + err.Error()}
+	}
+	work, err = os.MkdirTemp("", "proacd-templates-")
+	if err != nil {
+		return "", "", "", err
+	}
+	checkout := filepath.Join(work, "src")
+	sha, err = s.gitClient().Fetch(ctx, opts, revision, checkout)
+	if err != nil {
+		_ = os.RemoveAll(work)
+		return "", "", "", &fieldError{"could not read the repository of the application: " + err.Error()}
+	}
+	// The leading slash makes ".." harmless; a link on the way could still lead out.
+	dir = filepath.Join(checkout, filepath.Clean("/"+src.Path))
+	base, err1 := filepath.EvalSymlinks(checkout)
+	real, err2 := filepath.EvalSymlinks(dir)
+	if err1 != nil || err2 != nil || (real != base && !strings.HasPrefix(real, base+string(filepath.Separator))) {
+		_ = os.RemoveAll(work)
+		return "", "", "", &fieldError{"there is no folder " + src.Path + " in the repository " + repo.Name}
+	}
+	return work, real, sha, nil
+}
+
+// renderManaged makes sure the templates render with the values of one environment, as the controller will do it.
+func renderManaged(ctx context.Context, templates, config string, app *gitopsv1alpha1.Application) error {
+	source := app.Spec.Source
+	values, err := render.Values(filepath.Join(config, filepath.Clean("/"+source.Values.Path)), source.Values.Files)
+	if err != nil {
+		return err
+	}
+	_, err = render.Templates(ctx, templates, source.Helm.ReleaseName, values, render.Options{
+		Namespace: app.Spec.Destination.Namespace, Helm: render.HelmOptions{ReleaseName: source.Helm.ReleaseName},
+	})
+	return err
+}
+
+// releasePipeline promotes the version of a managed application from each environment to the next, asking for
+// approval after the first one, and brings new versions to the first when the application follows them.
+func releasePipeline(in *managedBody, repo *gitopsv1alpha1.Repository) *gitopsv1alpha1.Pipeline {
+	dir := configrepo.AppDir(in.Project, in.Name)
+	p := &gitopsv1alpha1.Pipeline{
+		ObjectMeta: metav1.ObjectMeta{Name: in.Name, Namespace: controller.ProjectNamespace(in.Project)},
+		Spec: gitopsv1alpha1.PipelineSpec{
+			Project: in.Project, Repository: repo.Name, Branch: configrepo.Branch(repo), Strategy: strategyCommit,
+		},
+	}
+	for i, e := range in.Environments {
+		stage := gitopsv1alpha1.Stage{Name: e.Environment, Environment: e.Environment, Path: path.Join(dir, e.Environment, configrepo.ReleaseFile), RequireHealthy: true}
+		if i > 0 {
+			stage.Approval = &gitopsv1alpha1.Approval{Required: true}
+		}
+		p.Spec.Stages = append(p.Spec.Stages, stage)
+	}
+	if in.Follow {
+		p.Spec.Templates = &gitopsv1alpha1.TemplatesWatch{Repository: in.Source.Repository, Path: in.Source.Path, Branch: in.Source.Branch}
+		p.Spec.Images = []gitopsv1alpha1.ImageUpdate{{Name: in.Name, Repository: in.Image, Policy: in.Policy, Write: gitopsv1alpha1.ImageWrite{Key: "image.tag"}}}
+	}
+	return p
+}
+
+// createManagedApplication writes the values and the version of an application in the configuration repository,
+// and creates one Application for each environment and the pipeline between them.
 func (s *Server) createManagedApplication(w http.ResponseWriter, r *http.Request) {
 	var in managedBody
 	if !decode(w, r, &in) {
@@ -293,18 +448,51 @@ func (s *Server) createManagedApplication(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusConflict, "no configuration repository is connected")
 		return
 	}
+	common, err := commonValues(in.Values, in.Image)
+	if err != nil {
+		s.rejected(w, err)
+		return
+	}
 	apps, err := s.managedApplications(r.Context(), project, repo, &in)
 	if err != nil {
 		s.rejected(w, err)
 		return
 	}
+	pipeline := releasePipeline(&in, repo)
+	if err := s.checkReleasePipeline(r.Context(), project, pipeline); err != nil {
+		s.rejected(w, err)
+		return
+	}
+	work, templates, sha, err := s.fetchTemplates(r.Context(), project, in.Source, in.Source.Branch)
+	if err != nil {
+		s.rejected(w, err)
+		return
+	}
+	defer func() { _ = os.RemoveAll(work) }()
 
-	app := configrepo.App{Name: in.Name, Image: in.Image, Tag: in.Tag, Port: in.Port, Env: in.Env}
+	app := configrepo.App{Name: in.Name, Values: common, Tag: in.Tag, Templates: sha, Environments: map[string]string{}}
 	for _, e := range in.Environments {
-		app.Environments = append(app.Environments, configrepo.Environment{Name: e.Environment, Replicas: e.Replicas, Domain: e.Domain})
+		app.Environments[e.Environment] = e.Values
 	}
 	message := fmt.Sprintf("Create %s in project %s", in.Name, project.Name)
-	if err := s.commit(r, repo, message, false, func(dir string) error { return configrepo.Write(dir, project.Name, app) }); err != nil {
+	var invalid error
+	err = s.commit(r, repo, message, false, func(dir string) error {
+		if invalid = configrepo.Write(dir, project.Name, app); invalid != nil {
+			return invalid
+		}
+		for _, a := range apps {
+			if err := renderManaged(r.Context(), templates, dir, a); err != nil {
+				invalid = fmt.Errorf("the templates do not render in %s: %w", a.Spec.Environment, err)
+				return invalid
+			}
+		}
+		return nil
+	})
+	switch {
+	case invalid != nil:
+		writeError(w, http.StatusBadRequest, invalid.Error())
+		return
+	case err != nil:
 		writeError(w, http.StatusBadGateway, "could not write to the configuration repository: "+err.Error())
 		return
 	}
@@ -316,8 +504,25 @@ func (s *Server) createManagedApplication(w http.ResponseWriter, r *http.Request
 		}
 		names = append(names, a.Name)
 	}
+	if err := s.Client.Create(r.Context(), pipeline); err != nil {
+		failed(w, err, "the pipeline "+pipeline.Name)
+		return
+	}
 	s.audit(r, "Created a managed application", "application", in.Name, "project", project.Name)
-	writeJSON(w, http.StatusCreated, map[string]any{"applications": names})
+	writeJSON(w, http.StatusCreated, map[string]any{"applications": names, "pipeline": pipeline.Name})
+}
+
+// checkReleasePipeline refuses, before anything is written, what would leave the application half made.
+func (s *Server) checkReleasePipeline(ctx context.Context, project *gitopsv1alpha1.Project, p *gitopsv1alpha1.Pipeline) error {
+	var existing gitopsv1alpha1.Pipeline
+	err := s.Client.Get(ctx, client.ObjectKeyFromObject(p), &existing)
+	if err == nil {
+		return &fieldError{"the pipeline " + p.Name + " already exists"}
+	}
+	if !apierrors.IsNotFound(err) {
+		return err
+	}
+	return checkImages(project, &p.Spec)
 }
 
 // managedApplications builds and checks the Applications before anything is written.
@@ -333,8 +538,12 @@ func (s *Server) managedApplications(ctx context.Context, project *gitopsv1alpha
 		spec := gitopsv1alpha1.ApplicationSpec{
 			Project: project.Name, Environment: e.Environment, SyncPolicy: sync, DeletionPolicy: "Orphan",
 			Source: gitopsv1alpha1.ApplicationSource{
-				Repository: repo.Name, Path: configrepo.AppDir(project.Name, in.Name), TargetRevision: configrepo.Branch(repo), Type: render.TypeHelm,
-				Helm: &gitopsv1alpha1.HelmSource{ReleaseName: in.Name, ValueFiles: []string{e.Environment + "/" + configrepo.ValuesFile, e.Environment + "/" + configrepo.ReleaseFile}},
+				Repository: in.Source.Repository, Path: in.Source.Path, TargetRevision: in.Source.Branch,
+				Helm: &gitopsv1alpha1.HelmSource{ReleaseName: in.Name},
+				Values: &gitopsv1alpha1.ValuesSource{
+					Repository: repo.Name, Path: configrepo.AppDir(project.Name, in.Name), TargetRevision: configrepo.Branch(repo),
+					Files: valueFiles(e.Environment),
+				},
 			},
 		}
 		if err := s.checkApplication(ctx, project, &spec); err != nil {
@@ -358,6 +567,11 @@ func (s *Server) managedApplications(ctx context.Context, project *gitopsv1alpha
 	return apps, nil
 }
 
+// valueFiles are the files of the folder of an application that one environment reads, the later ones winning.
+func valueFiles(environment string) []string {
+	return []string{configrepo.ValuesFile, environment + "/" + configrepo.ValuesFile, environment + "/" + configrepo.ReleaseFile}
+}
+
 // values are the files of a managed application that can be edited: the common ones and those of its environment.
 type valuesBody struct {
 	Common      string `json:"common"`
@@ -374,9 +588,10 @@ func revisionOf(v valuesBody) string {
 
 // managedSource is an application whose files are in the configuration repository.
 type managedSource struct {
-	app   *gitopsv1alpha1.Application
-	repo  *gitopsv1alpha1.Repository
-	files [3]string // relative to the root of the repository: common, environment, release
+	app     *gitopsv1alpha1.Application
+	project *gitopsv1alpha1.Project
+	repo    *gitopsv1alpha1.Repository
+	files   [3]string // relative to the root of the repository: common, environment, release
 }
 
 // managed finds the application of the request, for an administrator of its project.
@@ -404,21 +619,19 @@ func (s *Server) managed(w http.ResponseWriter, r *http.Request) *managedSource 
 		writeError(w, http.StatusInternalServerError, "could not list repositories")
 		return nil
 	}
-	src := app.Spec.Source
-	dir := configrepo.AppDir(project.Name, strings.TrimPrefix(src.Path, configrepo.ProjectDir(project.Name)+"/apps/"))
-	ok := repo != nil && src.Repository == repo.Name && src.Path == dir && configrepo.CheckPath(repo, project.Name, src.Path) == nil &&
-		src.Helm != nil && len(src.Helm.ValueFiles) == 2
-	if ok {
-		env := filepath.Dir(src.Helm.ValueFiles[0])
-		ok = len(validation.IsDNS1123Subdomain(env)) == 0 &&
-			src.Helm.ValueFiles[0] == env+"/"+configrepo.ValuesFile && src.Helm.ValueFiles[1] == env+"/"+configrepo.ReleaseFile
-	}
-	if !ok {
+	source := app.Spec.Source.Values
+	if repo == nil || source == nil || source.Repository != repo.Name || app.Spec.Source.Helm == nil || len(source.Files) != 3 {
 		writeError(w, http.StatusConflict, "the values of this application are not managed by ProaCD")
 		return nil
 	}
-	return &managedSource{app: &app, repo: repo, files: [3]string{
-		dir + "/" + configrepo.ValuesFile, dir + "/" + src.Helm.ValueFiles[0], dir + "/" + src.Helm.ValueFiles[1],
+	env := path.Dir(source.Files[1])
+	dir := configrepo.AppDir(project.Name, path.Base(source.Path))
+	if source.Path != dir || len(validation.IsDNS1123Subdomain(env)) > 0 || !slices.Equal(source.Files, valueFiles(env)) {
+		writeError(w, http.StatusConflict, "the values of this application are not managed by ProaCD")
+		return nil
+	}
+	return &managedSource{app: &app, project: project, repo: repo, files: [3]string{
+		dir + "/" + source.Files[0], dir + "/" + source.Files[1], dir + "/" + source.Files[2],
 	}}
 }
 
@@ -454,24 +667,12 @@ func (s *Server) getValues(w http.ResponseWriter, r *http.Request) {
 	if m == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), gitTimeout)
-	defer cancel()
-	opts, err := s.gitOptions(ctx, m.repo)
+	dest, cleanup, err := s.checkoutConfig(r.Context(), m.repo)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	tmp, err := os.MkdirTemp("", "proacd-values-")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not make a work directory")
-		return
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	dest := filepath.Join(tmp, "src")
-	if _, err := s.gitClient().Fetch(ctx, opts, configrepo.Branch(m.repo), dest); err != nil {
 		writeError(w, http.StatusBadGateway, "could not read the configuration repository: "+err.Error())
 		return
 	}
+	defer cleanup()
 	v, err := readValues(dest, m.files)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -494,15 +695,31 @@ func (s *Server) putValues(w http.ResponseWriter, r *http.Request) {
 	}
 	texts := [3]string{in.Common, in.Environment, in.Release}
 	for i, text := range texts {
-		var doc map[string]any
-		if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-			writeError(w, http.StatusBadRequest, m.files[i]+" is not a YAML object: "+err.Error())
+		if _, err := parseValues(text, "the values in "+m.files[i]); err != nil {
+			s.rejected(w, err)
 			return
 		}
 	}
+	var release struct {
+		Templates struct {
+			Revision string `json:"revision"`
+		} `json:"templates"`
+	}
+	if err := yaml.Unmarshal([]byte(in.Release), &release); err != nil || release.Templates.Revision == "" {
+		writeError(w, http.StatusBadRequest, "the version must say the commit of the templates, in templates.revision")
+		return
+	}
+	// What is saved must render with the templates of the version it names.
+	src := m.app.Spec.Source
+	work, templates, _, err := s.fetchTemplates(r.Context(), m.project, managedSourceBody{Repository: src.Repository, Path: src.Path}, release.Templates.Revision)
+	if err != nil {
+		s.rejected(w, err)
+		return
+	}
+	defer func() { _ = os.RemoveAll(work) }()
 	var invalid error
 	message := fmt.Sprintf("Change the values of %s", m.app.Name)
-	err := s.commit(r, m.repo, message, false, func(dir string) error {
+	err = s.commit(r, m.repo, message, false, func(dir string) error {
 		now, err := readValues(dir, m.files)
 		if err != nil {
 			return err
@@ -515,11 +732,7 @@ func (s *Server) putValues(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		src := m.app.Spec.Source
-		_, invalid = render.Render(r.Context(), filepath.Join(dir, filepath.FromSlash(src.Path)), render.Options{
-			Type: render.TypeHelm, Namespace: m.app.Spec.Destination.Namespace,
-			Helm: render.HelmOptions{ReleaseName: src.Helm.ReleaseName, ValueFiles: src.Helm.ValueFiles},
-		})
+		invalid = renderManaged(r.Context(), templates, dir, m.app)
 		return invalid
 	})
 	switch {

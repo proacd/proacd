@@ -17,7 +17,7 @@ Git sigue siendo la fuente de verdad: nada cambia en el cluster a sus espaldas, 
 
 ## Antes de empezar
 
-- Un pipeline cuya primera etapa guarda la versión de la imagen en un archivo, como `image.yaml`.
+- Un pipeline de una aplicación [gestionada por ProaCD](/es/guides/managed-repository/). La versión va al `release.yaml` de la primera etapa. Una aplicación creada para seguir versiones nuevas ya lo tiene configurado.
 - El proyecto debe **permitir la imagen**. La añade un administrador del hub, porque eso decide a qué registries accede el hub. Hasta entonces no se permite nada.
 
 <Tabs syncKey="mode">
@@ -55,7 +55,7 @@ Un `*` al final vale por cualquier cosa que siga, y exige escribir el registry c
 1. Abre el pipeline (**Pipelines → editar**) y, en **Actualización de imágenes**, pulsa **Vigilar una imagen**.
 2. Indica un **nombre** y la **imagen sin etiqueta**, como `ghcr.io/acme/api`.
 3. Para un registry privado, escribe el **usuario** y la **contraseña o token**.
-4. Elige **qué etiquetas** se aceptan y dónde se escribe la versión: el **archivo** en la carpeta de la primera etapa y la **clave** dentro de él.
+4. Elige **qué etiquetas** se aceptan y la **clave** de `release.yaml` que recibe la versión, normalmente `image.tag`.
 5. Guarda. El registry se consulta al momento, y la tarjeta del pipeline muestra la versión que hay en Git.
 
 </Steps>
@@ -73,8 +73,7 @@ metadata:
   namespace: proj-shop
 spec:
   project: shop
-  repository: shop-config
-  files: [image.yaml]
+  repository: proacd-config
   imageCheckInterval: 2m            # por defecto 2m, mínimo 1m
   images:
     - name: api
@@ -83,18 +82,15 @@ spec:
       policy:
         semver: ">=1.0.0 <2.0.0"
       write:
-        file: image.yaml            # dentro de la carpeta de la primera etapa
         key: image.tag
         value: Tag
   stages:
-    - {name: dev, environment: dev, path: charts/api/envs/dev}
-    - {name: prod, environment: prod, path: charts/api/envs/prod, approval: {required: true}}
+    - {name: dev, environment: dev, path: projects/shop/apps/api/dev/release.yaml}
+    - {name: prod, environment: prod, path: projects/shop/apps/api/prod/release.yaml, approval: {required: true}}
 ```
 
 </TabItem>
 </Tabs>
-
-Con el layout `File` no hay `file`: la ruta de la primera etapa es el archivo.
 
 ## Registries privados
 
@@ -156,48 +152,24 @@ policy:
 
 `key` es la ruta dentro del YAML. Solo cambia ese valor: los comentarios y el formato se conservan.
 
-<Tabs syncKey="renderer">
-<TabItem label="Kustomize">
+La versión se escribe en el `release.yaml` de la primera etapa, y las plantillas la usan:
 
 ```yaml
-# envs/dev/image.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: api
-spec:
-  template:
-    spec:
-      containers:
-        - name: api
-          image: ghcr.io/acme/api:1.4.2
-```
-
-```yaml
-write:
-  file: image.yaml
-  key: spec.template.spec.containers[name=api].image
-  value: Image
-```
-
-</TabItem>
-<TabItem label="Helm">
-
-```yaml
-# envs/dev/image.yaml
+# projects/shop/apps/api/dev/release.yaml
 image:
   tag: "1.4.2"
 ```
 
 ```yaml
+# proacd/deployment.yaml, en el repositorio de la aplicación
+image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+```
+
+```yaml
 write:
-  file: image.yaml
   key: image.tag
   value: Tag
 ```
-
-</TabItem>
-</Tabs>
 
 ## Cómo se comporta
 
@@ -228,7 +200,7 @@ proa pipeline get api
 | `listing the tags of …: … 401` or `403` | Revisa usuario y token, y que el token pueda leer ese repositorio |
 | `the Secret has no credential for …` | El `--docker-server` del Secret debe ser el registry de la imagen |
 | `no tag of … matches the policy` | Compara el rango o el patrón con las etiquetas del registry |
-| `… in envs/dev/image.yaml: the key was not found` | Revisa `write.file` y `write.key`; la clave debe existir |
+| `… in projects/shop/apps/api/dev/release.yaml: the key was not found` | Revisa `write.key`; la clave debe existir |
 | `… was written before and Git was changed since` | Alguien lo revirtió; publica una etiqueta más nueva o edita Git |
 
 Para un registry de prueba sin TLS, pon `plainHTTP: true` en la imagen. La credencial viaja en claro, así que no uses nunca una real.

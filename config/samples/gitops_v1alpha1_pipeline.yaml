@@ -1,3 +1,6 @@
+# A pipeline of an application managed by ProaCD. Creating such an application already creates its pipeline; this is
+# what it looks like. A promotion copies the release.yaml of a stage (image tag and commit of the templates) to the
+# next one.
 apiVersion: gitops.proacd.io/v1alpha1
 kind: Pipeline
 metadata:
@@ -5,15 +8,7 @@ metadata:
   namespace: proj-shop   # the namespace of the project, made with the project
 spec:
   project: shop
-  repository: shop-config
-  branch: main
-  # With the Directory layout, each stage has a folder (its path) and these files are copied from the folder of a
-  # stage to the folder of the next. Everything else in a folder (replicas, hostnames) stays as it is.
-  # With layout: File, each stage has one file instead (path: charts/shop/values-dev.yaml, for Helm), copied whole
-  # to the file of the next stage, and there is no files list.
-  layout: Directory
-  files:
-    - image.yaml
+  repository: proacd-config   # the configuration repository
   strategy: Commit
   # With strategy: PullRequest, the hub opens the pull request with the token of the Repository. A repository that
   # uses an SSH key has none, so give the pipeline its own: a Secret of this namespace with the key "token".
@@ -24,15 +19,15 @@ spec:
   stages:
     - name: dev
       environment: dev
-      path: environments/dev
+      path: projects/shop/apps/shop-api/dev/release.yaml
       requireHealthy: true
     - name: stg
       environment: stg
-      path: environments/stg
+      path: projects/shop/apps/shop-api/stg/release.yaml
       requireHealthy: true
     - name: prod
       environment: prod
-      path: environments/prod
+      path: projects/shop/apps/shop-api/prod/release.yaml
       requireHealthy: true
       # What was promoted into stg must have been healthy there for 3 days before it is promoted into prod.
       # The wait starts again if stg gets another change or stops being healthy. A person with the promote

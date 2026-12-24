@@ -13,7 +13,7 @@ import { shortRevision, stageMessage, until } from '../format'
 import { administers } from './Environments'
 import type { Pipeline, Stage, StageStatus } from '../types'
 
-interface Pending {
+export interface Pending {
   pipeline: Pipeline
   stage: string
   status: StageStatus
@@ -276,7 +276,7 @@ function StageCard({ stage, status, canPromote, onPromoteNow, onApprove }: {
   )
 }
 
-function ApproveDialog({ pending, busy, error, onCancel, onConfirm }: {
+export function ApproveDialog({ pending, busy, error, onCancel, onConfirm }: {
   pending: Pending
   busy: boolean
   error: unknown

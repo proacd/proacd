@@ -327,6 +327,13 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 			configrepo.Allow(&project, &repo)
 		}
 	}
+	var values *valuesSource
+	if spec.Source.Values != nil {
+		var rerr *reasonError
+		if values, rerr = r.valuesRepository(ctx, &project, spec); rerr != nil {
+			return rerr
+		}
+	}
 	if err := checkProjectSource(&project, spec); err != nil {
 		return fail("ProjectDenied", "%v", err)
 	}
@@ -334,12 +341,8 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	if spec.Source.Builtin != "" {
 		return r.reconcileBuiltin(ctx, app, &project, req)
 	}
-	if req.rollback != "" {
-		// Automatic sync would put the newer revision back at once, and the person would think the rollback failed.
-		if a := spec.SyncPolicy; a != nil && a.Automated != nil && !spec.Paused {
-			return fail("RollbackDenied", "pause the application before rolling back, or it would sync the newer revision again")
-		}
-		spec.Source.TargetRevision = req.rollback
+	if rerr := applyRollback(&spec, values, req.rollback); rerr != nil {
+		return rerr
 	}
 
 	// 2. Repository and credentials.
@@ -370,7 +373,7 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 
 	// 4. Fetch and render.
-	revision, objs, rerr := r.fetchAndRender(ctx, spec, repo, auth, clusterInfo(target))
+	revision, objs, rerr := r.renderSource(ctx, app, spec, repo, auth, values, clusterInfo(target))
 	if rerr != nil {
 		return rerr
 	}
@@ -409,6 +412,24 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 		app.Status.SyncStatus = "OutOfSync"
 		app.Status.OutOfSyncReason = fmt.Sprintf("Rolled back to %s; the source is at a newer revision", shortRevision(revision))
 	}
+	return nil
+}
+
+// applyRollback points what is read at the revision a person asked to go back to.
+func applyRollback(spec *gitopsv1alpha1.ApplicationSpec, values *valuesSource, revision string) *reasonError {
+	if revision == "" {
+		return nil
+	}
+	// Automatic sync would put the newer revision back at once, and the person would think the rollback failed.
+	if a := spec.SyncPolicy; a != nil && a.Automated != nil && !spec.Paused {
+		return fail("RollbackDenied", "pause the application before rolling back, or it would sync the newer revision again")
+	}
+	// What a managed application goes back to is what its configuration said: values and version.
+	if values != nil {
+		values.source.TargetRevision = revision
+		return nil
+	}
+	spec.Source.TargetRevision = revision
 	return nil
 }
 
@@ -459,6 +480,18 @@ func (r *ApplicationReconciler) reconcileBuiltin(ctx context.Context, app *gitop
 	}
 	r.report(app, items, ev)
 	return nil
+}
+
+// renderSource reads what an application deploys: its manifests, or for a managed one its templates with the
+// values of the configuration repository.
+func (r *ApplicationReconciler) renderSource(ctx context.Context, app *gitopsv1alpha1.Application, spec gitopsv1alpha1.ApplicationSpec, repo gitopsv1alpha1.Repository, auth *git.Auth, values *valuesSource, cluster render.ClusterInfo) (string, []*unstructured.Unstructured, *reasonError) {
+	app.Status.TemplatesRevision = ""
+	if values == nil {
+		return r.fetchAndRender(ctx, spec, repo, auth, cluster)
+	}
+	revision, templates, objs, rerr := r.fetchManaged(ctx, app.Name, spec, repo, auth, values, cluster)
+	app.Status.TemplatesRevision = templates
+	return revision, objs, rerr
 }
 
 func (r *ApplicationReconciler) fetchAndRender(ctx context.Context, spec gitopsv1alpha1.ApplicationSpec, repo gitopsv1alpha1.Repository, auth *git.Auth, cluster render.ClusterInfo) (string, []*unstructured.Unstructured, *reasonError) {

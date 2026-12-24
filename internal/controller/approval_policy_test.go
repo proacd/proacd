@@ -94,7 +94,7 @@ var _ = Describe("Approval admission policy", func() {
 		return &gitopsv1alpha1.Pipeline{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Annotations: annotations},
 			Spec: gitopsv1alpha1.PipelineSpec{
-				Project: "p", Repository: "r", Files: []string{"image.yaml"},
+				Project: "p", Repository: "r",
 				Stages: []gitopsv1alpha1.Stage{{Name: "dev", Environment: "e1", Path: "envs/dev"}, {Name: "prod", Environment: "e2", Path: "envs/prod"}},
 			},
 		}

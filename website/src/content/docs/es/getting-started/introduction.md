@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-ProaCD es un motor GitOps para Kubernetes. Guardas en Git lo que quieres ejecutar. ProaCD lo lee, lo renderiza (YAML plano, Helm o Kustomize), lo compara con el clúster y aplica la diferencia. Lo que lo distingue es que **promover un cambio de un entorno al siguiente es parte del producto**, con aprobaciones y comprobaciones de salud, y no algo que armas con scripts.
+ProaCD es un motor GitOps para Kubernetes. Guardas en Git lo que quieres ejecutar. ProaCD lo lee, lo renderiza (YAML plano, Helm o Kustomize), lo compara con el clúster y aplica la diferencia. Lo que lo distingue es que **promover un cambio de un entorno al siguiente es parte del producto** para las aplicaciones que gestiona, con aprobaciones y comprobaciones de salud, y no algo que armas con scripts.
 
 > ProaCD es un proyecto joven. La API es `v1alpha1` y aún puede cambiar entre versiones.
 
@@ -37,10 +37,12 @@ El hub guarda lo que comparten todos los proyectos (`Project`, `Repository`, `Cl
 
 ## Cómo viaja un cambio
 
-1. Subes un cambio a Git, por ejemplo una nueva etiqueta de imagen en la carpeta de `dev`.
-2. La aplicación de `dev` lo sincroniza. Cuando está saludable, el pipeline propone el mismo cambio para `stg`.
+1. Se publica una imagen nueva, o cambian las plantillas de la aplicación. ProaCD escribe esa versión en el `release.yaml` de `dev`, en el repositorio de configuración.
+2. La aplicación de `dev` lo sincroniza. Cuando está saludable, el pipeline propone la misma versión para `stg`.
 3. Si la etapa requiere aprobación, alguien del grupo correcto aprueba **ese cambio exacto**. Si la etapa tiene tiempo de espera, espera.
-4. El pipeline escribe el cambio en la carpeta de `stg`, como un commit o como un pull request, y la aplicación de `stg` lo sincroniza. Lo mismo se repite para `prod`.
+4. El pipeline escribe la versión en el `release.yaml` de `stg`, como un commit o como un pull request, y la aplicación de `stg` la sincroniza. Lo mismo se repite para `prod`.
+
+Así viajan las [aplicaciones gestionadas por ProaCD](/es/guides/managed-repository/). Una aplicación que aplica manifiestos de un repositorio cambia cuando cambias esos manifiestos.
 
 ## Permisos
 

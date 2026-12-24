@@ -1,13 +1,13 @@
 ---
 title: Repositorio gestionado
-description: Conecta un repositorio Git vacío una vez y crea servicios web desde un formulario. ProaCD escribe los archivos y hace los commits.
+description: Plantillas en el repositorio de la aplicación, valores y versiones con ProaCD, y promoción hasta producción.
 sidebar:
   order: 6.5
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-Conectas un repositorio Git vacío. A partir de ahí creas y cambias servicios web en ProaCD, y él hace los commits en ese repositorio. Git sigue siendo la fuente de la verdad: solo que no tienes que organizarlo.
+Conectas un repositorio Git vacío. A partir de ahí creas y cambias aplicaciones en ProaCD, y él hace los commits en ese repositorio. Git sigue siendo la fuente de la verdad: solo que no tienes que organizarlo.
 
 ## Conectar el repositorio
 
@@ -29,42 +29,65 @@ Desde la terminal, con el token en una variable de entorno para que no aparezca 
 PROA_GIT_TOKEN="$(cat token.txt)" proa config-repo connect https://gitlab.com/acme/proacd-config.git
 ```
 
-## Crear un servicio
+## Qué necesita la aplicación
 
-El proyecto necesita al menos un [entorno](/es/guides/pipelines/). En **Aplicaciones**, pulsa **Nuevo servicio** e indica imagen, versión y puerto, las variables y, para cada entorno, las réplicas y el dominio. ProaCD crea una aplicación por entorno, llamada `servicio-entorno`.
+Una carpeta en **su propio repositorio**, `proacd/` por defecto, con plantillas en la sintaxis de Helm. No hace falta `Chart.yaml`; un `values.yaml` allí es opcional y da los valores por defecto.
 
-```bash
-proa app create api --project shop --image ghcr.io/acme/api --tag 1.4.2 --environment shop-dev --environment shop-prod,replicas=4,domain=api.acme.com
+```yaml
+# proacd/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: { app: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }} }
+    spec:
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
 ```
 
-Cada entorno necesita su propio clúster y namespace. Cada servicio tiene un Deployment, un Service y, cuando tiene dominio, un Ingress.
+El equipo cuida las plantillas, en su Git. ProaCD cuida los valores y las versiones, en el repositorio de configuración.
 
-## Cambiarlo
+## Crear la aplicación
 
-En la página de la aplicación, **Valores** muestra tres textos: lo que es solo de ese entorno, la versión que ejecuta y lo que comparten todos los entornos. Guardar es un commit a tu nombre. ProaCD renderiza el servicio antes y rechaza valores que lo romperían.
+El proyecto necesita al menos un [entorno](/es/guides/pipelines/), permitir el repositorio de la aplicación y, para seguir imágenes nuevas, la imagen (`allowedImages`). En **Aplicaciones**, pulsa **Nueva aplicación** y elige **Gestionada por ProaCD**: el repositorio, la carpeta, la imagen y la versión inicial, los valores comunes y lo que cambia en cada entorno.
 
-## Promover entre entornos
+```bash
+proa app create api --project shop --repository shop-api \
+  --image ghcr.io/acme/api --tag 1.4.2 --values comun.yaml \
+  --environment dev --environment prod --environment-values prod=prod.yaml
+```
 
-En el proyecto, en **Pipelines**, crea un pipeline, elige el repositorio de configuración y el **servicio**. ProaCD propone una etapa por entorno del servicio; ordénalas y marca cuáles exigen aprobación. La promoción copia la versión (`release.yaml`) de un entorno al siguiente, con un commit, cuando el anterior está sano. Para que empiece solo, vigila la imagen con la clave `image.tag` (ver [actualización automática de imágenes](/es/guides/image-updates/)).
+ProaCD crea una aplicación por entorno, llamada `nombre-entorno`, y un pipeline entre ellos en el orden indicado. No se escribe nada si las plantillas no se renderizan en todos los entornos. Cada entorno necesita su propio clúster y namespace.
 
-Solo se promueve la versión. Un cambio en los valores comunes llega a todos los entornos a la vez, y quien administra el proyecto también puede editar una versión directamente en **Valores**, sin aprobación.
+## Versiones y promoción
 
-## Lo que se escribe
+Una versión es la **etiqueta de la imagen junto con el commit de las plantillas**. Una imagen nueva en el registro, o un commit que cambie la carpeta `proacd/`, llega sola al primer entorno (desactívalo con `--no-follow` o en el formulario). Desde allí la promoción lleva exactamente ese par al siguiente entorno, cuando el anterior está sano y, por defecto, después de que alguien apruebe. Cada entorno mantiene sus valores.
+
+Las reglas (aprobación, tiempo de espera) se cambian en la página de la aplicación, en **Entornos**.
+
+## Cambiar los valores
+
+En **Configuración → Valores** hay tres textos: lo que es solo de ese entorno, la versión que ejecuta y lo que todos comparten. Guardar es un commit a tu nombre, rechazado cuando las plantillas dejarían de renderizarse. Solo quien administra el proyecto puede hacerlo, y cambiar los valores comunes alcanza todos los entornos a la vez, sin aprobación. Para volver a una versión anterior, edita `image.tag` y `templates.revision`, o usa el **Historial**.
+
+## Qué se escribe
 
 ```text
 proacd.yaml
 projects/shop/apps/api/
-  Chart.yaml
-  templates/
   values.yaml              común a todos los entornos
-  shop-dev/values.yaml     solo de shop-dev
-  shop-dev/release.yaml    la versión de shop-dev
+  dev/values.yaml          solo de dev
+  dev/release.yaml         la versión de dev: etiqueta de la imagen y commit de las plantillas
 ```
-
-Cada servicio lleva su propia copia del chart, así que actualizar ProaCD nunca cambia lo que está corriendo. También puedes editar estos archivos desde Git.
 
 Un proyecto solo usa su propia carpeta, `projects/<proyecto>/`. Nunca pongas secretos en los valores: quedarían en Git. Usa un [External Secret](/es/guides/secrets/).
 
 ## Todavía no
 
-Usar tu propio chart desde estas pantallas y crear el repositorio por ti aún no están disponibles.
+ProaCD no crea el repositorio de configuración por ti, y seguir plantillas no funciona con pull requests.

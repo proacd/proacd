@@ -134,7 +134,11 @@ func (s *Server) countByRepository(ctx context.Context) (map[client.ObjectKey]in
 	}
 	n := map[client.ObjectKey]int{}
 	for i := range apps.Items {
-		n[client.ObjectKey{Namespace: s.Namespace, Name: apps.Items[i].Spec.Source.Repository}]++
+		src := apps.Items[i].Spec.Source
+		n[client.ObjectKey{Namespace: s.Namespace, Name: src.Repository}]++
+		if v := src.Values; v != nil && v.Repository != src.Repository {
+			n[client.ObjectKey{Namespace: s.Namespace, Name: v.Repository}]++
+		}
 	}
 	return n, nil
 }
@@ -413,7 +417,7 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range apps.Items {
-		if apps.Items[i].Spec.Source.Repository == name {
+		if apps.Items[i].Spec.Source.Uses(name) {
 			writeError(w, http.StatusConflict, "the repository is still used by the application "+apps.Items[i].Name+": delete or change those first")
 			return
 		}

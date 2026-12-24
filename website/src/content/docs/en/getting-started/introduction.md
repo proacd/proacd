@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-ProaCD is a GitOps engine for Kubernetes. You keep what you want to run in Git. ProaCD reads it, renders it (plain YAML, Helm or Kustomize), compares it with the cluster, and applies the difference. What sets it apart is that **promoting a change from one environment to the next is part of the product**, with approvals and health checks, not something you assemble from scripts.
+ProaCD is a GitOps engine for Kubernetes. You keep what you want to run in Git. ProaCD reads it, renders it (plain YAML, Helm or Kustomize), compares it with the cluster, and applies the difference. What sets it apart is that **promoting a change from one environment to the next is part of the product** for the applications it manages, with approvals and health checks, not something you assemble from scripts.
 
 > ProaCD is a young project. The API is `v1alpha1` and can still change between releases.
 
@@ -37,10 +37,12 @@ The hub keeps what all projects share (`Project`, `Repository`, `Cluster`, `User
 
 ## How a change travels
 
-1. You push a change to Git, for example a new image tag in the folder of `dev`.
-2. The `dev` application syncs it. When it is healthy, the pipeline proposes the same change for `stg`.
+1. A new image is published, or the templates of the application change. ProaCD writes that version in the `release.yaml` of `dev`, in the configuration repository.
+2. The `dev` application syncs it. When it is healthy, the pipeline proposes the same version for `stg`.
 3. If the stage needs approval, someone in the right group approves **that exact change**. If the stage has a wait time, it waits.
-4. The pipeline writes the change to the folder of `stg`, either as a commit or as a pull request, and the `stg` application syncs it. The same repeats for `prod`.
+4. The pipeline writes the version to the `release.yaml` of `stg`, either as a commit or as a pull request, and the `stg` application syncs it. The same repeats for `prod`.
+
+This is how [applications managed by ProaCD](/en/guides/managed-repository/) travel. An application that applies manifests from a repository changes when you change those manifests.
 
 ## Permissions
 

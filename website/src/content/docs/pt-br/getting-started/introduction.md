@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-O ProaCD é um motor GitOps para Kubernetes. Você guarda no Git o que quer rodar. O ProaCD lê, renderiza (YAML puro, Helm ou Kustomize), compara com o cluster e aplica a diferença. O que o diferencia é que **promover uma mudança de um ambiente para o próximo faz parte do produto**, com aprovações e verificações de saúde, e não algo que você monta com scripts.
+O ProaCD é um motor GitOps para Kubernetes. Você guarda no Git o que quer rodar. O ProaCD lê, renderiza (YAML puro, Helm ou Kustomize), compara com o cluster e aplica a diferença. O que o diferencia é que **promover uma mudança de um ambiente para o próximo faz parte do produto** para as aplicações que ele gerencia, com aprovações e verificações de saúde, e não algo que você monta com scripts.
 
 > O ProaCD é um projeto novo. A API é `v1alpha1` e ainda pode mudar entre versões.
 
@@ -37,10 +37,12 @@ O hub guarda o que todos os projetos compartilham (`Project`, `Repository`, `Clu
 
 ## Como uma mudança viaja
 
-1. Você envia uma mudança ao Git, por exemplo uma nova tag de imagem na pasta de `dev`.
-2. A aplicação de `dev` sincroniza. Quando está saudável, o pipeline propõe a mesma mudança para `stg`.
+1. Uma imagem nova é publicada, ou os templates da aplicação mudam. O ProaCD grava essa versão no `release.yaml` de `dev`, no repositório de configuração.
+2. A aplicação de `dev` sincroniza. Quando está saudável, o pipeline propõe a mesma versão para `stg`.
 3. Se a etapa exige aprovação, alguém do grupo certo aprova **aquela mudança exata**. Se a etapa tem tempo de espera, ela espera.
-4. O pipeline escreve a mudança na pasta de `stg`, como um commit ou um pull request, e a aplicação de `stg` sincroniza. O mesmo se repete para `prod`.
+4. O pipeline grava a versão no `release.yaml` de `stg`, como um commit ou um pull request, e a aplicação de `stg` sincroniza. O mesmo se repete para `prod`.
+
+É assim que viajam as [aplicações gerenciadas pelo ProaCD](/pt-br/guides/managed-repository/). Uma aplicação que aplica manifestos de um repositório muda quando você muda esses manifestos.
 
 ## Permissões
 

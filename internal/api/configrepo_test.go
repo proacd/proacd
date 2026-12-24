@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -21,14 +23,46 @@ import (
 type localGit struct {
 	git.Client
 	path string
+	// code is the repository of the application, reached by its own address.
+	code string
 }
 
-func (l *localGit) Fetch(ctx context.Context, _ git.Options, revision, dest string) (string, error) {
-	return l.Client.Fetch(ctx, git.Options{URL: l.path}, revision, dest)
+const codeURL = "https://git.example.com/acme/api.git"
+
+func (l *localGit) at(o git.Options) git.Options {
+	if o.URL == codeURL {
+		return git.Options{URL: l.code}
+	}
+	return git.Options{URL: l.path}
 }
 
-func (l *localGit) CommitAndPush(ctx context.Context, _ git.Options, co git.CommitOptions, edit func(string) error) (string, error) {
-	return l.Client.CommitAndPush(ctx, git.Options{URL: l.path}, co, edit)
+// push commits files to the repository of the application and returns the commit.
+func (l *localGit) push(t *testing.T, files map[string]string) string {
+	t.Helper()
+	sha, err := l.Client.CommitAndPush(context.Background(), git.Options{URL: l.code}, git.CommitOptions{BaseBranch: "main", Message: "change", InitEmpty: true}, func(dir string) error {
+		for name, content := range files {
+			full := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sha
+}
+
+func (l *localGit) Fetch(ctx context.Context, o git.Options, revision, dest string) (string, error) {
+	return l.Client.Fetch(ctx, l.at(o), revision, dest)
+}
+
+func (l *localGit) CommitAndPush(ctx context.Context, o git.Options, co git.CommitOptions, edit func(string) error) (string, error) {
+	return l.Client.CommitAndPush(ctx, l.at(o), co, edit)
 }
 
 func (l *localGit) read(t *testing.T, name string) string {
@@ -51,13 +85,32 @@ func configHub(t *testing.T) (*hub, *localGit) {
 	if _, err := gogit.PlainInit(remote.path, true); err != nil {
 		t.Fatal(err)
 	}
+	remote.code = t.TempDir()
+	repo, err := gogit.PlainInit(remote.code, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A bare repository starts at master: the branch written here is main.
+	if err := repo.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName("main"))); err != nil {
+		t.Fatal(err)
+	}
+	remote.push(t, map[string]string{
+		"proacd/values.yaml": "replicas: 1\n",
+		"proacd/cm.yaml":     "{{- if .Values.broken }}{{ fail \"broken on purpose\" }}{{ end }}\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}\ndata:\n  image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n  replicas: \"{{ int .Values.replicas }}\"\n",
+	})
 	h.s.Git = remote
 	var project gitopsv1alpha1.Project
 	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop"}, &project); err != nil {
 		t.Fatal(err)
 	}
+	project.Spec.SourceRepositories = append(project.Spec.SourceRepositories, "code")
+	project.Spec.AllowedImages = []string{"ghcr.io/acme/*"}
 	project.Spec.Destinations = []gitopsv1alpha1.ProjectDestination{{Cluster: "dev", Namespace: "*"}}
 	if err := h.c.Update(t.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	code := &gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "code", Namespace: hubNS}, Spec: gitopsv1alpha1.RepositorySpec{URL: codeURL}}
+	if err := h.c.Create(t.Context(), code); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"dev", "stg"} {
@@ -74,9 +127,10 @@ const configPath = "/api/v1/config-repository"
 func newAPI(envs ...string) map[string]any {
 	list := make([]map[string]any, 0, len(envs))
 	for _, e := range envs {
-		list = append(list, map[string]any{"environment": e, "replicas": 2})
+		list = append(list, map[string]any{"environment": e, "values": "replicas: 2\n"})
 	}
-	return map[string]any{"name": "api", "project": "shop", "image": "ghcr.io/acme/api", "tag": "1.4.2", "port": 8080, "environments": list, "automated": true}
+	return map[string]any{"name": "api", "project": "shop", "source": map[string]any{"repository": "code"}, "image": "ghcr.io/acme/api", "tag": "1.4.2",
+		"environments": list, "automated": true, "follow": true}
 }
 
 func TestConfigurationRepository(t *testing.T) {
@@ -113,14 +167,48 @@ func TestConfigurationRepository(t *testing.T) {
 	if err := h.c.Get(t.Context(), client.ObjectKey{Namespace: shopNS, Name: "api-stg"}, &app); err != nil {
 		t.Fatal(err)
 	}
-	if app.Spec.Source.Path != "projects/shop/apps/api" || app.Spec.Source.Repository != "proacd-config" || app.Spec.Destination.Namespace != "shop-stg" || app.Spec.SyncPolicy.Automated == nil {
+	if app.Spec.Source.Path != "proacd" || app.Spec.Source.Repository != "code" || app.Spec.Source.Values == nil || app.Spec.Source.Values.Path != "projects/shop/apps/api" || app.Spec.Destination.Namespace != "shop-stg" || app.Spec.SyncPolicy.Automated == nil {
 		t.Fatalf("spec = %+v", app.Spec)
 	}
 	if got := remote.read(t, "projects/shop/apps/api/dev/release.yaml"); !strings.Contains(got, "tag: 1.4.2") {
 		t.Fatalf("release = %q", got)
 	}
+	if got := remote.read(t, "projects/shop/apps/api/stg/release.yaml"); !strings.Contains(got, "revision: ") {
+		t.Fatalf("the version says the commit of the templates: %q", got)
+	}
+	var pipeline gitopsv1alpha1.Pipeline
+	if err := h.c.Get(t.Context(), client.ObjectKey{Namespace: shopNS, Name: "api"}, &pipeline); err != nil {
+		t.Fatal(err)
+	}
+	stages := pipeline.Spec.Stages
+	if len(stages) != 2 || stages[0].Approval != nil || stages[1].Approval == nil || stages[1].Path != "projects/shop/apps/api/stg/release.yaml" {
+		t.Fatalf("stages = %+v", stages)
+	}
+	if pipeline.Spec.Templates == nil || pipeline.Spec.Templates.Path != "proacd" || len(pipeline.Spec.Images) != 1 || pipeline.Spec.Images[0].Policy.Semver == "" {
+		t.Fatalf("a new commit and a new image reach the first environment: %+v", pipeline.Spec)
+	}
 	if code, _ := h.do(t, "POST", configPath+"/applications", owner, newAPI("dev")); code != http.StatusBadRequest {
 		t.Fatalf("the same application twice: %d", code)
+	}
+	refusedApplications(t, h, owner)
+}
+
+// refusedApplications are the requests that must change nothing.
+func refusedApplications(t *testing.T, h *hub, owner string) {
+	t.Helper()
+	for name, change := range map[string]map[string]any{
+		"no folder":             {"source": map[string]any{"repository": "code", "path": "nothing"}},
+		"a repository unknown":  {"source": map[string]any{"repository": "other"}},
+		"an image not allowed":  {"image": "nginx"},
+		"values that break":     {"values": "broken: true\n", "environments": []map[string]any{{"environment": "dev"}}},
+		"the configuration one": {"source": map[string]any{"repository": "proacd-config"}},
+	} {
+		body := newAPI("dev")
+		body["name"] = "web"
+		maps.Copy(body, change)
+		if code, out := h.do(t, "POST", configPath+"/applications", owner, body); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %v", name, code, out)
+		}
 	}
 }
 
@@ -159,7 +247,7 @@ func TestEditingValues(t *testing.T) {
 	with := func(environment string) map[string]any {
 		return map[string]any{"common": v["common"], "environment": environment, "release": v["release"], "revision": v["revision"]}
 	}
-	for name, bad := range map[string]string{"not YAML": "a: [", "does not render": "ingress: 3\ndomain: a.example.com\n"} {
+	for name, bad := range map[string]string{"not YAML": "a: [", "does not render": "broken: true\n"} {
 		if code, out := h.do(t, "PUT", path, owner, with(bad)); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %v", name, code, out)
 		}

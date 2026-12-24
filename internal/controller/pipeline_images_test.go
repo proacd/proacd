@@ -13,6 +13,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/imageupdate"
 )
 
@@ -38,18 +39,18 @@ var _ = Describe("Pipeline image updates", func() {
 		counter++
 		id := fmt.Sprintf("img%d", counter)
 		repo := &fakePromoter{
-			fakeFetcher: fakeFetcher{sha: "sha-1", files: map[string]string{"envs/dev/image.yaml": "# version\nimage:\n  tag: \"1.0.0\"\n"}},
+			fakeFetcher: fakeFetcher{sha: "sha-1", files: map[string]string{releaseOf(id, "dev"): "# version\nimage:\n  tag: \"1.0.0\"\n"}},
 			branches:    map[string]bool{},
 		}
 		registry := &fakeRegistry{tags: []string{"1.0.0", "1.1.0", "2.0.0", "latest"}}
 		Expect(EnsureProjectNamespace(ctx, k8sClient, id)).To(Succeed())
 		spec := gitopsv1alpha1.PipelineSpec{
-			Project: id, Repository: id, Files: []string{"image.yaml"},
-			Stages: []gitopsv1alpha1.Stage{{Name: "dev", Environment: id, Path: "envs/dev"}},
+			Project: id, Repository: id,
+			Stages: []gitopsv1alpha1.Stage{{Name: "dev", Environment: id, Path: releaseOf(id, "dev")}},
 			Images: []gitopsv1alpha1.ImageUpdate{{
 				Name: "api", Repository: "ghcr.io/acme/api",
 				Policy: gitopsv1alpha1.ImagePolicy{Semver: "^1.0.0"},
-				Write:  gitopsv1alpha1.ImageWrite{File: "image.yaml", Key: "image.tag"},
+				Write:  gitopsv1alpha1.ImageWrite{Key: "image.tag"},
 			}},
 		}
 		if mutate != nil {
@@ -57,7 +58,7 @@ var _ = Describe("Pipeline image updates", func() {
 		}
 		key := types.NamespacedName{Name: id, Namespace: ProjectNamespace(id)}
 		project := &gitopsv1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: "default"}, Spec: gitopsv1alpha1.ProjectSpec{AllowedImages: allowed}}
-		repository := &gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: "default"}, Spec: gitopsv1alpha1.RepositorySpec{URL: "https://example.com/r.git"}}
+		repository := &gitopsv1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: "default", Annotations: map[string]string{configrepo.Annotation: "true"}}, Spec: gitopsv1alpha1.RepositorySpec{URL: "https://example.com/r.git"}}
 		environment := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: key.Namespace}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: id, Cluster: "c", Namespace: id}}
 		pipeline := &gitopsv1alpha1.Pipeline{ObjectMeta: metav1.ObjectMeta{Name: id, Namespace: key.Namespace}, Spec: spec}
 		Expect(k8sClient.Create(ctx, project)).To(Succeed())
@@ -95,7 +96,7 @@ var _ = Describe("Pipeline image updates", func() {
 		Expect(repo.pushes).To(HaveLen(1))
 		Expect(repo.pushes[0].Message).To(HavePrefix("Update api to 1.1.0 in dev\n"))
 		Expect(repo.pushes[0].Message).To(ContainSubstring("Image: ghcr.io/acme/api:1.1.0@sha256:1.1.0"))
-		Expect(repo.result["envs/dev/image.yaml"]).To(Equal("# version\nimage:\n  tag: \"1.1.0\"\n"))
+		Expect(repo.result[releaseOf(fmt.Sprintf("img%d", counter), "dev")]).To(Equal("# version\nimage:\n  tag: \"1.1.0\"\n"))
 
 		// The fake repository still has 1.0.0, as after a revert.
 		st = reconcile()

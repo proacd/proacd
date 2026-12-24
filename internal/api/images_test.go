@@ -10,7 +10,7 @@ func watched(name, repository string) gitopsv1alpha1.ImageUpdate {
 	return gitopsv1alpha1.ImageUpdate{
 		Name: name, Repository: repository,
 		Policy: gitopsv1alpha1.ImagePolicy{Semver: "^1"},
-		Write:  gitopsv1alpha1.ImageWrite{File: "image.yaml", Key: "image.tag"},
+		Write:  gitopsv1alpha1.ImageWrite{Key: "image.tag"},
 	}
 }
 
@@ -21,9 +21,9 @@ func TestCheckImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := watched("api", "ghcr.io/other/api")
-	escaping := watched("api", "ghcr.io/acme/api")
-	escaping.Write.File = "../x.yaml"
-	for name, img := range map[string]gitopsv1alpha1.ImageUpdate{"not allowed": outside, "a path that leaves": escaping} {
+	badKey := watched("api", "ghcr.io/acme/api")
+	badKey.Write.Key = ""
+	for name, img := range map[string]gitopsv1alpha1.ImageUpdate{"not allowed": outside, "no key": badKey} {
 		if err := checkImages(project, &gitopsv1alpha1.PipelineSpec{Images: []gitopsv1alpha1.ImageUpdate{img}}); err == nil {
 			t.Errorf("%s was accepted", name)
 		}

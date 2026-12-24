@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"path"
 	"slices"
 	"strings"
 
@@ -59,18 +58,6 @@ func checkImages(project *gitopsv1alpha1.Project, spec *gitopsv1alpha1.PipelineS
 		default:
 			return &fieldError{"the value written must be Tag, Image or Digest"}
 		}
-		if spec.Layout == layoutFile {
-			img.Write.File = ""
-			continue
-		}
-		file, err := cleanRelativePath(img.Write.File, "the file of the image "+img.Name)
-		if err != nil {
-			return err
-		}
-		if file == "" || file == "." {
-			return &fieldError{"enter the file of the image " + img.Name + ", inside the folder of the first stage"}
-		}
-		img.Write.File = path.Clean(file)
 	}
 	return nil
 }

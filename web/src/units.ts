@@ -1,0 +1,71 @@
+import type { Application, Pipeline } from './types'
+
+/**
+ * What a person calls an application: the same thing running in one or more environments. The hub keeps one
+ * Application for each environment.
+ */
+export interface Unit {
+  key: string
+  name: string
+  project: string
+  /** One per environment, in the order of the promotion. */
+  apps: Application[]
+  /** The promotion between those environments, when there is one. */
+  pipeline?: Pipeline
+}
+
+/** Where an environment usually comes in a promotion. */
+export const environmentRank = (environment: string) => {
+  const found = ['dev', 'test', 'qa', 'stg', 'staging', 'hom', 'prod'].findIndex((n) => environment.includes(n))
+  return found < 0 ? 5 : found
+}
+
+/** An environment without the name of the project it starts with: "shop-prod" of shop is "prod". */
+export const environmentLabel = (a: Application) => {
+  const name = a.spec.environment ?? a.metadata.name
+  return name.startsWith(`${a.spec.project}-`) ? name.slice(a.spec.project.length + 1) : name
+}
+
+/** What an environment runs: for a managed application, the commit of the templates of its version. */
+export const runningCommit = (a: Application) => (a.spec.source.values ? a.status?.templatesRevision : a.status?.revision)
+
+export const appKey = (a: Application) => `${a.metadata.namespace}/${a.metadata.name}`
+
+const inPath = (path: string | undefined, folder: string | undefined) =>
+  Boolean(path && folder && (path === folder || path.startsWith(`${folder}/`)))
+
+/**
+ * Puts together the applications that are one and the same: those of a folder of the configuration repository, which
+ * are the ones ProaCD manages and promotes. Everything else stays on its own.
+ */
+export function buildUnits(apps: Application[], pipelines: Pipeline[], configRepository?: string): Unit[] {
+  const units: Unit[] = []
+  const taken = new Set<string>()
+  const add = (unit: Unit) => {
+    unit.apps.forEach((a) => taken.add(appKey(a)))
+    units.push(unit)
+  }
+
+  const managed = new Map<string, Application[]>()
+  for (const a of apps) {
+    const values = a.spec.source.values
+    const folder = /^projects\/([^/]+)\/apps\/([^/]+)$/.exec(values?.path ?? '')
+    if (!configRepository || values?.repository !== configRepository || folder?.[1] !== a.spec.project) continue
+    const key = `${a.spec.project}/${folder[2]}`
+    managed.set(key, [...(managed.get(key) ?? []), a])
+  }
+  for (const [key, members] of managed) {
+    const environment = (a: Application) => a.spec.environment ?? a.metadata.name
+    const pipeline = pipelines.find((p) => p.spec.project === members[0].spec.project && p.spec.repository === configRepository &&
+      p.spec.stages.some((s) => inPath(s.path, members[0].spec.source.values?.path)))
+    const stage = (a: Application) => pipeline?.spec.stages.findIndex((s) => s.environment === a.spec.environment) ?? -1
+    const order = (a: Application) => (stage(a) >= 0 ? stage(a) : 100 + environmentRank(environment(a)))
+    add({ key, name: key.slice(key.indexOf('/') + 1), project: members[0].spec.project, pipeline,
+      apps: [...members].sort((x, y) => order(x) - order(y) || environment(x).localeCompare(environment(y))) })
+  }
+
+  for (const a of apps) {
+    if (!taken.has(appKey(a))) units.push({ key: appKey(a), name: a.metadata.name, project: a.spec.project, apps: [a] })
+  }
+  return units
+}

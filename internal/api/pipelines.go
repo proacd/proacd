@@ -24,8 +24,6 @@ import (
 const (
 	strategyCommit      = "Commit"
 	strategyPullRequest = "PullRequest"
-	layoutDirectory     = "Directory"
-	layoutFile          = "File"
 	whatEnvironments    = "environments"
 	whatPipelines       = "pipelines"
 )
@@ -270,7 +268,7 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkPipeline validates what the form cannot: the repository and the environments exist, belong to the project and
-// are not repeated, and the files and the approval groups are well formed. It normalises the spec.
+// are not repeated, and the approval groups are well formed. It normalises the spec.
 func (s *Server) checkPipeline(ctx context.Context, project *gitopsv1alpha1.Project, spec *gitopsv1alpha1.PipelineSpec) error {
 	spec.Repository = strings.TrimSpace(spec.Repository)
 	spec.Branch = strings.TrimSpace(spec.Branch)
@@ -284,55 +282,34 @@ func (s *Server) checkPipeline(ctx context.Context, project *gitopsv1alpha1.Proj
 		}
 		return err
 	}
-	if configrepo.Is(&repo) {
-		spec.Branch = configrepo.Branch(&repo)
+	if !configrepo.Is(&repo) {
+		return &fieldError{"pipelines promote applications managed by ProaCD: the repository must be the configuration repository"}
 	}
+	spec.Branch = configrepo.Branch(&repo)
 	allowed := project.DeepCopy()
 	configrepo.Allow(allowed, &repo)
 	if !controller.RepositoryAllowed(allowed, spec.Repository) {
 		return &fieldError{"the project " + project.Name + " does not allow the repository " + spec.Repository}
 	}
+	service := ""
 	for _, st := range spec.Stages {
-		if err := configrepo.CheckPath(&repo, project.Name, strings.TrimSpace(st.Path)); err != nil {
-			return &fieldError{err.Error()}
+		app, ok := configrepo.ReleaseOf(project.Name, strings.TrimSpace(st.Path))
+		if !ok {
+			return &fieldError{"the path of the stage " + st.Name + " must be the " + configrepo.ReleaseFile + " of an environment of an application of the project"}
 		}
+		if service != "" && app != service {
+			return &fieldError{"every stage must be of the same application"}
+		}
+		service = app
+	}
+	if w := spec.Templates; w != nil && !controller.RepositoryAllowed(project, w.Repository) {
+		return &fieldError{"the project " + project.Name + " does not allow the repository " + w.Repository}
 	}
 	switch spec.Strategy {
 	case "", strategyCommit, strategyPullRequest:
 	default:
 		return &fieldError{"the strategy must be Commit or PullRequest"}
 	}
-	switch spec.Layout {
-	case "", layoutDirectory, layoutFile:
-	default:
-		return &fieldError{"the layout must be Directory or File"}
-	}
-	if spec.Layout == layoutFile {
-		// A file is copied whole: there are no patterns to keep.
-		spec.Files = nil
-		if err := checkImages(project, spec); err != nil {
-			return err
-		}
-		return s.checkStages(ctx, project, spec)
-	}
-	files := make([]string, 0, len(spec.Files))
-	for _, f := range spec.Files {
-		f = strings.TrimSpace(f)
-		if f == "" || slices.Contains(files, f) {
-			continue
-		}
-		if strings.HasPrefix(f, "/") || slices.Contains(strings.Split(f, "/"), "..") {
-			return &fieldError{"the file " + f + " must stay inside the directory of each environment"}
-		}
-		if _, err := path.Match(f, ""); err != nil {
-			return &fieldError{"the file pattern " + f + " is not valid"}
-		}
-		files = append(files, f)
-	}
-	if len(files) == 0 {
-		return &fieldError{"list at least one file to copy between stages, for example image.yaml"}
-	}
-	spec.Files = files
 	if err := checkImages(project, spec); err != nil {
 		return err
 	}
@@ -362,7 +339,7 @@ func (s *Server) checkStages(ctx context.Context, project *gitopsv1alpha1.Projec
 			return err
 		}
 		if stagePath == "" || stagePath == "." {
-			return &fieldError{"enter where the stage " + st.Name + " keeps what is promoted: a folder, or a file with the File layout"}
+			return &fieldError{"enter the release file of the stage " + st.Name}
 		}
 		if paths[stagePath] {
 			return &fieldError{"two stages use the path " + stagePath}

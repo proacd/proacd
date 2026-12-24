@@ -114,19 +114,12 @@ func (r *PipelineReconciler) imageSource(ctx context.Context, p *gitopsv1alpha1.
 }
 
 // imageFile is the file of the first stage that holds the version of an image, relative to the repository.
-func imageFile(p *gitopsv1alpha1.Pipeline, w gitopsv1alpha1.ImageWrite) (string, error) {
+func imageFile(p *gitopsv1alpha1.Pipeline) (string, error) {
 	if len(p.Spec.Stages) == 0 || p.Spec.Stages[0].Path == "" {
 		return "", errors.New("the first stage needs a path")
 	}
 	// The leading slash makes ".." harmless.
-	rel := filepath.Clean("/" + p.Spec.Stages[0].Path)
-	if p.Spec.Layout != layoutFile {
-		if w.File == "" {
-			return "", errors.New("write.file is required with the Directory layout")
-		}
-		rel = filepath.Join(rel, filepath.Clean("/"+w.File))
-	}
-	return strings.TrimPrefix(rel, "/"), nil
+	return strings.TrimPrefix(filepath.Clean("/"+p.Spec.Stages[0].Path), "/"), nil
 }
 
 // readInside reads a regular file of a checkout, refusing links that would lead out of it.
@@ -162,7 +155,7 @@ func (r *PipelineReconciler) checkImage(run *pipelineRun, img gitopsv1alpha1.Ima
 	if err != nil {
 		return nil, err
 	}
-	file, err := imageFile(run.p, img.Write)
+	file, err := imageFile(run.p)
 	if err != nil {
 		return nil, err
 	}

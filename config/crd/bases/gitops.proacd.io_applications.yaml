@@ -131,6 +131,39 @@ spec:
                     - Helm
                     - Kustomize
                     type: string
+                  values:
+                    description: |-
+                      values makes this an application managed by ProaCD: path holds only templates, in the syntax of Helm,
+                      and the values and the version to run come from the configuration repository.
+                    properties:
+                      files:
+                        description: files are the value files, relative to path,
+                          merged in order.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      path:
+                        description: path is the folder of the application in that
+                          repository.
+                        minLength: 1
+                        type: string
+                      repository:
+                        description: repository is the name of the Repository resource,
+                          the configuration repository.
+                        minLength: 1
+                        type: string
+                      targetRevision:
+                        default: HEAD
+                        description: targetRevision is the branch of that repository
+                          to follow.
+                        type: string
+                    required:
+                    - files
+                    - path
+                    - repository
+                    type: object
                 type: object
                 x-kubernetes-validations:
                 - message: set either repository or builtin
@@ -318,6 +351,10 @@ spec:
                 - Synced
                 - OutOfSync
                 - Unknown
+                type: string
+              templatesRevision:
+                description: templatesRevision is, for a managed application, the
+                  commit of the templates that were compared.
                 type: string
             type: object
         required:

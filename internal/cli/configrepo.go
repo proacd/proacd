@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -41,23 +41,37 @@ type ConnectRequest struct {
 	Credentials *GitCredentials `json:"credentials,omitempty"`
 }
 
-// ServiceEnvironment is what differs in one environment of a new service.
+// ServiceEnvironment is one environment of a new application and its own values.
 type ServiceEnvironment struct {
 	Environment string `json:"environment"`
-	Replicas    int    `json:"replicas"`
-	Domain      string `json:"domain,omitempty"`
+	Values      string `json:"values,omitempty"`
 }
 
-// ServiceRequest creates a web service from the chart of ProaCD.
+// ServiceSource is where the templates of an application are.
+type ServiceSource struct {
+	Repository string `json:"repository"`
+	Path       string `json:"path,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+}
+
+// ServicePolicy says which image tags are followed.
+type ServicePolicy struct {
+	Semver  string `json:"semver,omitempty"`
+	Pattern string `json:"pattern,omitempty"`
+}
+
+// ServiceRequest creates an application managed by ProaCD.
 type ServiceRequest struct {
 	Name         string               `json:"name"`
 	Project      string               `json:"project"`
+	Source       ServiceSource        `json:"source"`
 	Image        string               `json:"image"`
 	Tag          string               `json:"tag"`
-	Port         int                  `json:"port"`
-	Env          map[string]string    `json:"env,omitempty"`
+	Values       string               `json:"values,omitempty"`
 	Environments []ServiceEnvironment `json:"environments"`
 	Automated    bool                 `json:"automated"`
+	Follow       bool                 `json:"follow"`
+	Policy       ServicePolicy        `json:"policy,omitzero"`
 }
 
 // ConfigRepository reads which repository ProaCD writes to.
@@ -158,53 +172,53 @@ func configRepoCmd(e *Env) *cobra.Command {
 	return root
 }
 
-// parseEnvironment reads NAME[,replicas=N][,domain=HOST].
-func parseEnvironment(value string) (ServiceEnvironment, error) {
-	parts := strings.Split(value, ",")
-	out := ServiceEnvironment{Environment: parts[0], Replicas: 1}
-	for _, p := range parts[1:] {
-		key, v, _ := strings.Cut(p, "=")
-		switch key {
-		case "replicas":
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return out, fmt.Errorf("replicas of %s must be a number", out.Environment)
-			}
-			out.Replicas = n
-		case "domain":
-			out.Domain = v
-		default:
-			return out, fmt.Errorf("unknown setting %q: use replicas or domain", key)
+// readEnvironments adds the values of each environment, read from the files given as ENVIRONMENT=FILE.
+func readEnvironments(names, files []string) ([]ServiceEnvironment, error) {
+	out := make([]ServiceEnvironment, len(names))
+	for i, n := range names {
+		out[i].Environment = n
+	}
+	for _, v := range files {
+		env, file, ok := strings.Cut(v, "=")
+		i := slices.IndexFunc(out, func(e ServiceEnvironment) bool { return e.Environment == env })
+		if !ok || i < 0 {
+			return nil, fmt.Errorf("--environment-values %s: use ENVIRONMENT=FILE, with an environment given in --environment", v)
 		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		out[i].Values = string(data)
 	}
 	return out, nil
 }
 
 func appCreateCmd(e *Env) *cobra.Command {
 	in := ServiceRequest{}
-	var environments, variables []string
-	var manual bool
+	var environments, environmentValues []string
+	var manual, pinned bool
+	var valuesFile string
 	cmd := &cobra.Command{
 		Use:   "create NAME",
-		Short: "Create a web service in the configuration repository",
-		Example: "  proa app create api --project shop --image ghcr.io/acme/api --tag 1.4.2 \\\n" +
-			"    --environment dev --environment prod,replicas=4,domain=api.acme.com",
+		Short: "Create an application managed by ProaCD",
+		Long: "Creates an application from the templates of its own repository (the proacd/ folder, in the\n" +
+			"syntax of Helm). Its values and versions are kept in the configuration repository, and a\n" +
+			"pipeline promotes them from each environment to the next, in the order given.",
+		Example: "  proa app create api --project shop --repository api --image ghcr.io/acme/api --tag 1.4.2 \\\n" +
+			"    --environment dev --environment prod --environment-values prod=prod.yaml",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in.Name, in.Automated, in.Env = args[0], !manual, map[string]string{}
-			for _, v := range environments {
-				env, err := parseEnvironment(v)
+			in.Name, in.Automated, in.Follow = args[0], !manual, !pinned
+			var err error
+			if in.Environments, err = readEnvironments(environments, environmentValues); err != nil {
+				return err
+			}
+			if valuesFile != "" {
+				data, err := os.ReadFile(valuesFile)
 				if err != nil {
 					return err
 				}
-				in.Environments = append(in.Environments, env)
-			}
-			for _, v := range variables {
-				name, value, ok := strings.Cut(v, "=")
-				if !ok {
-					return fmt.Errorf("--env %s: use NAME=value", v)
-				}
-				in.Env[name] = value
+				in.Values = string(data)
 			}
 			c, err := e.Client(cmd.Context())
 			if err != nil {
@@ -218,14 +232,20 @@ func appCreateCmd(e *Env) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&in.Project, "project", "", "Project of the service")
+	cmd.Flags().StringVar(&in.Project, "project", "", "Project of the application")
+	cmd.Flags().StringVar(&in.Source.Repository, "repository", "", "Repository of the application, with the templates")
+	cmd.Flags().StringVar(&in.Source.Path, "path", "", "Folder of the templates (default proacd)")
+	cmd.Flags().StringVar(&in.Source.Branch, "branch", "", "Branch of the templates (default: the one of the repository)")
 	cmd.Flags().StringVar(&in.Image, "image", "", "Image without a version")
-	cmd.Flags().StringVar(&in.Tag, "tag", "", "Version of the image")
-	cmd.Flags().IntVar(&in.Port, "port", 8080, "Port the container listens on")
-	cmd.Flags().StringArrayVar(&environments, "environment", nil, "NAME[,replicas=N][,domain=HOST]; repeat for each environment")
-	cmd.Flags().StringArrayVar(&variables, "env", nil, "Environment variable NAME=value; repeat for each one. No secrets: it goes to Git")
+	cmd.Flags().StringVar(&in.Tag, "tag", "", "Version of the image to start with")
+	cmd.Flags().StringArrayVar(&environments, "environment", nil, "Environment; repeat in the order a version goes through them")
+	cmd.Flags().StringVar(&valuesFile, "values", "", "File with the values common to every environment")
+	cmd.Flags().StringArrayVar(&environmentValues, "environment-values", nil, "ENVIRONMENT=FILE with the values of one environment")
 	cmd.Flags().BoolVar(&manual, "manual-sync", false, "Do not sync automatically")
-	for _, name := range []string{"project", "image", "tag", "environment"} {
+	cmd.Flags().BoolVar(&pinned, "no-follow", false, "Do not take new images and commits to the first environment")
+	cmd.Flags().StringVar(&in.Policy.Semver, "semver", "", "Range of image versions to follow (default >=0.0.0)")
+	cmd.Flags().StringVar(&in.Policy.Pattern, "pattern", "", "Expression of the image tags to follow, instead of --semver")
+	for _, name := range []string{"project", "repository", "image", "tag", "environment"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd

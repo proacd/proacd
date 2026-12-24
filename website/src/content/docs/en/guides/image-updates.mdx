@@ -17,7 +17,7 @@ Git stays the source of truth: nothing is changed in the cluster behind its back
 
 ## Before you start
 
-- A pipeline whose first stage keeps the image version in a file, such as `image.yaml`.
+- A pipeline of an application [managed by ProaCD](/en/guides/managed-repository/). The version goes to `release.yaml` of its first stage. An application created to follow new versions already has this set up.
 - The project must **allow the image**. An administrator of the hub adds it, because it decides which registries the hub reaches. Nothing is allowed until then.
 
 <Tabs syncKey="mode">
@@ -55,7 +55,7 @@ A `*` at the end matches anything after it, and needs the registry written in fu
 1. Open the pipeline (**Pipelines → edit**) and, under **Image updates**, press **Watch an image**.
 2. Give it a **name** and the **image without a tag**, such as `ghcr.io/acme/api`.
 3. For a private registry, type the **user** and the **password or token**.
-4. Choose **which tags** are accepted, and where the version is written: the **file** in the folder of the first stage and the **key** inside it.
+4. Choose **which tags** are accepted and the **key** of `release.yaml` that receives the version, usually `image.tag`.
 5. Save. The registry is read right away, and the pipeline card shows the version in Git.
 
 </Steps>
@@ -73,8 +73,7 @@ metadata:
   namespace: proj-shop
 spec:
   project: shop
-  repository: shop-config
-  files: [image.yaml]
+  repository: proacd-config
   imageCheckInterval: 2m            # default 2m, at least 1m
   images:
     - name: api
@@ -83,18 +82,15 @@ spec:
       policy:
         semver: ">=1.0.0 <2.0.0"
       write:
-        file: image.yaml            # inside the folder of the first stage
         key: image.tag
         value: Tag
   stages:
-    - {name: dev, environment: dev, path: charts/api/envs/dev}
-    - {name: prod, environment: prod, path: charts/api/envs/prod, approval: {required: true}}
+    - {name: dev, environment: dev, path: projects/shop/apps/api/dev/release.yaml}
+    - {name: prod, environment: prod, path: projects/shop/apps/api/prod/release.yaml, approval: {required: true}}
 ```
 
 </TabItem>
 </Tabs>
-
-With the `File` layout there is no `file`: the path of the first stage is the file.
 
 ## Private registries
 
@@ -156,48 +152,24 @@ policy:
 
 `key` is the path inside the YAML. Only that value changes: comments and formatting stay.
 
-<Tabs syncKey="renderer">
-<TabItem label="Kustomize">
+The version is written in `release.yaml` of the first stage, and the templates use it:
 
 ```yaml
-# envs/dev/image.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: api
-spec:
-  template:
-    spec:
-      containers:
-        - name: api
-          image: ghcr.io/acme/api:1.4.2
-```
-
-```yaml
-write:
-  file: image.yaml
-  key: spec.template.spec.containers[name=api].image
-  value: Image
-```
-
-</TabItem>
-<TabItem label="Helm">
-
-```yaml
-# envs/dev/image.yaml
+# projects/shop/apps/api/dev/release.yaml
 image:
   tag: "1.4.2"
 ```
 
 ```yaml
+# proacd/deployment.yaml, in the repository of the application
+image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+```
+
+```yaml
 write:
-  file: image.yaml
   key: image.tag
   value: Tag
 ```
-
-</TabItem>
-</Tabs>
 
 ## How it behaves
 
@@ -228,7 +200,7 @@ proa pipeline get api
 | `listing the tags of …: … 401` or `403` | Check the user and token, and that the token can read that repository |
 | `the Secret has no credential for …` | The `--docker-server` of the Secret must be the registry of the image |
 | `no tag of … matches the policy` | Check the range or pattern against the tags in the registry |
-| `… in envs/dev/image.yaml: the key was not found` | Check `write.file` and `write.key`; the key must already exist |
+| `… in projects/shop/apps/api/dev/release.yaml: the key was not found` | Check `write.key`; the key must already exist |
 | `… was written before and Git was changed since` | Someone reverted it; publish a newer tag or edit Git yourself |
 
 For a test registry without TLS, set `plainHTTP: true` on the image. The credential then travels in clear, so never use it with a real one.

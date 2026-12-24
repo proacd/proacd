@@ -24,15 +24,16 @@ import (
 // EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
-// PipelineSpec defines the desired state of Pipeline
-// +kubebuilder:validation:XValidation:rule="self.layout == 'File' || (has(self.files) && size(self.files) > 0)",message="files is required unless the layout is File"
+// PipelineSpec defines the desired state of Pipeline. A pipeline takes the version of an application managed by
+// ProaCD from one environment to the next: each stage is the release.yaml of an environment in the configuration
+// repository, copied whole.
 type PipelineSpec struct {
 	// project is the name of the Project this pipeline belongs to.
 	// +kubebuilder:validation:MinLength=1
 	// +required
 	Project string `json:"project"`
 
-	// repository is the Repository where promotions are written.
+	// repository is the configuration repository, where promotions are written.
 	// +kubebuilder:validation:MinLength=1
 	// +required
 	Repository string `json:"repository"`
@@ -41,21 +42,6 @@ type PipelineSpec struct {
 	// +kubebuilder:default=main
 	// +optional
 	Branch string `json:"branch,omitempty"`
-
-	// layout says how a stage keeps what is promoted. Directory: each stage has a folder, and the files listed in
-	// files are copied from the folder of a stage to the folder of the next (kustomize, plain manifests).
-	// File: each stage has one file, which is copied whole to the file of the next stage, for example
-	// values-dev.yaml to values-prod.yaml (Helm).
-	// +kubebuilder:validation:Enum=Directory;File
-	// +kubebuilder:default=Directory
-	// +optional
-	Layout string `json:"layout,omitempty"`
-
-	// files lists the files, relative to the path of each stage, that are copied from a stage to the next one when
-	// the layout is Directory. Patterns follow path.Match, for example "image.yaml" or "values/*.yaml".
-	// Anything else in a stage folder stays as it is, so each stage keeps its own settings. Not used with the File layout.
-	// +optional
-	Files []string `json:"files,omitempty"`
 
 	// strategy defines how a promotion reaches Git. Commit pushes straight to the branch.
 	// PullRequest pushes a promotion branch that has to be merged.
@@ -85,12 +71,54 @@ type PipelineSpec struct {
 	// +optional
 	ImageCheckInterval *metav1.Duration `json:"imageCheckInterval,omitempty"`
 
+	// templates watches the templates of a managed application. A commit that changes their folder is written to
+	// the first stage, and then goes through the pipeline like a new image.
+	// +optional
+	Templates *TemplatesWatch `json:"templates,omitempty"`
+
 	// stages are the ordered environments, for example dev, stg and prod.
 	// +kubebuilder:validation:MinItems=1
 	// +listType=map
 	// +listMapKey=name
 	// +required
 	Stages []Stage `json:"stages"`
+}
+
+// TemplatesWatch is the folder of templates of a managed application.
+type TemplatesWatch struct {
+	// repository is the Repository of the application.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Repository string `json:"repository"`
+
+	// path is the folder of the templates inside it.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Path string `json:"path"`
+
+	// branch is the branch watched.
+	// +kubebuilder:default=HEAD
+	// +optional
+	Branch string `json:"branch,omitempty"`
+}
+
+// TemplatesStatus is what is known about the watched templates.
+type TemplatesStatus struct {
+	// revision is the last commit of the branch that changed the folder.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	// hash identifies the content of the folder at that commit.
+	// +optional
+	Hash string `json:"hash,omitempty"`
+
+	// checkedAt is the last time the repository was read.
+	// +optional
+	CheckedAt *metav1.Time `json:"checkedAt,omitempty"`
+
+	// message says why the templates could not be read or written.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // ImageUpdate is one image watched in its registry.
@@ -141,11 +169,6 @@ type ImagePolicy struct {
 
 // ImageWrite says which value of which file holds the version of an image.
 type ImageWrite struct {
-	// file is relative to the path of the first stage. It is empty with the File layout, where the path of the
-	// stage is the file.
-	// +optional
-	File string `json:"file,omitempty"`
-
 	// key is the path of the value inside the YAML, for example image.tag or
 	// spec.template.spec.containers[name=api].image.
 	// +kubebuilder:validation:MinLength=1
@@ -203,8 +226,8 @@ type Stage struct {
 	// +required
 	Environment string `json:"environment"`
 
-	// path says where this stage keeps what is promoted: its folder with the Directory layout, its file with
-	// the File layout. It is relative to the root of the repository.
+	// path is the release.yaml of the application in this environment, relative to the root of the configuration
+	// repository: projects/<project>/apps/<application>/<environment>/release.yaml.
 	// +kubebuilder:validation:MinLength=1
 	// +required
 	Path string `json:"path"`
@@ -245,6 +268,10 @@ type PipelineStatus struct {
 	// +listMapKey=name
 	// +optional
 	Stages []StageStatus `json:"stages,omitempty"`
+
+	// templates is what is known about the watched folder of templates.
+	// +optional
+	Templates *TemplatesStatus `json:"templates,omitempty"`
 
 	// images is what is known about each watched image.
 	// +listType=map

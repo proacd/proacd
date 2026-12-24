@@ -59,7 +59,7 @@ Status: `sync`, `health`, `revision`, `conditions`.
 
 ## Pipeline
 
-`project`, `repository`, `branch`, `layout` (`Directory` or `File`), `files`, `strategy` (`Commit` or `PullRequest`), `pullRequest.secretRef`, `paused`, and `stages[]` with `name`, `environment`, `path`, `requireHealthy`, `promoteAfter` and `approval` (`required`, `groups`).
+`project`, `repository` (the configuration repository), `branch`, `strategy` (`Commit` or `PullRequest`), `pullRequest.secretRef`, `paused`, `images[]`, `templates`, and `stages[]` with `name`, `environment`, `path` (the `release.yaml` of the application in that environment), `requireHealthy`, `promoteAfter` and `approval` (`required`, `groups`).
 
 Status: one entry per stage with its phase, revision, the pending proposal, the pull request address and the time a scheduled promotion is due.
 

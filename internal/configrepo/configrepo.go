@@ -1,12 +1,9 @@
-// Package configrepo is the repository ProaCD writes the configuration of applications to: its layout, and
-// the chart applications created in the interface start from.
+// Package configrepo is the repository ProaCD writes the values and versions of managed applications to.
 package configrepo
 
 import (
-	"embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -33,12 +30,8 @@ const (
 	ValuesFile  = "values.yaml"
 	ReleaseFile = "release.yaml"
 
-	chartVersion = "1.0.0"
-	markerText   = "# This repository is written by ProaCD.\nlayout: 1\n"
+	markerText = "# This repository is written by ProaCD.\nlayout: 1\n"
 )
-
-//go:embed chart/templates
-var chart embed.FS
 
 // ErrNotEmpty is returned for a repository that has files of its own.
 var ErrNotEmpty = errors.New("the repository is not empty: ProaCD only writes to a new repository, or to one it wrote before")
@@ -67,6 +60,14 @@ func AppOf(p string) string {
 		return ""
 	}
 	return path.Join(parts[:4]...)
+}
+
+// ReleaseOf is the folder of the application whose release.yaml of one environment p is, inside the project.
+func ReleaseOf(project, p string) (string, bool) {
+	clean := strings.TrimPrefix(path.Clean("/"+p), "/")
+	app := AppOf(clean)
+	ok := strings.HasPrefix(app, ProjectDir(project)+"/") && path.Base(clean) == ReleaseFile && path.Dir(path.Dir(clean)) == app
+	return app, ok
 }
 
 // CheckPath refuses a path of the configuration repository outside the folder of the project. Other
@@ -113,74 +114,54 @@ func Prepare(dir string) error {
 	return os.WriteFile(filepath.Join(dir, Marker), []byte(markerText), 0o644)
 }
 
-// App is an application that starts from the chart of ProaCD.
+// App is a new managed application: what is common to its environments, the version it starts with and what is
+// different in each one. The templates stay in the repository of the application.
 type App struct {
-	Name         string
-	Image        string
-	Tag          string
-	Port         int
-	Env          map[string]string
-	Environments []Environment
+	Name string
+	// Values are common to every environment.
+	Values map[string]any
+	Tag    string
+	// Templates is the commit of the templates every environment starts with.
+	Templates string
+	// Environments maps an environment to its own values, as YAML text.
+	Environments map[string]string
 }
 
-// Environment is what differs in one environment.
-type Environment struct {
-	Name     string
-	Replicas int
-	Domain   string
+// Release is the version an environment runs: this file is what a promotion copies.
+func Release(tag, templates string) ([]byte, error) {
+	return yaml.Marshal(map[string]any{"image": map[string]any{"tag": tag}, "templates": map[string]any{"revision": templates}})
 }
 
-// Write creates the folder of the application: a chart of its own, so the repository alone says what runs and
-// a new version of ProaCD changes nothing, and the files of each environment.
+// Write creates the folder of the application.
 func Write(root, project string, app App) error {
 	dir := filepath.Join(root, filepath.FromSlash(AppDir(project, app.Name)))
 	if _, err := os.Stat(dir); err == nil {
 		return fmt.Errorf("the folder %s already exists in the configuration repository", AppDir(project, app.Name))
 	}
-	if err := fs.WalkDir(chart, "chart", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := chart.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return writeFile(filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(p, "chart/"))), data)
-	}); err != nil {
+	common, err := yaml.Marshal(app.Values)
+	if err != nil {
 		return err
 	}
-
-	env := app.Env
-	if env == nil {
-		env = map[string]string{}
+	release, err := Release(app.Tag, app.Templates)
+	if err != nil {
+		return err
 	}
-	files := map[string]any{
-		"Chart.yaml": map[string]any{"apiVersion": "v2", "name": app.Name, "version": chartVersion, "description": "A web service, created with ProaCD"},
-		ValuesFile: map[string]any{
-			"image": map[string]any{"repository": app.Image}, "port": app.Port, "replicas": 1, "domain": "", "healthPath": "",
-			"env": env, "envFrom": []any{}, "resources": map[string]any{}, "imagePullSecrets": []any{},
-			"ingress": map[string]any{"className": "", "tlsSecret": "", "annotations": map[string]any{}},
-		},
+	files := map[string][]byte{ValuesFile: common}
+	for env, values := range app.Environments {
+		if strings.TrimSpace(values) == "" {
+			values = "{}\n"
+		}
+		files[path.Join(env, ValuesFile)] = []byte(strings.TrimRight(values, "\n") + "\n")
+		files[path.Join(env, ReleaseFile)] = release
 	}
-	for _, e := range app.Environments {
-		files[path.Join(e.Name, ValuesFile)] = map[string]any{"replicas": e.Replicas, "domain": e.Domain}
-		files[path.Join(e.Name, ReleaseFile)] = map[string]any{"image": map[string]any{"tag": app.Tag}}
-	}
-	for name, content := range files {
-		data, err := yaml.Marshal(content)
-		if err != nil {
+	for name, data := range files {
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
-		if err := writeFile(filepath.Join(dir, filepath.FromSlash(name)), data); err != nil {
+		if err := os.WriteFile(file, data, 0o644); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func writeFile(name string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(name, data, 0o644)
 }

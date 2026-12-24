@@ -14,11 +14,11 @@ export interface ImageForm {
 export const fromImage = (image: ImageUpdate): ImageForm => ({ image, username: '', password: '', removeCredential: false })
 
 const blank = (n: number): ImageForm => fromImage({
-  name: n === 0 ? 'app' : `app-${n + 1}`, repository: '', policy: { semver: '>=1.0.0' }, write: { file: 'image.yaml', key: 'image.tag', value: 'Tag' },
+  name: n === 0 ? 'app' : `app-${n + 1}`, repository: '', policy: { semver: '>=1.0.0' }, write: { key: 'image.tag', value: 'Tag' },
 })
 
 /** The images a pipeline watches, to start by itself when a new version is published. */
-export function ImagesField({ value, onChange, fileLayout }: { value: ImageForm[]; onChange: (v: ImageForm[]) => void; fileLayout: boolean }) {
+export function ImagesField({ value, onChange }: { value: ImageForm[]; onChange: (v: ImageForm[]) => void }) {
   const { t } = useTranslation()
   const set = (i: number, patch: Partial<ImageForm>) => onChange(value.map((f, j) => (j === i ? { ...f, ...patch } : f)))
   const setImage = (i: number, patch: Partial<ImageUpdate>) => set(i, { image: { ...value[i].image, ...patch } })
@@ -70,7 +70,6 @@ export function ImagesField({ value, onChange, fileLayout }: { value: ImageForm[
               </div>
               {text(t(`pipelines.images.${kind}Value`), img.policy[kind] ?? '', (v) => setImage(i, { policy: { [kind]: v } }), { required: true })}
             </div>
-            {!fileLayout && text(t('pipelines.images.file'), img.write.file ?? '', (file) => setImage(i, { write: { ...img.write, file } }), { required: true, placeholder: 'image.yaml' })}
             <div className="fields fields--2">
               {text(t('pipelines.images.key'), img.write.key, (key) => setImage(i, { write: { ...img.write, key } }), { required: true, placeholder: 'image.tag' })}
               <div className="field">

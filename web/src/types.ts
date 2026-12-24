@@ -25,7 +25,7 @@ export interface Application {
   metadata: Meta
   spec: {
     project: string
-    source: { repository?: string; builtin?: string; path?: string; targetRevision?: string; type?: 'Directory' | 'Helm' | 'Kustomize'; helm?: { releaseName?: string; valueFiles?: string[] } }
+    source: { repository?: string; builtin?: string; path?: string; targetRevision?: string; type?: 'Directory' | 'Helm' | 'Kustomize'; helm?: { releaseName?: string; valueFiles?: string[] }; /** Set on an application managed by ProaCD: where its values are. */ values?: { repository: string; path: string; targetRevision?: string; files: string[] } }
     /** The environment the application is deployed to; the destination is then the one of the environment. */
     environment?: string
     destination: { cluster: string; namespace?: string }
@@ -38,6 +38,8 @@ export interface Application {
     syncStatus?: string
     healthStatus?: string
     revision?: string
+    /** For a managed application, the commit of the templates that run. */
+    templatesRevision?: string
     /** The last syncs, oldest first: a rollback goes back to one of them. */
     history?: SyncRecord[]
     lastSyncedAt?: string
@@ -97,7 +99,7 @@ export interface RepositoryInput {
 export interface Stage {
   name: string
   environment: string
-  /** Where the stage keeps what is promoted: its folder, or its file with the File layout. */
+  /** The release.yaml of the application in this environment, in the configuration repository. */
   path?: string
   approval?: { required?: boolean; groups?: string[] }
   /** How long what is promoted must have been healthy in the previous stage, as a Go duration: "72h0m0s". */
@@ -122,8 +124,6 @@ export interface Pipeline {
     project: string
     repository?: string
     branch?: string
-    layout?: 'Directory' | 'File'
-    files?: string[]
     strategy?: 'Commit' | 'PullRequest'
     /** The Secret that holds the token of the Git host to open pull requests; the token itself is never sent. */
     pullRequest?: { secretRef?: { name: string } }
@@ -132,6 +132,8 @@ export interface Pipeline {
     /** Images watched in their registries, to start the pipeline by itself. */
     images?: ImageUpdate[]
     imageCheckInterval?: string
+    /** The templates of a managed application, followed to the first stage. */
+    templates?: { repository: string; path: string; branch?: string }
     stages: Stage[]
   }
   status?: { stages?: StageStatus[]; images?: ImageStatus[] }
@@ -143,7 +145,7 @@ export interface ImageUpdate {
   secretRef?: { name: string }
   plainHTTP?: boolean
   policy: { semver?: string; pattern?: string }
-  write: { file?: string; key: string; value?: 'Tag' | 'Image' | 'Digest' }
+  write: { key: string; value?: 'Tag' | 'Image' | 'Digest' }
 }
 
 export interface ImageStatus {
@@ -313,12 +315,18 @@ export interface ConfigRepositoryInput {
 export interface ServiceInput {
   name: string
   project: string
+  /** Where the templates of the application are. */
+  source: { repository: string; path?: string; branch?: string }
   image: string
   tag: string
-  port: number
-  env: Record<string, string>
-  environments: { environment: string; replicas: number; domain?: string }[]
+  /** Common to every environment, as YAML. */
+  values: string
+  /** In the order a version goes through them. */
+  environments: { environment: string; values: string }[]
   automated: boolean
+  /** Takes new images and commits of the templates to the first environment. */
+  follow: boolean
+  policy?: { semver?: string; pattern?: string }
 }
 
 /** The files of a managed application that can be edited. */

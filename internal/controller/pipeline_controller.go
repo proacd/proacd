@@ -164,24 +164,16 @@ func runningRevision(a gitopsv1alpha1.Application) string {
 	return a.Status.Revision
 }
 
-// pipelineApplications are the applications the stages are judged by. A pipeline of one service of the
-// configuration repository looks only at that service; any other looks at everything in the environments.
+// pipelineApplications are the applications the stages are judged by: those of the application the pipeline
+// promotes, whatever else shares its environments.
 func pipelineApplications(apps []gitopsv1alpha1.Application, repo *gitopsv1alpha1.Repository, stages []gitopsv1alpha1.Stage) []gitopsv1alpha1.Application {
-	if !configrepo.Is(repo) || len(stages) == 0 {
-		return apps
+	if len(stages) == 0 {
+		return nil
 	}
 	service := configrepo.AppOf(stages[0].Path)
-	for _, s := range stages[1:] {
-		if configrepo.AppOf(s.Path) != service {
-			return apps
-		}
-	}
-	if service == "" {
-		return apps
-	}
 	var out []gitopsv1alpha1.Application
 	for _, a := range apps {
-		if a.Spec.Source.Repository == repo.Name && path.Clean(a.Spec.Source.Path) == service {
+		if v := a.Spec.Source.Values; v != nil && v.Repository == repo.Name && path.Clean(v.Path) == service {
 			out = append(out, a)
 		}
 	}
@@ -264,7 +256,6 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 const (
 	forgeTimeout        = time.Minute
 	strategyPullRequest = "PullRequest"
-	layoutFile          = "File"
 )
 
 // pipelineRun holds what one reconciliation of a pipeline needs.
@@ -297,12 +288,6 @@ func (r *PipelineReconciler) clock() time.Time {
 
 func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1alpha1.Pipeline, consumed *[]string) ([]gitopsv1alpha1.StageStatus, *reasonError) {
 	spec := p.Spec
-
-	if spec.Layout != layoutFile {
-		if err := promotion.ValidatePatterns(spec.Files); err != nil {
-			return nil, fail("InvalidSpec", "%v", err)
-		}
-	}
 
 	if want := ProjectNamespace(spec.Project); p.Namespace != want {
 		return nil, fail("WrongNamespace", "a pipeline of project %q must live in the namespace %q, not in %q", spec.Project, want, p.Namespace)
@@ -402,6 +387,7 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 	}}
 
 	r.updateImages(run)
+	r.updateTemplates(run)
 
 	statuses := make([]gitopsv1alpha1.StageStatus, len(spec.Stages))
 	for i, stage := range spec.Stages {
@@ -548,16 +534,22 @@ func gitCommit(p *gitopsv1alpha1.Pipeline, from, to string, plan promotion.Plan,
 	return git.CommitOptions{BaseBranch: base, PushBranch: push, Message: msg}
 }
 
-// usableByPipeline says whether the pipeline may write to the repository. In the configuration repository it
-// keeps to the folder of its project.
+// usableByPipeline refuses what is not a promotion of an application managed by ProaCD: the repository is the
+// configuration repository, and every stage is the release.yaml of the same application of the project.
 func usableByPipeline(repo *gitopsv1alpha1.Repository, spec gitopsv1alpha1.PipelineSpec) *reasonError {
-	if repo.Spec.Type != "" && repo.Spec.Type != repoTypeGit {
-		return fail("UnsupportedRepository", "repository type %q is not supported yet", repo.Spec.Type)
+	if !configrepo.Is(repo) {
+		return fail("NotManaged", "pipelines promote applications managed by ProaCD: the repository must be the configuration repository")
 	}
+	service := ""
 	for _, s := range spec.Stages {
-		if err := configrepo.CheckPath(repo, spec.Project, s.Path); err != nil {
-			return fail("ProjectDenied", "stage %q: %v", s.Name, err)
+		app, ok := configrepo.ReleaseOf(spec.Project, s.Path)
+		if !ok {
+			return fail("ProjectDenied", "stage %q: the path must be the %s of an environment of an application of project %q", s.Name, configrepo.ReleaseFile, spec.Project)
 		}
+		if service != "" && app != service {
+			return fail("InvalidSpec", "every stage must be of the same application")
+		}
+		service = app
 	}
 	return nil
 }
@@ -568,22 +560,16 @@ func stagePath(root string, s gitopsv1alpha1.Stage) string {
 	return filepath.Join(root, filepath.Clean("/"+s.Path))
 }
 
-// compute plans what moves from stage i-1 to stage i: the files of its folder, or the whole file, by layout.
+// compute plans what moves from stage i-1 to stage i: the whole release file.
 func (run *pipelineRun) compute(root string, i int) (promotion.Plan, error) {
 	stages := run.p.Spec.Stages
-	if run.p.Spec.Layout == layoutFile {
-		return promotion.ComputeFile(stagePath(root, stages[i-1]), stagePath(root, stages[i]), path.Clean(stages[i].Path))
-	}
-	return promotion.Compute(stagePath(root, stages[i-1]), stagePath(root, stages[i]), run.p.Spec.Files)
+	return promotion.ComputeFile(stagePath(root, stages[i-1]), stagePath(root, stages[i]), path.Clean(stages[i].Path))
 }
 
 // apply writes what compute planned.
 func (run *pipelineRun) apply(root string, i int, id string) (promotion.Plan, error) {
 	stages := run.p.Spec.Stages
-	if run.p.Spec.Layout == layoutFile {
-		return promotion.ApplyFile(stagePath(root, stages[i-1]), stagePath(root, stages[i]), path.Clean(stages[i].Path), id)
-	}
-	return promotion.Apply(stagePath(root, stages[i-1]), stagePath(root, stages[i]), run.p.Spec.Files, id)
+	return promotion.ApplyFile(stagePath(root, stages[i-1]), stagePath(root, stages[i]), path.Clean(stages[i].Path), id)
 }
 
 // applicationsFor returns the applications that deploy to an environment.

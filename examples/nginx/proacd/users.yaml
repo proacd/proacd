@@ -19,4 +19,4 @@ metadata:
 spec:
   displayName: Rita Release
   email: rita@example.com
-  groups: [nginx-release]    # view and approve nginx-prod
+  groups: [nginx-release]    # view and sync nginx-prod

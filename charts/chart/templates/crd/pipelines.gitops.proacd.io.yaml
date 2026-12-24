@@ -47,14 +47,6 @@ spec:
                 description: branch is the branch of the repository that applications
                   track and that promotions change.
                 type: string
-              files:
-                description: |-
-                  files lists the files, relative to the path of each stage, that are copied from a stage to the next one when
-                  the layout is Directory. Patterns follow path.Match, for example "image.yaml" or "values/*.yaml".
-                  Anything else in a stage folder stays as it is, so each stage keeps its own settings. Not used with the File layout.
-                items:
-                  type: string
-                type: array
               imageCheckInterval:
                 description: imageCheckInterval is how often the registries are asked
                   for new versions. It is 2m when empty, and at least 1m.
@@ -118,11 +110,6 @@ spec:
                     write:
                       description: write says where the new version is written.
                       properties:
-                        file:
-                          description: |-
-                            file is relative to the path of the first stage. It is empty with the File layout, where the path of the
-                            stage is the file.
-                          type: string
                         key:
                           description: |-
                             key is the path of the value inside the YAML, for example image.tag or
@@ -152,17 +139,6 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
-              layout:
-                default: Directory
-                description: |-
-                  layout says how a stage keeps what is promoted. Directory: each stage has a folder, and the files listed in
-                  files are copied from the folder of a stage to the folder of the next (kustomize, plain manifests).
-                  File: each stage has one file, which is copied whole to the file of the next stage, for example
-                  values-dev.yaml to values-prod.yaml (Helm).
-                enum:
-                - Directory
-                - File
-                type: string
               paused:
                 description: |-
                   paused freezes the pipeline: nothing is promoted into any stage while it is true. Applications keep
@@ -195,7 +171,8 @@ spec:
                     type: object
                 type: object
               repository:
-                description: repository is the Repository where promotions are written.
+                description: repository is the configuration repository, where promotions
+                  are written.
                 minLength: 1
                 type: string
               stages:
@@ -227,8 +204,8 @@ spec:
                       type: string
                     path:
                       description: |-
-                        path says where this stage keeps what is promoted: its folder with the Directory layout, its file with
-                        the File layout. It is relative to the root of the repository.
+                        path is the release.yaml of the application in this environment, relative to the root of the configuration
+                        repository: projects/<project>/apps/<application>/<environment>/release.yaml.
                       minLength: 1
                       type: string
                     promoteAfter:
@@ -263,15 +240,32 @@ spec:
                 - PullRequest
                 - Commit
                 type: string
+              templates:
+                description: |-
+                  templates watches the templates of a managed application. A commit that changes their folder is written to
+                  the first stage, and then goes through the pipeline like a new image.
+                properties:
+                  branch:
+                    default: HEAD
+                    description: branch is the branch watched.
+                    type: string
+                  path:
+                    description: path is the folder of the templates inside it.
+                    minLength: 1
+                    type: string
+                  repository:
+                    description: repository is the Repository of the application.
+                    minLength: 1
+                    type: string
+                required:
+                - path
+                - repository
+                type: object
             required:
             - project
             - repository
             - stages
             type: object
-            x-kubernetes-validations:
-            - message: files is required unless the layout is File
-              rule: self.layout == 'File' || (has(self.files) && size(self.files)
-                > 0)
           status:
             description: status defines the observed state of Pipeline
             properties:
@@ -414,6 +408,27 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              templates:
+                description: templates is what is known about the watched folder of
+                  templates.
+                properties:
+                  checkedAt:
+                    description: checkedAt is the last time the repository was read.
+                    format: date-time
+                    type: string
+                  hash:
+                    description: hash identifies the content of the folder at that
+                      commit.
+                    type: string
+                  message:
+                    description: message says why the templates could not be read
+                      or written.
+                    type: string
+                  revision:
+                    description: revision is the last commit of the branch that changed
+                      the folder.
+                    type: string
+                type: object
             type: object
         required:
         - spec

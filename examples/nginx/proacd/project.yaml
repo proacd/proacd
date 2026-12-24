@@ -3,7 +3,7 @@ kind: Project
 metadata:
   name: nginx
 spec:
-  description: A plain nginx, promoted from dev to prod
+  description: A plain nginx in dev and prod
   display:
     icon: "🌐"
     color: "#2f7d6b"
@@ -20,5 +20,5 @@ spec:
       environments: [nginx-dev]
     - name: release-manager
       groups: [nginx-release]
-      permissions: [view, approve]
+      permissions: [view, sync]
       environments: [nginx-prod]

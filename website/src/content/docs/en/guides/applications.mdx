@@ -9,6 +9,10 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 An application deploys **one path of a repository** to a destination. ProaCD renders the path, compares the result with the cluster and, when the sync policy says so, applies the difference.
 
+## One application, several environments
+
+On **Applications**, each project lists its applications once, with their environments inside: the folders ProaCD manages in the configuration repository, and every other application on its own. Opening one shows the environments side by side, the promotion rules and the approval that is waiting, and the sections **Environments**, **Configuration** and **History**.
+
 ## How the path is rendered
 
 The renderer is detected from the files in the path, or set with `source.type`:
@@ -28,7 +32,7 @@ Either an **environment** (recommended), or a **cluster and namespace** written 
 <Tabs syncKey="mode">
 <TabItem label="UI">
 
-Open **Applications → New application** (administrators of the project).
+Open **Applications → New application** (administrators of the project). There are two ways: **From a repository**, described here, applies files you keep in Git; **Managed by ProaCD** takes the templates from your repository, keeps values and versions, and is the only one with promotion up to production (see [the managed repository](/en/guides/managed-repository/)).
 
 1. Choose the **project**, then the **repository** (the list shows what the project allows).
 2. Type the **path** and the **revision** (a branch, a tag or a commit; `HEAD` by default).

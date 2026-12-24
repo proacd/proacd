@@ -6,14 +6,13 @@ import { fromImage, ImagesField, type ImageForm } from './ImagesField'
 
 function Harness({ initial }: { initial: ImageForm[] }) {
   const [value, setValue] = useState(initial)
-  return <ImagesField value={value} onChange={setValue} fileLayout={false} />
+  return <ImagesField value={value} onChange={setValue} />
 }
 
 describe('ImagesField', () => {
-  it('asks for the file and the key of a new image', () => {
+  it('asks for the key of a new image in the release file', () => {
     render(<Harness initial={[]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Watch an image' }))
-    expect(screen.getByLabelText('File, in the folder of the first stage app')).toHaveValue('image.yaml')
     expect(screen.getByLabelText('Key in the YAML app')).toHaveValue('image.tag')
   })
 

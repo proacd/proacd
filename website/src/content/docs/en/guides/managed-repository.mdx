@@ -1,13 +1,13 @@
 ---
 title: Managed repository
-description: Connect an empty Git repository once and create web services from a form. ProaCD writes the files and the commits.
+description: Templates in the repository of the application, values and versions kept by ProaCD, and promotion up to production.
 sidebar:
   order: 6.5
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-You connect one empty Git repository. From then on you create and change web services in ProaCD, and it commits to that repository. Git is still the source of truth: you just do not have to organise it.
+You connect one empty Git repository. From then on you create and change applications in ProaCD, and it commits to that repository. Git is still the source of truth: you just do not have to organise it.
 
 ## Connect the repository
 
@@ -29,42 +29,65 @@ From the terminal, with the token in an environment variable so it does not appe
 PROA_GIT_TOKEN="$(cat token.txt)" proa config-repo connect https://gitlab.com/acme/proacd-config.git
 ```
 
-## Create a service
+## What an application needs
 
-The project needs at least one [environment](/en/guides/pipelines/). On **Applications**, press **New service** and give the image, version and port, the variables, and for each environment the replicas and the domain. ProaCD creates one application per environment, named `service-environment`.
+A folder in **its own repository**, `proacd/` by default, with templates in the syntax of Helm. No `Chart.yaml` is needed; a `values.yaml` there is optional and gives the defaults.
 
-```bash
-proa app create api --project shop --image ghcr.io/acme/api --tag 1.4.2 --environment shop-dev --environment shop-prod,replicas=4,domain=api.acme.com
+```yaml
+# proacd/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: { app: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app: {{ .Release.Name }} }
+    spec:
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
 ```
 
-Each environment needs its own cluster and namespace. Each service gets a Deployment, a Service and, when it has a domain, an Ingress.
+The team owns the templates, in its own Git. ProaCD owns the values and the versions, in the configuration repository.
 
-## Change it
+## Create the application
 
-On the page of the application, **Values** shows three texts: what is only of that environment, the version it runs, and what all environments share. Saving is a commit in your name. ProaCD renders the service first and refuses values that would break it.
+The project needs at least one [environment](/en/guides/pipelines/), must allow the repository of the application and, to follow new images, the image (`allowedImages`). On **Applications**, press **New application** and choose **Managed by ProaCD**: the repository, the folder, the image and the version to start with, the common values and what differs in each environment.
 
-## Promote between environments
+```bash
+proa app create api --project shop --repository shop-api \
+  --image ghcr.io/acme/api --tag 1.4.2 --values common.yaml \
+  --environment dev --environment prod --environment-values prod=prod.yaml
+```
 
-On the project, in **Pipelines**, create a pipeline, choose the configuration repository and the **service**. ProaCD proposes one stage per environment of the service; order them, and mark which need an approval. A promotion copies the version (`release.yaml`) of one environment to the next, with a commit, once the previous one is healthy. To start by itself, watch the image with the key `image.tag` (see [automatic image updates](/en/guides/image-updates/)).
+ProaCD creates one application per environment, named `name-environment`, and a pipeline between them in the order you gave. Nothing is written if the templates do not render in every environment. Each environment needs its own cluster and namespace.
 
-Only the version is promoted. A change to the common values reaches every environment at once, and whoever administers the project can also edit a version directly in **Values**, without an approval.
+## Versions and promotion
+
+A version is the **image tag together with the commit of the templates**. A new image in the registry, or a commit that changes the `proacd/` folder, goes to the first environment by itself (turn it off with `--no-follow`, or in the form). From there a promotion takes exactly that pair to the next environment, after the previous one is healthy and, by default, after someone approves it. Each environment keeps its own values.
+
+You change the rules (approval, waiting time) on the page of the application, in **Environments**.
+
+## Change the values
+
+In **Configuration → Values** there are three texts: what is only of that environment, the version it runs, and what all environments share. Saving is a commit in your name, refused when the templates would not render. Only who administers the project can do it, and a change to the common values reaches every environment at once, without approval. To go back to an earlier version, edit `image.tag` and `templates.revision`, or use **History**.
 
 ## What is written
 
 ```text
 proacd.yaml
 projects/shop/apps/api/
-  Chart.yaml
-  templates/
   values.yaml              common to all environments
-  shop-dev/values.yaml     only of shop-dev
-  shop-dev/release.yaml    the version of shop-dev
+  dev/values.yaml          only of dev
+  dev/release.yaml         the version of dev: image tag and commit of the templates
 ```
-
-Each service carries its own copy of the chart, so upgrading ProaCD never changes what is running. You may edit these files in Git too.
 
 A project can only use its own folder, `projects/<project>/`. Never put secrets in the values: they would be in Git. Use an [External Secret](/en/guides/secrets/).
 
 ## Not yet
 
-Using your own chart from these screens and creating the repository for you are not available yet.
+ProaCD does not create the configuration repository for you, and following templates does not work with pull requests.

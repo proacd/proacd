@@ -1,7 +1,6 @@
 package configrepo
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"sigs.k8s.io/yaml"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
-	"github.com/proacd/proacd/internal/render"
 )
 
 func TestPrepare(t *testing.T) {
@@ -67,34 +65,49 @@ func TestAppOf(t *testing.T) {
 	}
 }
 
-// What is written has to render: this is what the controller does with it.
-func TestWrittenApplicationRenders(t *testing.T) {
+// The folder holds values and the version only: the templates stay with the application.
+func TestWrite(t *testing.T) {
 	root := t.TempDir()
-	app := App{Name: "api", Image: "ghcr.io/acme/api", Tag: "1.4.2", Port: 8080, Env: map[string]string{"MODE": "on"},
-		Environments: []Environment{{Name: "dev", Replicas: 1}, {Name: "prod", Replicas: 4, Domain: "api.acme.com"}}}
+	sha := strings.Repeat("b", 40)
+	app := App{Name: "api", Values: map[string]any{"image": map[string]any{"repository": "nginx"}}, Tag: "1.4.2", Templates: sha,
+		Environments: map[string]string{"dev": "", "prod": "replicas: 4"}}
 	if err := Write(root, "shop", app); err != nil {
 		t.Fatal(err)
 	}
 	if err := Write(root, "shop", app); err == nil {
 		t.Fatal("an existing application must not be overwritten")
 	}
-	for env, want := range map[string]int{"dev": 2, "prod": 3} {
-		objs, err := render.Render(context.Background(), filepath.Join(root, AppDir("shop", "api")), render.Options{
-			Type: render.TypeHelm, Namespace: "shop", Helm: render.HelmOptions{ReleaseName: "api", ValueFiles: []string{env + "/" + ValuesFile, env + "/" + ReleaseFile}},
-		})
-		if err != nil || len(objs) != want {
-			t.Fatalf("%s: %d objects, %v", env, len(objs), err)
+	read := func(name string) map[string]any {
+		data, err := os.ReadFile(filepath.Join(root, AppDir("shop", "api"), name))
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, o := range objs {
-			if o.GetKind() != "Deployment" {
-				continue
-			}
-			out, _ := yaml.Marshal(o.Object)
-			for _, s := range []string{"image: ghcr.io/acme/api:1.4.2", "containerPort: 8080", "name: MODE", `value: "on"`} {
-				if !strings.Contains(string(out), s) {
-					t.Errorf("%s: missing %q in\n%s", env, s, out)
-				}
-			}
+		out := map[string]any{}
+		if err := yaml.Unmarshal(data, &out); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return out
+	}
+	if len(read("dev/"+ValuesFile)) != 0 || read("prod/" + ValuesFile)["replicas"] != float64(4) {
+		t.Error("each environment keeps its own values")
+	}
+	release := read("prod/" + ReleaseFile)
+	if release["image"].(map[string]any)["tag"] != "1.4.2" || release["templates"].(map[string]any)["revision"] != sha {
+		t.Errorf("release = %v", release)
+	}
+	if read(ValuesFile)["image"].(map[string]any)["repository"] != "nginx" {
+		t.Error("the image is common to every environment")
+	}
+}
+
+func TestReleaseOf(t *testing.T) {
+	if app, ok := ReleaseOf("shop", "/projects/shop/apps/api/dev/release.yaml"); !ok || app != "projects/shop/apps/api" {
+		t.Errorf("%q %v", app, ok)
+	}
+	for _, bad := range []string{"projects/other/apps/api/dev/release.yaml", "projects/shop/apps/api/dev/values.yaml",
+		"projects/shop/apps/api/release.yaml", "envs/dev", "projects/shop/apps/api/dev/x/release.yaml"} {
+		if _, ok := ReleaseOf("shop", bad); ok {
+			t.Errorf("%q is not the release of an environment", bad)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the nginx example on a throwaway kind cluster: builds ProaCD, deploys the hub,
 # optionally pushes the example repository to your GitLab project, and applies the
-# ProaCD resources so that you can watch a promotion become a merge request.
+# ProaCD resources so that you can watch a change in Git reach the cluster.
 #
 #   GITLAB_TOKEN=<token> hack/demo-kind.sh --repo https://gitlab.com/<you>/nginx-config.git
 #   hack/demo-kind.sh --delete
@@ -24,7 +24,7 @@ usage() {
 Usage: GITLAB_TOKEN=<token> $0 --repo <git url> [options]
        $0 --delete [--name <cluster>]
 
-  --repo URL        GitLab project to promote through, e.g. https://gitlab.com/you/nginx-config.git
+  --repo URL        GitLab project with the manifests, e.g. https://gitlab.com/you/nginx-config.git
   --api-url URL     Web address of a self-hosted GitLab, if different from the host of --repo
   --insecure        Skip TLS verification (self-signed certificates)
   --name NAME       kind cluster name (default: ${name})
@@ -33,7 +33,7 @@ Usage: GITLAB_TOKEN=<token> $0 --repo <git url> [options]
   --delete          Delete the kind cluster and its kubeconfig, then stop
 
 The token is read from GITLAB_TOKEN (or asked for, hidden). Use a project access token with
-the 'api' scope: it pushes branches and opens merge requests.
+read_repository, and write_repository to push the example.
 USAGE
 }
 
@@ -167,11 +167,11 @@ repo_yaml="${tmp}/repository.yaml"
   echo "    name: nginx-gitlab"
 } > "${repo_yaml}"
 # The repository and the project are shared by the whole hub, so they live in its namespace. What the
-# project holds (environments, applications, pipeline) lives in the namespace the hub makes for it.
+# project holds (environments and applications) lives in the namespace the hub makes for it.
 k -n proacd-system apply -f "${repo_yaml}"
 k -n proacd-system apply -f "${root}/examples/nginx/proacd/project.yaml"
 until k get namespace proj-nginx >/dev/null 2>&1; do sleep 1; done
-for f in environments applications pipeline; do
+for f in environments applications; do
   k apply -f "${root}/examples/nginx/proacd/${f}.yaml"
 done
 
@@ -189,7 +189,7 @@ until [[ "$(k -n proj-nginx get application nginx-dev nginx-prod -o jsonpath='{r
   fi
   sleep 5
 done
-k -n proacd-system get repository; k -n proj-nginx get application,pipeline
+k -n proacd-system get repository; k -n proj-nginx get application
 k get pods -n nginx-dev -n nginx-prod 2>/dev/null || true
 
 cat <<DONE
@@ -199,17 +199,10 @@ Ready. Both environments run nginx from ${repo}.
 Use this cluster (your own kubectl context is untouched):
   export KUBECONFIG=${kubeconfig}
 
-Now promote a change:
-  1. In your project, edit envs/dev/image.yaml (nginx:1.27.0 -> nginx:1.27.1) and push to main.
-  2. Git is checked every 3 minutes. Watch the pipeline stop at the approval of prod:
-       kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].phase}{"\n"}{.status.stages[1].proposal}{"\n"}'
-  3. Approve it. The demo has no identity provider, and the hub's admission policy rejects approvals
-     written by hand, so act as the hub's service account (the API does this for an authorized person):
-       kubectl -n proj-nginx annotate pipeline nginx approve.gitops.proacd.io/prod=<proposal> \\
-         --as=system:serviceaccount:proacd-system:proacd-controller-manager
-  4. The merge request address appears at:
-       kubectl -n proj-nginx get pipeline nginx -o jsonpath='{.status.stages[1].pullRequest}{"\n"}'
-     Merge it in GitLab and nginx-prod rolls out the new image.
+Now change something:
+  In your project, edit envs/dev/image.yaml (nginx:1.27.0 -> nginx:1.27.1) and push to main.
+  Git is checked every 3 minutes; then nginx-dev rolls out the new image:
+    kubectl -n proj-nginx get application nginx-dev
 
 The UI (the hub signs in the User resources by default; leave this running):
   kubectl -n proacd-system port-forward svc/proacd-hub 8082:8082

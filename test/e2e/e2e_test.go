@@ -186,10 +186,9 @@ metadata: {name: e2e-approval, namespace: default}
 spec:
   project: p
   repository: r
-  files: [image.yaml]
   stages:
-  - {name: dev, environment: e1, path: envs/dev}
-  - {name: prod, environment: e2, path: envs/prod}
+  - {name: dev, environment: e1, path: projects/p/apps/a/dev/release.yaml}
+  - {name: prod, environment: e2, path: projects/p/apps/a/prod/release.yaml}
 `)
 			_, err := utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred())

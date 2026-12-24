@@ -180,3 +180,33 @@ data:
 		t.Fatalf("the chart did not see the cluster: %v", data)
 	}
 }
+
+func TestTemplatesWithoutAChart(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "values.yaml", "replicas: 1\ngreeting: hello\n")
+	write(t, dir, "_helpers.tpl", "{{- define \"name\" -}}{{ .Release.Name }}-cm{{- end -}}\n")
+	write(t, dir, "cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ include \"name\" . }}\ndata:\n  greeting: {{ .Values.greeting }}\n  replicas: \"{{ .Values.replicas }}\"\n  tag: \"{{ .Values.image.tag }}\"\n")
+	write(t, dir, "notes.md", "not a template")
+
+	objs, err := Templates(context.Background(), dir, "api", map[string]any{"replicas": 3, "image": map[string]any{"tag": "1.2.0"}}, Options{Namespace: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(objs) != 1 || objs[0].GetName() != "api-cm" {
+		t.Fatalf("objects = %v", objs)
+	}
+	data, _, _ := unstructured.NestedStringMap(objs[0].Object, "data")
+	if data["greeting"] != "hello" || data["replicas"] != "3" || data["tag"] != "1.2.0" {
+		t.Errorf("the values given must win over the defaults of the folder, got %v", data)
+	}
+
+	if _, err := Templates(context.Background(), t.TempDir(), "api", nil, Options{}); err == nil {
+		t.Error("a folder with no template must be refused")
+	}
+	if err := os.Symlink("/etc/hosts", filepath.Join(dir, "link.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Templates(context.Background(), dir, "api", nil, Options{}); err == nil {
+		t.Error("a link must be refused")
+	}
+}

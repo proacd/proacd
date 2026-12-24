@@ -9,6 +9,10 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 Uma aplicação implanta **um caminho de um repositório** em um destino. O ProaCD renderiza o caminho, compara o resultado com o cluster e, quando a política de sincronização manda, aplica a diferença.
 
+## Uma aplicação, vários ambientes
+
+Em **Aplicações**, cada projeto lista suas aplicações uma vez só, com os ambientes dentro: as pastas que o ProaCD gerencia no repositório de configuração e cada uma das outras aplicações. Ao abrir uma, você vê os ambientes lado a lado, as regras de promoção e a aprovação pendente, e as seções **Ambientes**, **Configuração** e **Histórico**.
+
 ## Como o caminho é renderizado
 
 O renderizador é detectado pelos arquivos do caminho, ou definido com `source.type`:
@@ -28,7 +32,7 @@ Um **ambiente** (recomendado), ou um **cluster e um namespace** escritos à mão
 <Tabs syncKey="mode">
 <TabItem label="Interface">
 
-Abra **Applications → New application** (administradores do projeto).
+Abra **Applications → New application** (administradores do projeto). Há dois caminhos: **A partir de um repositório**, descrito aqui, aplica arquivos que você mantém no Git; **Gerenciada pelo ProaCD** usa os templates do seu repositório, guarda valores e versões, e é o caminho com promoção até produção (veja [o repositório gerenciado](/pt-br/guides/managed-repository/)).
 
 1. Escolha o **projeto** e depois o **repositório** (a lista mostra o que o projeto permite).
 2. Digite o **caminho** e a **revisão** (um branch, uma tag ou um commit; `HEAD` por padrão).

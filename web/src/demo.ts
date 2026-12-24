@@ -63,28 +63,59 @@ const manyApps = Array.from({ length: 22 }, (_, i) => {
 })
 applications.push(...manyApps)
 
-// One service created by form, in the repository ProaCD writes.
+/** Makes an application one that ProaCD manages: templates from its repository, values from the configuration one. */
+const manage = (a: Application, project: string, name: string, environment: string) => {
+  const path = `projects/${project}/apps/${name}`
+  a.spec.environment = environment
+  a.spec.source = {
+    repository: 'shop-config', path: 'proacd', targetRevision: 'main', helm: { releaseName: name },
+    values: { repository: 'proacd-config', path, files: ['values.yaml', `${environment}/values.yaml`, `${environment}/release.yaml`] },
+  }
+  a.status = { ...a.status, templatesRevision: '9c1a7e2b5d0f4a86b3c1d9e7f2a4b6c8d0e1f3a5' }
+}
+
+// The web of the shop runs in the three environments its pipeline promotes through.
+for (const [name, environment] of [['shop-web', 'shop-dev'], ['shop-web-stg', 'shop-stg'], ['shop-web-prod', 'shop-prod']]) {
+  manage(applications.find((a) => a.metadata.name === name)!, 'shop', 'web', environment)
+}
+
+// Another one, with two environments.
 for (const [env, cluster] of [['shop-dev', 'in-cluster'], ['shop-prod', 'eu-west']]) {
   const service = app(`checkout-${env}`, 'shop', cluster, env, 'projects/shop/apps/checkout', 'Synced', 'Healthy', '4f6b63d', 500)
-  service.spec.environment = env
-  service.spec.source = { ...service.spec.source, repository: 'proacd-config', helm: { releaseName: 'checkout', valueFiles: [`${env}/values.yaml`, `${env}/release.yaml`] } }
+  manage(service, 'shop', 'checkout', env)
   applications.push(service)
 }
 
+const release = (project: string, name: string, env: string) => `projects/${project}/apps/${name}/${env}/release.yaml`
+
 const pipelines: Pipeline[] = [
   {
-    metadata: inProject('shop', 'shop'),
+    metadata: inProject('shop', 'checkout'),
     spec: {
-      project: 'shop',
-      repository: 'shop-config',
-      branch: 'main',
-      strategy: 'Commit',
-      files: ['image.yaml'],
-      images: [{ name: 'web', repository: 'ghcr.io/acme/shop-web', policy: { semver: '>=1.0.0' }, write: { file: 'image.yaml', key: 'image.tag' } }],
+      project: 'shop', repository: 'proacd-config', branch: 'main', strategy: 'Commit',
+      templates: { repository: 'shop-config', path: 'proacd', branch: 'main' },
+      images: [{ name: 'checkout', repository: 'ghcr.io/acme/checkout', policy: { semver: '>=0.0.0' }, write: { key: 'image.tag' } }],
       stages: [
-        { name: 'dev', environment: 'shop-dev', path: 'envs/dev' },
-        { name: 'stg', environment: 'shop-stg', path: 'envs/stg' },
-        { name: 'prod', environment: 'shop-prod', path: 'envs/prod', approval: { required: true, groups: ['shop-release'] } },
+        { name: 'shop-dev', environment: 'shop-dev', path: release('shop', 'checkout', 'shop-dev') },
+        { name: 'shop-prod', environment: 'shop-prod', path: release('shop', 'checkout', 'shop-prod'), approval: { required: true } },
+      ],
+    },
+    status: {
+      stages: [
+        { name: 'shop-dev', phase: 'Healthy', revision: sha('4f6b63d') },
+        { name: 'shop-prod', phase: 'WaitingApproval', revision: sha('4f6b63d'), proposal: '5b1f0c9d2a7e', message: '1 file(s) differ from stage "shop-dev" (release.yaml)' },
+      ],
+    },
+  },
+  {
+    metadata: inProject('shop', 'web'),
+    spec: {
+      project: 'shop', repository: 'proacd-config', branch: 'main', strategy: 'Commit',
+      images: [{ name: 'web', repository: 'ghcr.io/acme/shop-web', policy: { semver: '>=1.0.0' }, write: { key: 'image.tag' } }],
+      stages: [
+        { name: 'dev', environment: 'shop-dev', path: release('shop', 'web', 'shop-dev') },
+        { name: 'stg', environment: 'shop-stg', path: release('shop', 'web', 'shop-stg') },
+        { name: 'prod', environment: 'shop-prod', path: release('shop', 'web', 'shop-prod'), approval: { required: true, groups: ['shop-release'] } },
       ],
     },
     status: {
@@ -93,7 +124,7 @@ const pipelines: Pipeline[] = [
         { name: 'stg', phase: 'Healthy', revision: sha('4f6b63d') },
         {
           name: 'prod', phase: 'WaitingApproval', revision: sha('a91c0e2'), proposal: '27cb2d14279a',
-          message: '2 file(s) differ from stage "stg" (image.yaml, flags.yaml). Approve it with: proa pipeline approve shop prod',
+          message: '1 file(s) differ from stage "stg" (release.yaml). Approve it with: proa pipeline approve web prod',
         },
       ],
     },
@@ -101,10 +132,10 @@ const pipelines: Pipeline[] = [
   {
     metadata: inProject('payments', 'payments'),
     spec: {
-      project: 'payments',
+      project: 'payments', repository: 'proacd-config',
       stages: [
-        { name: 'dev', environment: 'payments-dev' },
-        { name: 'prod', environment: 'payments', approval: { required: true } },
+        { name: 'dev', environment: 'payments-dev', path: release('payments', 'gateway', 'payments-dev') },
+        { name: 'prod', environment: 'payments', path: release('payments', 'gateway', 'payments'), approval: { required: true } },
       ],
     },
     status: {
@@ -120,8 +151,8 @@ const pipelines: Pipeline[] = [
   {
     metadata: inProject('nginx', 'nginx'),
     spec: {
-      project: 'nginx',
-      stages: [{ name: 'dev', environment: 'nginx-dev' }, { name: 'prod', environment: 'nginx-prod' }],
+      project: 'nginx', repository: 'proacd-config',
+      stages: [{ name: 'dev', environment: 'nginx-dev', path: release('nginx', 'nginx', 'nginx-dev') }, { name: 'prod', environment: 'nginx-prod', path: release('nginx', 'nginx', 'nginx-prod') }],
     },
     status: {
       stages: [
@@ -133,11 +164,11 @@ const pipelines: Pipeline[] = [
   {
     metadata: inProject('nginx', 'nginx-site'),
     spec: {
-      project: 'nginx',
+      project: 'nginx', repository: 'proacd-config',
       stages: [
-        { name: 'dev', environment: 'nginx-dev' },
-        { name: 'stg', environment: 'nginx-stg', approval: { required: true } },
-        { name: 'prod', environment: 'nginx-prod', promoteAfter: '72h0m0s' },
+        { name: 'dev', environment: 'nginx-dev', path: release('nginx', 'site', 'nginx-dev') },
+        { name: 'stg', environment: 'nginx-stg', path: release('nginx', 'site', 'nginx-stg'), approval: { required: true } },
+        { name: 'prod', environment: 'nginx-prod', path: release('nginx', 'site', 'nginx-prod'), promoteAfter: '72h0m0s' },
       ],
     },
     status: {
@@ -282,8 +313,8 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   const valuesOf = /\/applications\/([^/]+)\/values$/.exec(path)
   if (method === 'GET' && valuesOf) {
     return {
-      common: 'image:\n  repository: ghcr.io/acme/web\nport: 8080\nenv:\n  LOG_LEVEL: info\n', environment: 'replicas: 3\ndomain: web.acme.dev\n',
-      release: 'image:\n  tag: 2.14.1\n', revision: 'demo',
+      common: 'image:\n  repository: ghcr.io/acme/checkout\nport: 8080\nenv:\n  LOG_LEVEL: info\n', environment: 'replicas: 3\nhost: checkout.acme.dev\n',
+      release: 'image:\n  tag: 2.14.1\ntemplates:\n  revision: 9c1a7e2b5d0f4a86b3c1d9e7f2a4b6c8d0e1f3a5\n', revision: 'demo',
     }
   }
   if (path === '/api/v1/config-repository' && method === 'GET') {

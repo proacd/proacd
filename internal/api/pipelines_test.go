@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/configrepo"
 )
 
 const (
@@ -68,12 +69,27 @@ func TestEnvironmentsAreManagedByProjectAdministrators(t *testing.T) {
 	}
 }
 
+func release(name string) string { return "projects/shop/apps/api/" + name + "/release.yaml" }
+
 func stage(name, env string) map[string]any {
-	return map[string]any{"name": name, "environment": env, "path": "envs/" + name}
+	return map[string]any{"name": name, "environment": env, "path": release(name)}
+}
+
+// managedConfig makes the repository of the shop the one ProaCD writes configuration to.
+func managedConfig(t *testing.T, h *hub) {
+	t.Helper()
+	var repo gitopsv1alpha1.Repository
+	if err := h.c.Get(t.Context(), types.NamespacedName{Namespace: hubNS, Name: "shop-config"}, &repo); err != nil {
+		t.Fatal(err)
+	}
+	repo.Annotations = map[string]string{configrepo.Annotation: "true"}
+	if err := h.c.Update(t.Context(), &repo); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func pipelineSpec(stages ...map[string]any) map[string]any {
-	return map[string]any{"project": "shop", "repository": "shop-config", "branch": "main", "files": []string{"image.yaml"}, "stages": stages}
+	return map[string]any{"project": "shop", "repository": "shop-config", "branch": "main", "stages": stages}
 }
 
 // wait gives a stage a promoteAfter time.
@@ -84,6 +100,7 @@ func wait(stage map[string]any, d string) map[string]any {
 
 func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 	h := newHub(t)
+	managedConfig(t, h)
 	pam, dana := h.as(t, "pam"), h.as(t, "dana")
 	for _, n := range []string{"dev", "stg"} {
 		if code, out := h.do(t, "POST", envs, pam, map[string]any{"name": "shop-" + n + "-env", "spec": envSpec("shop", "dev", "shop")}); code != http.StatusCreated {
@@ -108,9 +125,6 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 	for name, spec := range map[string]map[string]any{
 		"a repository the project does not allow": mut(func(s map[string]any) { s["repository"] = "other-config" }),
 		"a repository that does not exist":        mut(func(s map[string]any) { s["repository"] = "ghost" }),
-		"no files":                                mut(func(s map[string]any) { s["files"] = []string{" "} }),
-		"a file outside":                          mut(func(s map[string]any) { s["files"] = []string{"../x"} }),
-		"a bad pattern":                           mut(func(s map[string]any) { s["files"] = []string{"[a"} }),
 		"a bad strategy":                          mut(func(s map[string]any) { s["strategy"] = "Merge" }),
 		"no stages":                               mut(func(s map[string]any) { s["stages"] = []map[string]any{} }),
 		"a repeated stage":                        pipelineSpec(stage("dev", "shop-dev-env"), stage("dev", "shop-stg-env")),
@@ -121,34 +135,17 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 		"no path":                                 pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env"}),
 		"a path outside":                          pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env", "path": "../x"}),
 		"an absolute path":                        pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env", "path": "/etc"}),
-		"two stages on one path":                  pipelineSpec(stage("dev", "shop-dev-env"), map[string]any{"name": "stg", "environment": "shop-stg-env", "path": "envs//dev/"}),
+		"two stages on one path":                  pipelineSpec(stage("dev", "shop-dev-env"), map[string]any{"name": "stg", "environment": "shop-stg-env", "path": "projects/shop/apps/api//dev/release.yaml"}),
 		"a wait on the first stage":               pipelineSpec(wait(stage("dev", "shop-dev-env"), "72h")),
 		"a negative wait":                         pipelineSpec(stage("dev", "shop-dev-env"), wait(stage("stg", "shop-stg-env"), "-1h")),
-		"a bad layout":                            mut(func(s map[string]any) { s["layout"] = "Tree" }),
+		"not a release file":                      pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env", "path": "envs/dev"}),
+		"a release of another project":            pipelineSpec(map[string]any{"name": "dev", "environment": "shop-dev-env", "path": "projects/secret/apps/api/dev/release.yaml"}),
+		"two applications":                        pipelineSpec(stage("dev", "shop-dev-env"), map[string]any{"name": "stg", "environment": "shop-stg-env", "path": "projects/shop/apps/web/stg/release.yaml"}),
 	} {
 		if code, out := h.do(t, "POST", pipelines, pam, map[string]any{"name": "bad", "spec": spec}); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %v", name, code, out)
 		}
 	}
-
-	// With the File layout there are no patterns: each stage names its file, and the files list is dropped.
-	fileLayout := mut(func(s map[string]any) {
-		s["layout"] = "File"
-		s["files"] = []string{}
-		s["stages"] = []map[string]any{
-			{"name": "dev", "environment": "shop-dev-env", "path": "charts/app/values-dev.yaml"},
-			{"name": "stg", "environment": "shop-stg-env", "path": "charts/app/values-stg.yaml"},
-		}
-	})
-	if code, out := h.do(t, "POST", pipelines, pam, map[string]any{"name": "helm", "spec": fileLayout}); code != http.StatusCreated {
-		t.Fatalf("File layout: %d %v", code, out)
-	}
-	var helm gitopsv1alpha1.Pipeline
-	_ = h.c.Get(t.Context(), types.NamespacedName{Namespace: shopNS, Name: "helm"}, &helm)
-	if helm.Spec.Layout != "File" || len(helm.Spec.Files) != 0 || helm.Spec.Stages[1].Path != "charts/app/values-stg.yaml" {
-		t.Errorf("helm = %+v", helm.Spec)
-	}
-	h.do(t, "DELETE", pipelines+"/helm", pam, nil)
 
 	// An environment of another project is refused.
 	foreign := &gitopsv1alpha1.Environment{ObjectMeta: metav1.ObjectMeta{Name: "foreign", Namespace: shopNS}, Spec: gitopsv1alpha1.EnvironmentSpec{Project: "secret", Cluster: "dev"}}
@@ -164,7 +161,7 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 		s["strategy"] = "PullRequest"
 		s["stages"] = []map[string]any{
 			stage("dev", "shop-dev-env"),
-			{"name": "stg", "environment": "shop-stg-env", "path": "envs/stg", "approval": map[string]any{"required": true, "groups": []string{" shop-admins ", "shop-admins", ""}}},
+			{"name": "stg", "environment": "shop-stg-env", "path": release("stg"), "approval": map[string]any{"required": true, "groups": []string{" shop-admins ", "shop-admins", ""}}},
 		}
 	})
 	if code, out := h.do(t, "PUT", pipelines+"/shop", pam, map[string]any{"spec": spec}); code != http.StatusOK {
@@ -197,6 +194,7 @@ func TestPipelinesAreManagedByProjectAdministrators(t *testing.T) {
 
 func TestPipelineKeepsTheTokenOfTheGitHostInASecret(t *testing.T) {
 	h := newHub(t)
+	managedConfig(t, h)
 	pam, dana := h.as(t, "pam"), h.as(t, "dana")
 	for _, n := range []string{"dev", "stg"} {
 		if code, out := h.do(t, "POST", envs, pam, map[string]any{"name": "shop-" + n + "-env", "spec": envSpec("shop", "dev", "shop")}); code != http.StatusCreated {

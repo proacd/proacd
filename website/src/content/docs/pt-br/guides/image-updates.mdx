@@ -17,7 +17,7 @@ O Git continua sendo a fonte da verdade: nada muda no cluster por fora dele, e `
 
 ## Antes de começar
 
-- Um pipeline cuja primeira etapa guarda a versão da imagem em um arquivo, como `image.yaml`.
+- Um pipeline de uma aplicação [gerenciada pelo ProaCD](/pt-br/guides/managed-repository/). A versão vai para o `release.yaml` da primeira etapa. Uma aplicação criada para acompanhar versões novas já tem isso configurado.
 - O projeto precisa **permitir a imagem**. Quem adiciona é um administrador do hub, porque isso decide quais registries o hub acessa. Até lá, nada é permitido.
 
 <Tabs syncKey="mode">
@@ -55,7 +55,7 @@ Um `*` no final vale por qualquer coisa depois dele, e exige o registry escrito 
 1. Abra o pipeline (**Pipelines → editar**) e, em **Atualização de imagens**, clique em **Monitorar uma imagem**.
 2. Informe um **nome** e a **imagem sem a tag**, como `ghcr.io/acme/api`.
 3. Para um registry privado, digite o **usuário** e a **senha ou token**.
-4. Escolha **quais tags** são aceitas e onde a versão é gravada: o **arquivo** na pasta da primeira etapa e a **chave** dentro dele.
+4. Escolha **quais tags** são aceitas e a **chave** do `release.yaml` que recebe a versão, normalmente `image.tag`.
 5. Salve. O registry é consultado na hora, e o card do pipeline mostra a versão que está no Git.
 
 </Steps>
@@ -73,8 +73,7 @@ metadata:
   namespace: proj-shop
 spec:
   project: shop
-  repository: shop-config
-  files: [image.yaml]
+  repository: proacd-config
   imageCheckInterval: 2m            # padrão 2m, mínimo 1m
   images:
     - name: api
@@ -83,18 +82,15 @@ spec:
       policy:
         semver: ">=1.0.0 <2.0.0"
       write:
-        file: image.yaml            # dentro da pasta da primeira etapa
         key: image.tag
         value: Tag
   stages:
-    - {name: dev, environment: dev, path: charts/api/envs/dev}
-    - {name: prod, environment: prod, path: charts/api/envs/prod, approval: {required: true}}
+    - {name: dev, environment: dev, path: projects/shop/apps/api/dev/release.yaml}
+    - {name: prod, environment: prod, path: projects/shop/apps/api/prod/release.yaml, approval: {required: true}}
 ```
 
 </TabItem>
 </Tabs>
-
-No layout `File` não existe `file`: o caminho da primeira etapa já é o arquivo.
 
 ## Registries privados
 
@@ -156,48 +152,24 @@ policy:
 
 `key` é o caminho dentro do YAML. Só esse valor muda: comentários e formatação ficam.
 
-<Tabs syncKey="renderer">
-<TabItem label="Kustomize">
+A versão é gravada no `release.yaml` da primeira etapa, e os templates a usam:
 
 ```yaml
-# envs/dev/image.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: api
-spec:
-  template:
-    spec:
-      containers:
-        - name: api
-          image: ghcr.io/acme/api:1.4.2
-```
-
-```yaml
-write:
-  file: image.yaml
-  key: spec.template.spec.containers[name=api].image
-  value: Image
-```
-
-</TabItem>
-<TabItem label="Helm">
-
-```yaml
-# envs/dev/image.yaml
+# projects/shop/apps/api/dev/release.yaml
 image:
   tag: "1.4.2"
 ```
 
 ```yaml
+# proacd/deployment.yaml, no repositório da aplicação
+image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+```
+
+```yaml
 write:
-  file: image.yaml
   key: image.tag
   value: Tag
 ```
-
-</TabItem>
-</Tabs>
 
 ## Como se comporta
 
@@ -228,7 +200,7 @@ proa pipeline get api
 | `listing the tags of …: … 401` or `403` | Confira usuário e token, e se o token pode ler aquele repositório |
 | `the Secret has no credential for …` | O `--docker-server` do Secret precisa ser o registry da imagem |
 | `no tag of … matches the policy` | Compare a faixa ou o padrão com as tags do registry |
-| `… in envs/dev/image.yaml: the key was not found` | Confira `write.file` e `write.key`; a chave precisa já existir |
+| `… in projects/shop/apps/api/dev/release.yaml: the key was not found` | Confira `write.key`; a chave precisa já existir |
 | `… was written before and Git was changed since` | Alguém reverteu; publique uma tag mais nova ou edite o Git |
 
 Para um registry de teste sem TLS, defina `plainHTTP: true` na imagem. A credencial trafega em texto puro, então nunca use com uma credencial de verdade.

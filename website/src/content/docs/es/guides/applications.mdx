@@ -9,6 +9,10 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 Una aplicación despliega **una ruta de un repositorio** en un destino. ProaCD renderiza la ruta, compara el resultado con el clúster y, cuando la política de sincronización lo indica, aplica la diferencia.
 
+## Una aplicación, varios entornos
+
+En **Aplicaciones**, cada proyecto muestra sus aplicaciones una sola vez, con los entornos dentro: las carpetas que ProaCD gestiona en el repositorio de configuración y cada una de las demás aplicaciones. Al abrir una, ves los entornos uno al lado del otro, las reglas de promoción y la aprobación pendiente, y las secciones **Entornos**, **Configuración** e **Historial**.
+
 ## Cómo se renderiza la ruta
 
 El renderizador se detecta por los archivos de la ruta, o se define con `source.type`:
@@ -28,7 +32,7 @@ Un **entorno** (recomendado), o un **clúster y un namespace** escritos a mano. 
 <Tabs syncKey="mode">
 <TabItem label="Interfaz">
 
-Abre **Applications → New application** (administradores del proyecto).
+Abre **Applications → New application** (administradores del proyecto). Hay dos caminos: **Desde un repositorio**, descrito aquí, aplica archivos que tú mantienes en Git; **Gestionada por ProaCD** usa las plantillas de tu repositorio, guarda valores y versiones, y es el camino con promoción hasta producción (ver [el repositorio gestionado](/es/guides/managed-repository/)).
 
 1. Elige el **proyecto** y luego el **repositorio** (la lista muestra lo que el proyecto permite).
 2. Escribe la **ruta** y la **revisión** (una rama, una etiqueta o un commit; `HEAD` por defecto).

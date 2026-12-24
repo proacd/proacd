@@ -131,11 +131,9 @@ var _ = Describe("Pipeline Controller", func() {
 		e := &env{id: fmt.Sprintf("pl%d", counter)}
 		e.git = &fakePromoter{
 			fakeFetcher: fakeFetcher{sha: "sha-1", files: map[string]string{
-				"envs/dev/image.yaml":  image("v2"),
-				"envs/dev/extra.yaml":  "ignored: true\n",
-				"envs/stg/image.yaml":  image("v1"),
-				"envs/stg/extra.yaml":  "replicas: 3\n",
-				"envs/prod/image.yaml": image("v1"),
+				releaseOf(e.id, "dev"):  image("v2"),
+				releaseOf(e.id, "stg"):  image("v1"),
+				releaseOf(e.id, "prod"): image("v1"),
 			}},
 			branches: map[string]bool{},
 		}
@@ -146,7 +144,7 @@ var _ = Describe("Pipeline Controller", func() {
 		}
 		Expect(EnsureProjectNamespace(ctx, k8sClient, e.id)).To(Succeed())
 		create(&gitopsv1alpha1.Repository{
-			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: e.id, Namespace: "default", Annotations: map[string]string{configrepo.Annotation: "true"}},
 			Spec:       gitopsv1alpha1.RepositorySpec{URL: "https://example.com/r.git"},
 		})
 		for _, stage := range []string{"dev", "stg", "prod"} {
@@ -166,7 +164,7 @@ var _ = Describe("Pipeline Controller", func() {
 			ObjectMeta: metav1.ObjectMeta{Name: e.id + "-" + stage, Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.ApplicationSpec{
 				Project:     e.id,
-				Source:      gitopsv1alpha1.ApplicationSource{Repository: e.id},
+				Source:      managedSourceOf(e.id, "api"),
 				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "c", Namespace: e.id + "-" + stage},
 			},
 		}
@@ -188,11 +186,10 @@ var _ = Describe("Pipeline Controller", func() {
 			Spec: gitopsv1alpha1.PipelineSpec{
 				Project:    e.id,
 				Repository: e.id,
-				Files:      []string{"image.yaml"},
 				Stages: []gitopsv1alpha1.Stage{
-					{Name: "dev", Environment: e.id + "-dev", Path: "envs/dev", RequireHealthy: true},
-					{Name: "stg", Environment: e.id + "-stg", Path: "envs/stg", RequireHealthy: true},
-					{Name: "prod", Environment: e.id + "-prod", Path: "envs/prod", RequireHealthy: true},
+					{Name: "dev", Environment: e.id + "-dev", Path: releaseOf(e.id, "dev"), RequireHealthy: true},
+					{Name: "stg", Environment: e.id + "-stg", Path: releaseOf(e.id, "stg"), RequireHealthy: true},
+					{Name: "prod", Environment: e.id + "-prod", Path: releaseOf(e.id, "prod"), RequireHealthy: true},
 				},
 			},
 		}
@@ -227,7 +224,7 @@ var _ = Describe("Pipeline Controller", func() {
 		return gitopsv1alpha1.StageStatus{}
 	}
 
-	It("promotes the selected files to the next stage once the previous one is healthy", func() {
+	It("copies the release of a stage to the next one once the previous one is healthy", func() {
 		e := setup()
 		healthyAll(e, "sha-1")
 		pipeline(e, nil)
@@ -238,45 +235,20 @@ var _ = Describe("Pipeline Controller", func() {
 		Expect(e.git.pushes[0].BaseBranch).To(Equal("main"))
 		Expect(e.git.pushes[0].PushBranch).To(Equal("main"))
 		Expect(e.git.pushes[0].Message).To(ContainSubstring("Promote " + e.id + " from dev to stg"))
-		Expect(e.git.result["envs/stg/image.yaml"]).To(Equal(image("v2")))
-		Expect(e.git.result["envs/stg/extra.yaml"]).To(Equal("replicas: 3\n"), "files outside the pattern must stay")
+		Expect(e.git.result[releaseOf(e.id, "stg")]).To(Equal(image("v2")))
 
 		Expect(stage(p, "dev").Phase).To(Equal(PhaseHealthy))
 		stg := stage(p, "stg")
 		Expect(stg.Phase).To(Equal(PhasePromoting))
-		Expect(stg.Message).To(ContainSubstring("Promoted image.yaml from stage \"dev\""))
+		Expect(stg.Message).To(ContainSubstring("Promoted " + releaseOf(e.id, "stg") + " from stage \"dev\""))
 		Expect(stage(p, "prod").Message).To(ContainSubstring("Up to date"))
 		Expect(meta.IsStatusConditionTrue(p.Status.Conditions, ConditionReady)).To(BeTrue())
 	})
 
-	It("promotes a whole file per stage with the File layout, as Helm values files do", func() {
-		e := setup()
-		e.git.files = map[string]string{
-			"charts/app/values-dev.yaml":  image("v2"),
-			"charts/app/values-stg.yaml":  image("v1"),
-			"charts/app/values-prod.yaml": image("v1"),
-			"charts/app/Chart.yaml":       "name: app\n",
-		}
-		healthyAll(e, "sha-1")
-		pipeline(e, func(p *gitopsv1alpha1.Pipeline) {
-			p.Spec.Layout = "File"
-			p.Spec.Files = nil
-			for i := range p.Spec.Stages {
-				p.Spec.Stages[i].Path = "charts/app/values-" + p.Spec.Stages[i].Name + ".yaml"
-			}
-		})
-
-		p := reconcilePipeline(e)
-
-		Expect(e.git.result["charts/app/values-stg.yaml"]).To(Equal(image("v2")))
-		Expect(e.git.result["charts/app/Chart.yaml"]).To(Equal("name: app\n"), "the rest of the chart stays")
-		Expect(stage(p, "stg").Message).To(ContainSubstring("Promoted charts/app/values-stg.yaml from stage \"dev\""))
-	})
-
 	It("does nothing when the environments are already in sync", func() {
 		e := setup()
-		e.git.files["envs/stg/image.yaml"] = image("v2")
-		e.git.files["envs/prod/image.yaml"] = image("v2")
+		e.git.files[releaseOf(e.id, "stg")] = image("v2")
+		e.git.files[releaseOf(e.id, "prod")] = image("v2")
 		healthyAll(e, "sha-1")
 		pipeline(e, nil)
 
@@ -325,42 +297,23 @@ var _ = Describe("Pipeline Controller", func() {
 		Expect(e.git.pushes).To(HaveLen(1))
 	})
 
-	It("promotes one service of the configuration repository, whatever else shares its environments", func() {
+	It("judges a stage by its own application, whatever else shares the environment", func() {
 		e := setup()
-		var repo gitopsv1alpha1.Repository
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: e.id}, &repo)).To(Succeed())
-		repo.Annotations = map[string]string{configrepo.Annotation: "true"}
-		Expect(k8sClient.Update(ctx, &repo)).To(Succeed())
-		dir := "projects/" + e.id + "/apps/api"
-		e.git.files = map[string]string{
-			dir + "/dev/release.yaml": image("v2"), dir + "/stg/release.yaml": image("v1"), dir + "/prod/release.yaml": image("v1"),
-		}
 		healthyAll(e, "sha-1")
-		for _, s := range []string{"dev", "stg", "prod"} {
-			var a gitopsv1alpha1.Application
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ProjectNamespace(e.id), Name: e.id + "-" + s}, &a)).To(Succeed())
-			a.Spec.Source.Path = dir
-			Expect(k8sClient.Update(ctx, &a)).To(Succeed())
-		}
-		// Another service of the same environment, broken and on another commit.
+		// Another application of the same environment, broken and on another commit.
 		other := &gitopsv1alpha1.Application{
 			ObjectMeta: metav1.ObjectMeta{Name: "other-dev", Namespace: ProjectNamespace(e.id)},
 			Spec: gitopsv1alpha1.ApplicationSpec{
-				Project: e.id, Source: gitopsv1alpha1.ApplicationSource{Repository: e.id, Path: "projects/" + e.id + "/apps/other"},
+				Project: e.id, Source: managedSourceOf(e.id, "other"),
 				Destination: gitopsv1alpha1.ApplicationDestination{Cluster: "c", Namespace: e.id + "-dev"},
 			},
 		}
 		Expect(k8sClient.Create(ctx, other)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, other) })
-		pipeline(e, func(p *gitopsv1alpha1.Pipeline) {
-			p.Spec.Layout, p.Spec.Files = "File", nil
-			for i := range p.Spec.Stages {
-				p.Spec.Stages[i].Path = dir + "/" + p.Spec.Stages[i].Name + "/release.yaml"
-			}
-		})
+		pipeline(e, nil)
 
 		p := reconcilePipeline(e)
-		Expect(e.git.result[dir+"/stg/release.yaml"]).To(Equal(image("v2")), stage(p, "stg").Message)
+		Expect(e.git.result[releaseOf(e.id, "stg")]).To(Equal(image("v2")), stage(p, "stg").Message)
 	})
 
 	Context("with a promoteAfter time", func() {
@@ -403,7 +356,7 @@ var _ = Describe("Pipeline Controller", func() {
 			at(e, start)
 			first := stage(reconcilePipeline(e), "stg").Proposal
 
-			e.git.files["envs/dev/image.yaml"] = image("v3")
+			e.git.files[releaseOf(e.id, "dev")] = image("v3")
 			at(e, start.Add(48*time.Hour))
 			stg := stage(reconcilePipeline(e), "stg")
 			Expect(stg.Proposal).NotTo(Equal(first))
@@ -561,7 +514,7 @@ var _ = Describe("Pipeline Controller", func() {
 			Expect(mr.Base).To(Equal("main"))
 			Expect(mr.Title).To(Equal("Promote " + e.id + " from dev to stg"))
 			Expect(mr.Description).To(ContainSubstring(stg.Proposal))
-			Expect(mr.Description).To(ContainSubstring("image.yaml"))
+			Expect(mr.Description).To(ContainSubstring("release.yaml"))
 
 			By("reconciling again: the same merge request is followed, not duplicated")
 			p = reconcilePipeline(e)
@@ -689,12 +642,36 @@ var _ = Describe("Pipeline Controller", func() {
 		Expect(meta.FindStatusCondition(p.Status.Conditions, ConditionReady).Reason).To(Equal("RepositoryNotFound"))
 	})
 
-	It("rejects file patterns that could leave the environment", func() {
+	It("promotes only the releases of an application managed by ProaCD", func() {
 		e := setup()
 		healthyAll(e, "sha-1")
-		pipeline(e, func(p *gitopsv1alpha1.Pipeline) { p.Spec.Files = []string{"../secrets.yaml"} })
+		pipeline(e, func(p *gitopsv1alpha1.Pipeline) { p.Spec.Stages[1].Path = "envs/stg" })
 		p := reconcilePipeline(e)
+		Expect(meta.FindStatusCondition(p.Status.Conditions, ConditionReady).Reason).To(Equal("ProjectDenied"))
+
+		Expect(k8sClient.Get(ctx, e.pipe, p)).To(Succeed())
+		p.Spec.Stages[1].Path = "projects/" + e.id + "/apps/other/stg/release.yaml"
+		Expect(k8sClient.Update(ctx, p)).To(Succeed())
+		p = reconcilePipeline(e)
 		Expect(meta.FindStatusCondition(p.Status.Conditions, ConditionReady).Reason).To(Equal("InvalidSpec"))
+
+		var repo gitopsv1alpha1.Repository
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: e.id}, &repo)).To(Succeed())
+		repo.Annotations = nil
+		Expect(k8sClient.Update(ctx, &repo)).To(Succeed())
+		p = reconcilePipeline(e)
+		Expect(meta.FindStatusCondition(p.Status.Conditions, ConditionReady).Reason).To(Equal("NotManaged"))
 		Expect(e.git.pushes).To(BeEmpty())
 	})
 })
+
+// releaseOf is the release file of one environment of the application "api" in the configuration repository.
+func releaseOf(project, environment string) string {
+	return "projects/" + project + "/apps/api/" + environment + "/release.yaml"
+}
+
+func managedSourceOf(project, app string) gitopsv1alpha1.ApplicationSource {
+	return gitopsv1alpha1.ApplicationSource{Repository: "code", Path: "proacd", Values: &gitopsv1alpha1.ValuesSource{
+		Repository: project, Path: "projects/" + project + "/apps/" + app, Files: []string{"values.yaml"},
+	}}
+}

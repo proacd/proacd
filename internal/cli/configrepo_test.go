@@ -1,18 +1,23 @@
 package cli
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
-func TestParseEnvironment(t *testing.T) {
-	got, err := parseEnvironment("prod,replicas=4,domain=api.acme.com")
-	if want := (ServiceEnvironment{Environment: "prod", Replicas: 4, Domain: "api.acme.com"}); err != nil || got != want {
-		t.Fatalf("%+v, %v", got, err)
+func TestReadEnvironments(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "prod.yaml")
+	if err := os.WriteFile(file, []byte("replicas: 4\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := parseEnvironment("dev"); err != nil || got.Replicas != 1 {
-		t.Fatalf("%+v, %v", got, err)
+	got, err := readEnvironments([]string{"dev", "prod"}, []string{"prod=" + file})
+	if err != nil || len(got) != 2 || got[0].Values != "" || got[1].Values != "replicas: 4\n" {
+		t.Fatalf("%+v %v", got, err)
 	}
-	for _, bad := range []string{"dev,replicas=x", "dev,cpu=1"} {
-		if _, err := parseEnvironment(bad); err == nil {
-			t.Errorf("%s must be refused", bad)
+	for _, bad := range []string{"stg=" + file, "prod", "prod=/does/not/exist"} {
+		if _, err := readEnvironments([]string{"dev", "prod"}, []string{bad}); err == nil {
+			t.Errorf("%q must be refused", bad)
 		}
 	}
 }

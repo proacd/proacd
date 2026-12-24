@@ -13,8 +13,10 @@ import { ResourceTree } from '../components/ResourceTree'
 import { ValuesDialog } from '../components/ValuesDialog'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { SyncButton } from '../components/SyncButton'
+import { UnitEnvironments } from '../components/UnitEnvironments'
 import { ago, formatTime, shortRevision } from '../format'
 import type { ResourceRef } from '../types'
+import { appKey, buildUnits } from '../units'
 
 function groupByKind(resources: ResourceRef[]): [string, ResourceRef[]][] {
   const groups = new Map<string, ResourceRef[]>()
@@ -52,6 +54,9 @@ export function ApplicationDetail() {
   const [editing, setEditing] = useState(false)
   const [editingValues, setEditingValues] = useState(false)
   const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
+  const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications })
+  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
+  const [section, setSection] = useState<'envs' | 'config' | 'history'>('envs')
   const back = { to: '/applications', label: t('apps.title') }
 
   if (q.isLoading) return <Page title={name} back={back}><Loading /></Page>
@@ -66,25 +71,35 @@ export function ApplicationDetail() {
   const groups = groupByKind(s.resources ?? [])
   const canSync = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('sync')))
   const canEdit = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('admin')))
-  // Written by ProaCD: in its repository, with the values and the version of one environment.
-  const managed = a.spec.source.repository === config.data?.name && Boolean(config.data?.connected) &&
-    Boolean(a.spec.source.path?.startsWith(`projects/${a.spec.project}/apps/`)) && a.spec.source.helm?.valueFiles?.length === 2
+  // Managed by ProaCD: the templates are of the application, the values and the version are in ProaCD's repository.
+  const managed = Boolean(config.data?.connected) && a.spec.source.values?.repository === config.data?.name
+  // The same application in its other environments.
+  const others = (applications.data ?? []).filter((x) => appKey(x) !== appKey(a))
+  const unit = buildUnits([a, ...others], pipelines.data ?? [], config.data?.connected ? config.data.name : undefined)
+    .find((u) => u.apps.some((x) => appKey(x) === appKey(a)))!
+  const sections = (['envs', 'config', 'history'] as const).filter((x) => x !== 'config' || canEdit)
 
   return (
     <Page
       eyebrow={a.spec.project}
-      title={a.metadata.name}
+      title={unit.apps.length > 1 ? unit.name : a.metadata.name}
       back={back}
       actions={(
         <>
           <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} />
-          {canEdit && managed && <button className="btn" onClick={() => setEditingValues(true)}><Icon name="edit" size={15} />{t('managed.values')}</button>}
-          {canEdit && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={15} />{t('common.edit')}</button>}
           {canSync && <PauseButton app={a} />}
           <SyncButton app={a} />
         </>
       )}
     >
+      <div className="tabs sections" role="group" aria-label={t('unit.sections')}>
+        {sections.map((x) => (
+          <button key={x} className="tab" aria-pressed={section === x} onClick={() => setSection(x)}>{t(`unit.${x}`)}</button>
+        ))}
+      </div>
+
+      {section === 'envs' && (<>
+      <UnitEnvironments unit={unit} current={a} canEdit={canEdit} />
       {problems.map((c) => (
         <div key={c.type} className="alert alert--bad" role="alert">
           <p>{c.message ?? c.reason}</p>
@@ -96,7 +111,7 @@ export function ApplicationDetail() {
           <span className="voyage__label">{t('apps.source')}</span>
           <span className="voyage__main">{a.spec.source.repository}</span>
           <span className="voyage__sub mono">{a.spec.source.path ?? '/'} @ {a.spec.source.targetRevision ?? 'HEAD'}</span>
-          <span><span className="pennant">{shortRevision(s.revision)}</span></span>
+          <span><span className="pennant">{shortRevision(a.spec.source.values ? s.templatesRevision : s.revision)}</span></span>
         </div>
         <div className="voyage__link" aria-hidden="true"><Icon name="arrow" size={18} /></div>
         <div className="voyage__end">
@@ -125,7 +140,20 @@ export function ApplicationDetail() {
           </div>
         </section>
       )}
-      <HistoryPanel app={a} canRollback={canSync} />
+      </>)}
+      {section === 'config' && (
+        <div className="choices">
+          {managed && (
+            <button type="button" className="choice" onClick={() => setEditingValues(true)}>
+              <Icon name="edit" size={20} /><strong>{t('managed.values')}</strong><span className="muted">{t('unit.valuesText')}</span>
+            </button>
+          )}
+          <button type="button" className="choice" onClick={() => setEditing(true)}>
+            <Icon name="edit" size={20} /><strong>{t('unit.settings')}</strong><span className="muted">{t('unit.settingsText')}</span>
+          </button>
+        </div>
+      )}
+      {section === 'history' && <HistoryPanel app={a} canRollback={canSync} />}
       {editingValues && <ValuesDialog app={a} onClose={() => setEditingValues(false)} />}
       {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>

@@ -149,7 +149,7 @@ func (s *Server) refresh(ctx context.Context, repository string) (apps, pipes in
 		return 0, 0, err
 	}
 	for i := range appList.Items {
-		if a := &appList.Items[i]; a.Spec.Source.Repository == repository {
+		if a := &appList.Items[i]; a.Spec.Source.Uses(repository) {
 			if err = s.annotate(ctx, a, stamp); err != nil {
 				return apps, pipes, err
 			}
@@ -161,7 +161,8 @@ func (s *Server) refresh(ctx context.Context, repository string) (apps, pipes in
 		return apps, 0, err
 	}
 	for i := range pipeList.Items {
-		if p := &pipeList.Items[i]; p.Spec.Repository == repository {
+		p := &pipeList.Items[i]
+		if t := p.Spec.Templates; p.Spec.Repository == repository || (t != nil && t.Repository == repository) {
 			if err = s.annotate(ctx, p, stamp); err != nil {
 				return apps, pipes, err
 			}

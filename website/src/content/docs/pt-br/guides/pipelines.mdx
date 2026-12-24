@@ -1,36 +1,41 @@
 ---
 title: Pipelines e promoção
-description: "Mova uma mudança de dev para stg e prod com aprovações, exigência de saúde e tempos de espera."
+description: Leve uma versão de dev para stg e prod com aprovações, verificação de saúde e tempo de espera.
 sidebar:
   order: 7
 ---
 
 import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Um pipeline move uma mudança por uma lista ordenada de **etapas**, cada uma ligada a um **ambiente**. Ele trabalha com arquivos no Git: quando a etapa anterior está saudável, o pipeline copia o que mudou para a pasta (ou arquivo) da próxima etapa, como um commit ou um pull request. A aplicação desse ambiente então sincroniza como de costume.
+Um pipeline leva a **versão** de uma aplicação por uma lista ordenada de **etapas**, cada uma ligada a um **ambiente**. Quando a etapa anterior está saudável, o pipeline copia a versão dela para a próxima, como commit ou pull request, e aquele ambiente faz o deploy.
 
-## Layouts
+Só aplicações [gerenciadas pelo ProaCD](/pt-br/guides/managed-repository/) são promovidas. Uma aplicação que aplica manifestos de um repositório muda quando esses manifestos mudam.
 
-- **`Directory`** (padrão): cada etapa tem uma **pasta** (seu `path`). Os `files` listados (por exemplo `image.yaml`) são copiados da pasta de uma etapa para a da próxima. Todo o resto de uma pasta (réplicas, nomes de host) fica como cada ambiente define.
-- **`File`**: cada etapa tem **um arquivo** (por exemplo `charts/shop/values-dev.yaml`), copiado inteiro para o arquivo da próxima etapa. Pensado para values do Helm. Não há lista `files`.
+## O que é promovido
 
-## Estratégias
+Cada ambiente de uma aplicação gerenciada tem um `release.yaml` no repositório de configuração: a tag da imagem e o commit dos templates que ele roda.
 
-- **`Commit`**: o pipeline faz commit direto no branch.
-- **`PullRequest`**: o pipeline envia o branch `proacd/<pipeline>/<etapa>-<proposta>` e abre a partir dele um pull request (GitHub) ou merge request (GitLab), e o acompanha. Mostra o endereço, nunca abre um segundo para a mesma mudança e informa quando um foi fechado sem merge. Fazer o merge leva a etapa de destino a implantar a mudança.
+```yaml
+# projects/shop/apps/api/dev/release.yaml
+image:
+  tag: 1.4.2
+templates:
+  revision: 9c1a7e2b5d0f4a86b3c1d9e7f2a4b6c8d0e1f3a5
+```
+
+A promoção copia esse arquivo inteiro para o próximo ambiente. Os values de cada ambiente (réplicas, hosts, recursos) ficam em outros arquivos e não mudam.
 
 ## Criar um pipeline
 
+Criar uma aplicação gerenciada já cria o pipeline dela, com o mesmo nome, com os ambientes na ordem que você escolheu e aprovação exigida depois do primeiro. O que vem a seguir só é necessário para mudar esse pipeline, ou criar outro.
+
 <Tabs syncKey="mode">
-<TabItem label="Interface">
+<TabItem label="UI">
 
-Abra o projeto, aba **Pipelines → New pipeline** (administradores do projeto).
+Mude as regras na página da aplicação, em **Ambientes**. Para criar um novo, abra o projeto, aba **Pipelines → Nova pipeline** (administradores do projeto).
 
-- **Repositório** e **branch**, **estratégia** e **layout** (com os **arquivos** a promover).
-- **Etapas**, em ordem. Para cada uma: o **ambiente** (escolha um, ou crie a partir dali), o **caminho** dentro do repositório, uma **aprovação** opcional (obrigatória, e quais grupos) e uma **espera** opcional (um número e horas ou dias; a primeira etapa não tem). As etapas podem ser movidas e removidas.
-- Para a estratégia `PullRequest`, o **token do servidor Git**, veja abaixo.
-
-O hub verifica o que um formulário não consegue: que o repositório e os clusters existem e o projeto os permite, que caminhos e ambientes não se repetem e que cada ambiente pertence ao projeto.
+- A **aplicação** e **como a promoção chega ao Git** (commit ou pull request).
+- As **etapas**, em ordem. Para cada uma: o **ambiente** (um em que a aplicação roda), uma **aprovação** opcional (obrigatória, e de quais grupos) e uma **espera** opcional (um número e horas ou dias; a primeira etapa não tem). Dá para mover e remover etapas.
 
 ![Um pipeline, etapa por etapa, com uma promoção esperando aprovação](../../../../assets/screens/pt-br/pipelines.png)
 
@@ -41,229 +46,108 @@ O hub verifica o que um formulário não consegue: que o repositório e os clust
 apiVersion: gitops.proacd.io/v1alpha1
 kind: Pipeline
 metadata:
-  name: shop-api
+  name: api
   namespace: proj-shop
 spec:
   project: shop
-  repository: shop-config
-  branch: main
-  layout: Directory
-  files: [image.yaml]
-  strategy: Commit              # ou PullRequest
-  # paused: true                # congela todas as promoções
+  repository: proacd-config          # o repositório de configuração
+  strategy: Commit                   # ou PullRequest
+  # paused: true                     # congela toda promoção
   stages:
     - name: dev
       environment: dev
-      path: environments/dev
+      path: projects/shop/apps/api/dev/release.yaml
       requireHealthy: true
     - name: stg
       environment: stg
-      path: environments/stg
+      path: projects/shop/apps/api/stg/release.yaml
       requireHealthy: true
     - name: prod
       environment: prod
-      path: environments/prod
+      path: projects/shop/apps/api/prod/release.yaml
       requireHealthy: true
-      promoteAfter: 72h         # tempo de maturação na etapa anterior
+      promoteAfter: 72h              # tempo de maturação na etapa anterior
       approval:
         required: true
         groups: [shop-release]
 ```
+
+O hub recusa um pipeline cujo repositório não seja o de configuração, ou cujas etapas não sejam os arquivos `release.yaml` de uma mesma aplicação do projeto.
 
 </TabItem>
 </Tabs>
 
 ## Lançar uma nova versão
 
-Você muda **uma linha no Git**, uma vez. O ProaCD faz o deploy em dev, espera ficar saudável e leva a mesma mudança até produção, parando só onde você pediu. Ninguém copia tag na mão, e cada passo é um commit que você pode ler e reverter.
-
-O segredo é deixar **o que é promovido** (em geral a tag da imagem) em um arquivo próprio, e tudo o que é do ambiente (réplicas, hosts, recursos) em outro lugar. Escolha a sua ferramenta:
-
-<Tabs syncKey="renderer">
-<TabItem label="Kustomize">
-
-Cada ambiente é um overlay. O `image.yaml` é o único arquivo que viaja; o `replicas.yaml` fica onde está. A aplicação de cada ambiente aponta para a sua pasta (`path: apps/api/envs/dev`).
-
-```text
-apps/api/
-  base/
-  envs/
-    dev/   kustomization.yaml  image.yaml  replicas.yaml
-    prod/  kustomization.yaml  image.yaml  replicas.yaml
-```
-
-```yaml
-# envs/dev/kustomization.yaml
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources: [../../base]
-patches:
-  - path: image.yaml      # promovido
-  - path: replicas.yaml   # fica em prod
-```
-
-```yaml
-# envs/dev/image.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: api
-spec:
-  template:
-    spec:
-      containers:
-        - name: api
-          image: registry.example.com/api:1.4.2
-```
-
-</TabItem>
-<TabItem label="Helm">
-
-O chart fica no Git, com uma pasta de values por ambiente. O `image.yaml` viaja, o `values.yaml` fica.
-
-```text
-charts/api/
-  Chart.yaml
-  values.yaml
-  templates/
-  envs/
-    dev/   values.yaml  image.yaml
-    prod/  values.yaml  image.yaml
-```
-
-```yaml
-# envs/dev/image.yaml
-image:
-  tag: "1.4.2"
-```
-
-No template do chart, use `image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"`.
-
-</TabItem>
-</Tabs>
-
-Cada ambiente tem a sua aplicação. No Helm, todas apontam para o mesmo chart com arquivos de values diferentes (esta é a de dev; a de prod troca o nome, o ambiente e os dois arquivos):
-
-```yaml
-apiVersion: gitops.proacd.io/v1alpha1
-kind: Application
-metadata:
-  name: api-dev
-  namespace: proj-shop
-spec:
-  project: shop
-  environment: dev
-  source:
-    repository: shop-config
-    path: charts/api
-    targetRevision: main
-    helm:
-      valueFiles: [envs/dev/values.yaml, envs/dev/image.yaml]
-  syncPolicy:
-    automated: {}
-```
-
-E o pipeline, igual para as duas ferramentas, mudando só os caminhos (aqui, Helm):
-
-```yaml
-apiVersion: gitops.proacd.io/v1alpha1
-kind: Pipeline
-metadata:
-  name: api
-  namespace: proj-shop
-spec:
-  project: shop
-  repository: shop-config
-  branch: main
-  layout: Directory
-  files: [image.yaml]
-  stages:
-    - {name: dev, environment: dev, path: charts/api/envs/dev}
-    - name: prod
-      environment: prod
-      path: charts/api/envs/prod
-      approval: {required: true}
-```
-
-### Agora, o release
-
-:::tip
-Seu CI publica imagens novas? Deixe o ProaCD gravar a tag: veja [Atualização automática de imagens](/pt-br/guides/image-updates/).
-:::
-
 <Steps>
 
-1. **Mude a tag em dev** e faça push:
+1. **Publique a versão.** Uma imagem nova no registry, ou um commit na pasta `proacd/` da aplicação, chega sozinho ao primeiro ambiente (veja [Atualização automática de imagens](/pt-br/guides/image-updates/)). Sem isso, ajuste `image.tag` nos values do primeiro ambiente, na página da aplicação.
 
-   ```bash
-   git commit -am "api 1.5.0" && git push
-   ```
+2. **Acompanhe o dev.** A aplicação sincroniza e a etapa fica `Healthy`.
 
-2. **Acompanhe o dev.** A aplicação sincroniza e a etapa fica `Healthy`. Com um webhook no repositório isso começa em segundos; sem ele, o hub consulta o Git a cada poucos minutos.
-
-3. **Aprove a produção.** Na página **Pipelines**, veja o que mudou e clique em **Approve**, ou:
+3. **Aprove a produção.** Na página **Pipelines**, ou na página da aplicação, veja o que muda e clique em **Aprovar**, ou:
 
    ```bash
    proa pipeline approve api prod
    ```
 
-4. **Pronto.** O ProaCD faz o commit do `image.yaml` na pasta de prod, com o seu nome em `Approved-by:`, e a aplicação de prod sincroniza.
+4. **Pronto.** O ProaCD copia o `release.yaml` para prod, com o seu nome em `Approved-by:`, e prod roda exatamente o que foi testado: a mesma imagem e os mesmos templates.
 
 </Steps>
 
-**Deu errado?** Volte a aplicação pelo histórico (`proa app rollback`) ou reverta o commit da promoção no Git.
+**Algo deu errado?** Faça rollback da aplicação pelo histórico (`proa app rollback`), ou reverta o commit da promoção no Git.
 
 ## Formas de promover
 
 | Você quer | Configure | O que acontece |
 | --- | --- | --- |
-| Que cada mudança siga sozinha | nada além disso | A próxima etapa é atualizada assim que a anterior está saudável. |
+| Que toda versão siga sozinha | sem aprovação, sem espera | A próxima etapa é atualizada assim que a anterior fica saudável. |
 | Que uma pessoa diga sim | `approval: {required: true, groups: [release]}` | A etapa espera, mostrando a diferença, até alguém do grupo aprovar. |
-| Um tempo de prova antes | `promoteAfter: 72h` | A mudança precisa ficar saudável na etapa anterior por esse tempo. Dá para pular com **Promote now**. |
-| Revisão de código | `strategy: PullRequest` | O ProaCD abre o pull request ou merge request; o merge faz o release. |
-| Parar tudo, em um incidente | `proa pipeline pause api` | Nada é promovido; as aplicações continuam sincronizando. |
+| Provar no tempo antes | `promoteAfter: 72h` | A versão precisa ficar saudável na etapa anterior por esse tempo. Dá para pular com **Promover agora**. |
+| Revisão de código | `strategy: PullRequest` | O ProaCD abre o pull request ou merge request; o merge libera. |
+| Parar tudo, num incidente | `proa pipeline pause api` | Nada é promovido; as aplicações continuam sincronizando. |
 
-Elas se combinam: `promoteAfter` mais `approval` significa "três dias saudável em staging, e então uma pessoa decide".
-
-**Um arquivo de values por etapa.** Com `layout: File`, o caminho de cada etapa é um arquivo (`charts/api/values-dev.yaml`, `charts/api/values-prod.yaml`), copiado **inteiro**. É a configuração mais curta, mas use só quando os ambientes puderem ter values idênticos: réplicas e hosts seriam sobrescritos.
+Dá para combinar: `promoteAfter` com `approval` significa "três dias saudável em staging, depois uma pessoa decide".
 
 ## Aprovações
 
-Uma etapa com `approval.required` espera na fase `WaitingApproval`. Quem tem a permissão `approve` no ambiente dela, e está em um dos `approval.groups` quando ela lista algum, aprova. **Uma aprovação nomeia a proposta exata que foi revisada**, então deixa de valer se os arquivos mudarem. O aprovador é escrito na mensagem do commit (`Approved-by:`).
+Uma etapa com `approval.required` espera na fase `WaitingApproval`. Aprova quem tem a permissão `approve` no ambiente dela e, quando houver `approval.groups`, está em um desses grupos. **A aprovação vale para a mudança exata que foi revisada**, então deixa de valer se a versão mudar. Quem aprovou fica na mensagem do commit (`Approved-by:`).
 
 <Tabs syncKey="mode">
-<TabItem label="Interface">
+<TabItem label="UI">
 
-A página **Pipelines** mostra cada pipeline etapa por etapa. Uma etapa que espera mostra o que difere e um botão **Approve**.
+A página **Pipelines** mostra cada pipeline etapa por etapa. Uma etapa esperando mostra o que muda e um botão **Aprovar**.
 
 </TabItem>
-<TabItem label="Manifestos">
+<TabItem label="CLI">
 
 ```bash
-proa pipeline get shop-api
-proa pipeline approve shop-api prod          # mostra a mudança pendente e pergunta antes
-proa pipeline approve shop-api prod --proposal 3f2a9c1d8b7e -y   # uma mudança que você já revisou
+proa pipeline get api
+proa pipeline approve api prod          # mostra a mudança pendente e pergunta antes
+proa pipeline approve api prod --proposal 3f2a9c1d8b7e -y   # uma mudança que você já revisou
 ```
 
-Aprovações não podem ser forjadas com `kubectl`: uma `ValidatingAdmissionPolicy` rejeita qualquer edição das anotações `approve.gitops.proacd.io/*`, `approver.gitops.proacd.io/*` e `promote.gitops.proacd.io/*` que não venha do próprio hub.
+Não dá para forjar aprovações com `kubectl`: uma `ValidatingAdmissionPolicy` rejeita qualquer edição das anotações `approve.gitops.proacd.io/*`, `approver.gitops.proacd.io/*` e `promote.gitops.proacd.io/*` que não venha do próprio hub.
 
 </TabItem>
 </Tabs>
 
 ## Esperar antes de uma promoção
 
-`promoteAfter: 72h` em uma etapa significa que o que foi promovido para a etapa anterior precisa ter ficado **saudável lá por esse tempo** (um tempo de maturação) antes de avançar. A espera é de uma mudança exata: começa quando a etapa anterior roda essa mudança e está saudável, e recomeça se a mudança for substituída ou a etapa anterior deixar de ficar saudável. Quando termina, a promoção segue como de costume, então uma aprovação, se exigida, ainda é pedida.
+`promoteAfter: 72h` numa etapa significa que o que foi promovido para a etapa anterior precisa ter ficado **saudável lá por esse tempo** antes de seguir. A espera é de uma mudança exata: começa quando a etapa anterior roda aquela versão e está saudável, e recomeça se a versão for trocada ou a etapa anterior deixar de estar saudável. Quando termina, a promoção segue normalmente, então a aprovação, se exigida, ainda é pedida.
 
-A etapa mostra `Scheduled`, com uma contagem regressiva. Quem tem a permissão `promote` pode **pular a espera** (**Promote now** na interface, ou `proa pipeline promote shop-api prod`) e **pausar** o pipeline inteiro (`proa pipeline pause shop-api`, `resume`): enquanto está pausado nada é promovido e as aplicações continuam sincronizando. Pausar exige `promote` no projeto todo.
+A etapa aparece como `Scheduled`, com contagem regressiva. Quem tem a permissão `promote` pode **pular a espera** (**Promover agora** na UI, ou `proa pipeline promote api prod`) e **pausar** o pipeline inteiro (`proa pipeline pause api`, `resume`): enquanto pausado nada é promovido e as aplicações continuam sincronizando. Pausar exige `promote` no projeto inteiro.
 
 ## Pull requests
 
-Com `PullRequest`, o hub precisa de um token de acesso do servidor Git. Por padrão ele usa o token do repositório. Um repositório que usa chave SSH não tem um, então o pipeline pode guardar o **seu próprio token**.
+Com `PullRequest`, o pipeline envia a branch `proacd/<pipeline>/<etapa>-<proposta>` para o repositório de configuração, abre um pull request (GitHub) ou merge request (GitLab) a partir dela e o acompanha. Mostra o endereço, nunca abre um segundo para a mesma mudança e avisa quando um é fechado sem merge.
+
+O hub precisa de um token de acesso do servidor Git. Por padrão usa o token do repositório. Um repositório com chave SSH não tem um, então o pipeline pode guardar o **token dele**.
 
 <Tabs syncKey="mode">
-<TabItem label="Interface">
+<TabItem label="UI">
 
-No formulário do pipeline, com a estratégia `PullRequest`, preencha **Token do servidor Git**. O hub o guarda em um Secret e nunca o mostra de novo; o campo informa quando há um salvo, e você pode substituí-lo ou marcar **Remove the saved token**.
+No formulário do pipeline, com **Abrir pull request**, preencha o **Token do Git**. O hub guarda num Secret e nunca mostra de novo; o campo avisa quando há um salvo, e você pode trocar ou marcar **Remover o token salvo**.
 
 </TabItem>
 <TabItem label="Manifestos">
@@ -272,14 +156,16 @@ No formulário do pipeline, com a estratégia `PullRequest`, preencha **Token do
 spec:
   strategy: PullRequest
   pullRequest:
-    secretRef: {name: shop-api-pull-request}   # um Secret deste namespace com a chave "token"
+    secretRef: {name: api-pull-request}   # um Secret deste namespace com a chave "token"
 ```
 
 </TabItem>
 </Tabs>
 
-O repositório precisa ter o `provider` definido. O token deve poder enviar branches e abrir pull requests: no GitLab um token de acesso de projeto com o escopo `api`, no GitHub um token com acesso `repo`. O pipeline informa `PullRequestTokenNotFound` quando o Secret dele está faltando.
+O repositório precisa ter o `provider` definido. O token precisa poder enviar branches e abrir pull requests: no GitLab, um project access token com o escopo `api`; no GitHub, um token com acesso `repo`. O pipeline informa `PullRequestTokenNotFound` quando o Secret não existe.
+
+Imagens e templates novos não são gravados com `PullRequest`: um pipeline que os acompanha usa `Commit`.
 
 ## Fases de uma etapa
 
-`Idle` (nada a fazer ainda), `Healthy` (em dia e saudável), `Promoting` (um commit ou pull request em andamento), `WaitingApproval`, `Scheduled` (esperando a hora) e `Failed`. Um pipeline pausado informa isso na mensagem das suas etapas. Um exemplo completo que roda no kind, com um merge request do GitLab, está em `examples/nginx` do repositório.
+`Idle` (nada a fazer ainda), `Healthy` (atualizada e saudável), `Promoting` (um commit ou pull request em andamento), `WaitingApproval`, `Scheduled` (esperando o prazo) e `Failed`. Um pipeline pausado diz isso na mensagem das etapas.

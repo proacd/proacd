@@ -97,6 +97,41 @@ type ApplicationSource struct {
 	// helm holds Helm specific options.
 	// +optional
 	Helm *HelmSource `json:"helm,omitempty"`
+
+	// values makes this an application managed by ProaCD: path holds only templates, in the syntax of Helm,
+	// and the values and the version to run come from the configuration repository.
+	// +optional
+	Values *ValuesSource `json:"values,omitempty"`
+}
+
+// Uses says whether the source reads the Repository of that name, for the manifests or for the values.
+func (s ApplicationSource) Uses(repository string) bool {
+	return s.Repository == repository || (s.Values != nil && s.Values.Repository == repository)
+}
+
+// ValuesSource is where the values of a managed application are kept. Among them, templates.revision says
+// which commit of the source the application runs.
+type ValuesSource struct {
+	// repository is the name of the Repository resource, the configuration repository.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Repository string `json:"repository"`
+
+	// path is the folder of the application in that repository.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Path string `json:"path"`
+
+	// targetRevision is the branch of that repository to follow.
+	// +kubebuilder:default="HEAD"
+	// +optional
+	TargetRevision string `json:"targetRevision,omitempty"`
+
+	// files are the value files, relative to path, merged in order.
+	// +kubebuilder:validation:MinItems=1
+	// +listType=atomic
+	// +required
+	Files []string `json:"files"`
 }
 
 // HelmSource holds Helm specific options.
@@ -209,6 +244,10 @@ type ApplicationStatus struct {
 	// sourceRevision is the revision currently at the tip of the source in Git.
 	// +optional
 	SourceRevision string `json:"sourceRevision,omitempty"`
+
+	// templatesRevision is, for a managed application, the commit of the templates that were compared.
+	// +optional
+	TemplatesRevision string `json:"templatesRevision,omitempty"`
 
 	// lastSyncedAt is the last time a sync finished successfully.
 	// +optional

@@ -781,3 +781,28 @@ button.tree__yaml:hover, button.tree__yaml:focus-visible { background: var(--lin
 
 .pipe__images { list-style: none; margin: 0; padding: 0 1rem 0.75rem; display: grid; gap: 0.35rem; font-size: 0.85rem; }
 .pipe__images li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+
+/* The two ways of creating an application. */
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; padding: 1rem; text-align: left; font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.choice:hover:not(:disabled), .choice:focus-visible { border-color: var(--brand); background: var(--brand-soft); }
+.choice:disabled { opacity: 0.55; cursor: not-allowed; }
+.choice .muted { font-size: 0.85rem; line-height: 1.45; }
+
+/* The environments of an application, inside its card. */
+.envs { list-style: none; margin: 0; padding: 0.25rem 1.1rem; display: flex; flex-direction: column; flex: 1; }
+.envs__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 0.6rem; padding: 0.45rem 0; }
+.envs__row + .envs__row { border-top: 1px solid var(--line); }
+.envs__name { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.envs__row .row-action { opacity: 1; font-size: 0; gap: 0; }
+
+/* The environments of one application, and the rules between them. */
+.envcards { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.envcard { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; padding: 0.9rem 1.1rem; margin: 0; }
+.envcard--on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.envcard__name { font-weight: 700; font-size: 1.05rem; color: var(--ink); }
+.envcard__state { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.envcard__dest { font-size: 0.8rem; }
+.rules { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.8rem 1.1rem; }
+.rules p { margin: 0.2rem 0 0; font-size: 0.85rem; }
+.sections { margin-bottom: 1rem; }
