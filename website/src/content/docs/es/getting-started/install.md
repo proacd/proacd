@@ -22,7 +22,7 @@ kubectl apply -f https://github.com/proacd/proacd/releases/latest/download/proac
 kubectl -n proacd-system rollout status deploy/proacd-controller-manager
 ```
 
-Usa el manifiesto de una versión concreta (`.../releases/download/v1.0.0/proacd-install.yaml`) en todo lo que importe, para que actualizar sea una decisión y no una sorpresa. Las imágenes se publican en GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) y en Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), para linux/amd64 y linux/arm64.
+Usa el manifiesto de una versión concreta (`.../releases/download/v1.1.0/proacd-install.yaml`) en todo lo que importe, para que actualizar sea una decisión y no una sorpresa. Las imágenes se publican en GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) y en Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), para linux/amd64 y linux/arm64.
 
 ### Con Helm
 
