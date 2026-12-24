@@ -230,3 +230,22 @@ func TestAuthOnlyForHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitAndPushStartsAnEmptyRepository(t *testing.T) {
+	remote := t.TempDir()
+	if _, err := gogit.PlainInit(remote, true); err != nil {
+		t.Fatal(err)
+	}
+	c, o := &Client{}, Options{URL: remote}
+	edit := func(dir string) error { return os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o600) }
+	if _, err := c.CommitAndPush(context.Background(), o, CommitOptions{BaseBranch: "main", Message: "first"}, edit); err == nil {
+		t.Fatal("an empty repository must be refused unless asked for")
+	}
+	sha, err := c.CommitAndPush(context.Background(), o, CommitOptions{BaseBranch: "main", Message: "first", InitEmpty: true}, edit)
+	if err != nil || sha == "" {
+		t.Fatalf("%q, %v", sha, err)
+	}
+	if got, err := c.Fetch(context.Background(), o, "main", filepath.Join(t.TempDir(), "out")); err != nil || got != sha {
+		t.Fatalf("fetched %q, %v", got, err)
+	}
+}

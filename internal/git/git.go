@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -354,6 +355,8 @@ type CommitOptions struct {
 	// AuthorName and AuthorEmail identify the commit author.
 	AuthorName  string
 	AuthorEmail string
+	// InitEmpty lets the change be the first commit of a repository that has none, on BaseBranch.
+	InitEmpty bool
 }
 
 // CommitAndPush clones the base branch, lets edit change the working tree,
@@ -382,6 +385,9 @@ func (c *Client) CommitAndPush(ctx context.Context, o Options, co CommitOptions,
 		Depth:           1,
 		Tags:            gogit.NoTags,
 	})
+	if co.InitEmpty && errors.Is(err, transport.ErrEmptyRemoteRepository) {
+		repo, err = initRepository(dir, o.URL, co.BaseBranch)
+	}
 	if err != nil {
 		return "", fmt.Errorf("cloning %s: %w", o.URL, explain(err))
 	}
@@ -435,4 +441,20 @@ func (c *Client) CommitAndPush(ctx context.Context, o Options, co CommitOptions,
 		return "", fmt.Errorf("pushing to %s: %w", co.PushBranch, explain(err))
 	}
 	return hash.String(), nil
+}
+
+// initRepository starts a repository whose first commit goes to branch of url. The clone that found url empty
+// may have left files behind, so it starts over.
+func initRepository(dir, url, branch string) (*gogit.Repository, error) {
+	if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+		return nil, err
+	}
+	repo, err := gogit.PlainInitWithOptions(dir, &gogit.PlainInitOptions{
+		InitOptions: gogit.InitOptions{DefaultBranch: plumbing.NewBranchReferenceName(branch)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	_, err = repo.CreateRemote(&config.RemoteConfig{Name: remoteName, URLs: []string{url}})
+	return repo, err
 }

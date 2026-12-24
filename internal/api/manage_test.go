@@ -26,6 +26,7 @@ import (
 type hub struct {
 	srv *httptest.Server
 	c   client.Client
+	s   *Server
 }
 
 // newHub is a hub with an administrator (admin), a project administrator (pam), a developer (dana) and a project, shop.
@@ -75,7 +76,7 @@ func newHubWith(t *testing.T, clusters controller.ClusterResolver) *hub {
 	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	return &hub{srv: srv, c: c}
+	return &hub{srv: srv, c: c, s: s}
 }
 
 func (h *hub) token(t *testing.T, user, password string) string {

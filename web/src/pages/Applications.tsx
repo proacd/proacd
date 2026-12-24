@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api'
 import { ApplicationDialog } from '../components/ApplicationDialog'
+import { ServiceDialog } from '../components/ServiceDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { ProjectIcon } from '../components/ProjectIcon'
@@ -107,6 +108,8 @@ export function Applications() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const canCreate = Boolean(me.data?.admin || me.data?.projects.some((p) => p.permissions.includes('admin')))
   const [creating, setCreating] = useState(false)
+  const [service, setService] = useState(false)
+  const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
   const [text, setText] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setViewState] = useState<View>(() => (localStorage.getItem('proacd.apps.view') === 'list' ? 'list' : 'tiles'))
@@ -274,7 +277,10 @@ export function Applications() {
     <Page
       eyebrow={t('nav.fleet')} title={t('apps.title')}
       actions={canCreate && (
-        <button className="btn btn--primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('apps.form.new')}</button>
+        <>
+          <button className={config.data?.connected ? 'btn' : 'btn btn--primary'} onClick={() => setCreating(true)}><Icon name="plus" size={16} />{t('apps.form.new')}</button>
+          {config.data?.connected && <button className="btn btn--primary" onClick={() => setService(true)}><Icon name="plus" size={16} />{t('managed.newService')}</button>}
+        </>
       )}
     >
       <div className="filters">
@@ -369,6 +375,7 @@ export function Applications() {
         )
       })}
       {creating && <ApplicationDialog onClose={() => setCreating(false)} />}
+      {service && <ServiceDialog onClose={() => setService(false)} />}
     </Page>
   )
 }

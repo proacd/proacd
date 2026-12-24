@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
+import { ConfigRepositoryPanel } from '../components/ConfigRepository'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
 import { RepositoryDialog } from '../components/RepositoryDialog'
@@ -25,6 +26,7 @@ export function Repositories() {
     >
       {q.isLoading && <Loading />}
       {q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
+      <ConfigRepositoryPanel admin={admin} />
       {q.data && all.length === 0 && (
         <div className="panel"><Empty title={t('repos.noneYet')}>{t(admin ? 'repos.noneYetHint' : 'repos.noneYetAsk')}</Empty></div>
       )}

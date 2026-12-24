@@ -37,6 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/git"
 )
 
@@ -472,6 +473,19 @@ var _ = Describe("Application Controller", func() {
 				Expect(app.Status.OutOfSyncReason).To(ContainSubstring("no longer in Git"))
 			}
 		}
+	})
+
+	It("keeps a project inside its folder of the configuration repository", func() {
+		e := setup(openProject(""))
+		var repo gitopsv1alpha1.Repository
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: e.id}, &repo)).To(Succeed())
+		repo.Annotations = map[string]string{configrepo.Annotation: "true"}
+		Expect(k8sClient.Update(ctx, &repo)).To(Succeed())
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(e.id, "x")}
+		createApp(e, automated(false, false))
+		app := reconcileApp(e)
+		Expect(readyCondition(app).Reason).To(Equal("ProjectDenied"))
+		Expect(readyCondition(app).Message).To(ContainSubstring("may only use paths inside projects/"))
 	})
 
 	It("denies repositories and namespaces the project does not allow", func() {

@@ -41,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/engine"
 	"github.com/proacd/proacd/internal/forge"
 	"github.com/proacd/proacd/internal/git"
@@ -280,8 +281,8 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		}
 		return nil, fail("RepositoryError", "reading repository: %v", err)
 	}
-	if repo.Spec.Type != "" && repo.Spec.Type != repoTypeGit {
-		return nil, fail("UnsupportedRepository", "repository type %q is not supported yet", repo.Spec.Type)
+	if rerr := usableByPipeline(&repo, spec); rerr != nil {
+		return nil, rerr
 	}
 	auth, err := LoadGitAuth(ctx, r.Client, &repo)
 	if err != nil {
@@ -510,6 +511,20 @@ func gitCommit(p *gitopsv1alpha1.Pipeline, from, to string, plan promotion.Plan,
 		msg += "\nApproved-by: " + approver
 	}
 	return git.CommitOptions{BaseBranch: base, PushBranch: push, Message: msg}
+}
+
+// usableByPipeline says whether the pipeline may write to the repository. In the configuration repository it
+// keeps to the folder of its project.
+func usableByPipeline(repo *gitopsv1alpha1.Repository, spec gitopsv1alpha1.PipelineSpec) *reasonError {
+	if repo.Spec.Type != "" && repo.Spec.Type != repoTypeGit {
+		return fail("UnsupportedRepository", "repository type %q is not supported yet", repo.Spec.Type)
+	}
+	for _, s := range spec.Stages {
+		if err := configrepo.CheckPath(repo, spec.Project, s.Path); err != nil {
+			return fail("ProjectDenied", "stage %q: %v", s.Name, err)
+		}
+	}
+	return nil
 }
 
 // stagePath is where a stage keeps what is promoted, inside a checkout. The leading slash makes ".." harmless:

@@ -46,6 +46,7 @@ import (
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/addons"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/engine"
 	"github.com/proacd/proacd/internal/git"
 	"github.com/proacd/proacd/internal/render"
@@ -317,6 +318,15 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 		}
 		return fail("ProjectError", "reading project: %v", err)
 	}
+	// The configuration repository is open to every project, each in its own folder.
+	var repo gitopsv1alpha1.Repository
+	var repoErr error
+	if spec.Source.Builtin == "" {
+		repoErr = r.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: spec.Source.Repository}, &repo)
+		if repoErr == nil {
+			configrepo.Allow(&project, &repo)
+		}
+	}
 	if err := checkProjectSource(&project, spec); err != nil {
 		return fail("ProjectDenied", "%v", err)
 	}
@@ -333,12 +343,14 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 
 	// 2. Repository and credentials.
-	var repo gitopsv1alpha1.Repository
-	if err := r.Get(ctx, types.NamespacedName{Namespace: HubNamespace, Name: spec.Source.Repository}, &repo); err != nil {
+	if err := repoErr; err != nil {
 		if apierrors.IsNotFound(err) {
 			return fail("RepositoryNotFound", "repository %q not found", spec.Source.Repository)
 		}
 		return fail("RepositoryError", "reading repository: %v", err)
+	}
+	if err := configrepo.CheckPath(&repo, spec.Project, spec.Source.Path); err != nil {
+		return fail("ProjectDenied", "%v", err)
 	}
 	if repo.Spec.Type != "" && repo.Spec.Type != repoTypeGit {
 		return fail("UnsupportedRepository", "repository type %q is not supported yet", repo.Spec.Type)

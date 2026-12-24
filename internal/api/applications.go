@@ -13,6 +13,7 @@ import (
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/controller"
 	"github.com/proacd/proacd/internal/render"
 )
@@ -94,15 +95,24 @@ func (s *Server) checkApplication(ctx context.Context, project *gitopsv1alpha1.P
 			return &fieldError{"the namespace must be lowercase letters, digits and dashes: " + errs[0]}
 		}
 	}
+	var repo gitopsv1alpha1.Repository
+	repoErr := s.Client.Get(ctx, types.NamespacedName{Namespace: project.Namespace, Name: spec.Source.Repository}, &repo)
+	if repoErr != nil && !apierrors.IsNotFound(repoErr) {
+		return repoErr
+	}
+	if repoErr == nil {
+		// The configuration repository is open to every project, each in its own folder.
+		project = project.DeepCopy()
+		configrepo.Allow(project, &repo)
+	}
 	if err := controller.CheckProject(project, *spec); err != nil {
 		return &fieldError{err.Error()}
 	}
-	var repo gitopsv1alpha1.Repository
-	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: project.Namespace, Name: spec.Source.Repository}, &repo); err != nil {
-		if apierrors.IsNotFound(err) {
-			return &fieldError{"the repository " + spec.Source.Repository + " does not exist"}
-		}
-		return err
+	if repoErr != nil {
+		return &fieldError{"the repository " + spec.Source.Repository + " does not exist"}
+	}
+	if err := configrepo.CheckPath(&repo, project.Name, spec.Source.Path); err != nil {
+		return &fieldError{err.Error()}
 	}
 	if spec.Destination.Cluster == controller.InClusterName {
 		// The cluster the hub runs in is always there, with no Cluster object.

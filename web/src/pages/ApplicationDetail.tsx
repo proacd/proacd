@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
 import { PauseButton, PausedChip } from '../components/PauseButton'
 import { ResourceTree } from '../components/ResourceTree'
+import { ValuesDialog } from '../components/ValuesDialog'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { SyncButton } from '../components/SyncButton'
 import { ago, formatTime, shortRevision } from '../format'
@@ -49,6 +50,8 @@ export function ApplicationDetail() {
   })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState(false)
+  const [editingValues, setEditingValues] = useState(false)
+  const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
   const back = { to: '/applications', label: t('apps.title') }
 
   if (q.isLoading) return <Page title={name} back={back}><Loading /></Page>
@@ -63,6 +66,9 @@ export function ApplicationDetail() {
   const groups = groupByKind(s.resources ?? [])
   const canSync = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('sync')))
   const canEdit = Boolean(me.data?.admin || me.data?.projects.some((p) => p.name === a.spec.project && p.permissions.includes('admin')))
+  // Written by ProaCD: in its repository, with the values and the version of one environment.
+  const managed = a.spec.source.repository === config.data?.name && Boolean(config.data?.connected) &&
+    Boolean(a.spec.source.path?.startsWith(`projects/${a.spec.project}/apps/`)) && a.spec.source.helm?.valueFiles?.length === 2
 
   return (
     <Page
@@ -72,6 +78,7 @@ export function ApplicationDetail() {
       actions={(
         <>
           <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} />
+          {canEdit && managed && <button className="btn" onClick={() => setEditingValues(true)}><Icon name="edit" size={15} />{t('managed.values')}</button>}
           {canEdit && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={15} />{t('common.edit')}</button>}
           {canSync && <PauseButton app={a} />}
           <SyncButton app={a} />
@@ -119,6 +126,7 @@ export function ApplicationDetail() {
         </section>
       )}
       <HistoryPanel app={a} canRollback={canSync} />
+      {editingValues && <ValuesDialog app={a} onClose={() => setEditingValues(false)} />}
       {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>
   )

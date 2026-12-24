@@ -1,5 +1,5 @@
 import { endSession, idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo } from './types'
+import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -58,6 +58,12 @@ export const api = {
   updateApplication: (ns: string, name: string, spec: Application['spec'], resourceVersion?: string) =>
     call<Application>('PUT', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`, { spec, resourceVersion }),
   deleteApplication: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`),
+  configRepository: () => call<ConfigRepository>('GET', '/api/v1/config-repository'),
+  connectConfigRepository: (body: ConfigRepositoryInput) => call<ConfigRepository>('POST', '/api/v1/config-repository', body),
+  createService: (body: ServiceInput) => call<{ applications: string[] }>('POST', '/api/v1/config-repository/applications', body),
+  values: (ns: string, name: string) => call<ServiceValues>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/values`),
+  saveValues: (ns: string, name: string, body: ServiceValues) =>
+    call<ServiceValues>('PUT', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/values`, body),
   createRepository: (ns: string, body: RepositoryInput) =>
     call<RepositoryRef>('POST', `/api/v1/namespaces/${seg(ns)}/repositories`, body),
   updateRepository: (ns: string, name: string, body: RepositoryInput) =>

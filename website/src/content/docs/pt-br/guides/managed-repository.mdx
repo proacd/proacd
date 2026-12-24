@@ -1,0 +1,64 @@
+---
+title: Repositório gerenciado
+description: Conecte um repositório Git vazio uma vez e crie serviços web por formulário. O ProaCD escreve os arquivos e faz os commits.
+sidebar:
+  order: 6.5
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Você conecta um repositório Git vazio. Daí em diante cria e altera serviços web no ProaCD, e ele faz os commits nesse repositório. O Git continua sendo a fonte da verdade: você só não precisa organizá-lo.
+
+## Conectar o repositório
+
+Só um administrador do hub faz isso, uma vez.
+
+<Steps>
+
+1. Crie um repositório vazio no seu Git, por exemplo `proacd-config`.
+2. Em **Repositórios**, clique em **Conectar repositório**.
+3. Informe o endereço e um token de acesso que leia e escreva nele, ou uma chave SSH privada. Com chave, cadastre a pública no repositório como deploy key **com permissão de escrita**.
+
+</Steps>
+
+README, licença ou `.gitignore` não atrapalham. Um repositório com outros arquivos é recusado: o ProaCD nunca escreve por cima. Um que ele já escreveu é aceito como está.
+
+Pelo terminal, com o token em uma variável de ambiente para não aparecer no comando:
+
+```bash
+PROA_GIT_TOKEN="$(cat token.txt)" proa config-repo connect https://gitlab.com/acme/proacd-config.git
+```
+
+## Criar um serviço
+
+O projeto precisa de pelo menos um [ambiente](/pt-br/guides/pipelines/). Em **Aplicações**, clique em **Novo serviço** e informe imagem, versão e porta, as variáveis e, para cada ambiente, as réplicas e o domínio. O ProaCD cria uma aplicação por ambiente, com o nome `serviço-ambiente`.
+
+```bash
+proa app create api --project shop --image ghcr.io/acme/api --tag 1.4.2 --environment shop-dev --environment shop-prod,replicas=4,domain=api.acme.com
+```
+
+Cada ambiente precisa do seu próprio cluster e namespace. Cada serviço ganha um Deployment, um Service e, quando tem domínio, um Ingress.
+
+## Alterar
+
+Na página da aplicação, **Valores** mostra três textos: o que é só daquele ambiente, a versão que ele roda e o que todos os ambientes compartilham. Salvar é um commit no seu nome. O ProaCD renderiza o serviço antes e recusa valores que o quebrariam.
+
+## O que é gravado
+
+```text
+proacd.yaml
+projects/shop/apps/api/
+  Chart.yaml
+  templates/
+  values.yaml              comum a todos os ambientes
+  shop-dev/values.yaml     só de shop-dev
+  shop-dev/release.yaml    a versão de shop-dev
+```
+
+Cada serviço leva sua própria cópia do chart, então atualizar o ProaCD nunca muda o que está rodando. Você também pode editar esses arquivos pelo Git.
+
+Um projeto só usa a própria pasta, `projects/<projeto>/`. Nunca coloque segredos nos valores: eles ficariam no Git. Use um [External Secret](/pt-br/guides/secrets/).
+
+## Ainda não
+
+Usar o seu próprio chart por essas telas, promover entre ambientes com pipeline nessa estrutura e criar o repositório para você ainda não estão disponíveis.

@@ -17,6 +17,7 @@ import (
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
+	"github.com/proacd/proacd/internal/configrepo"
 	"github.com/proacd/proacd/internal/controller"
 )
 
@@ -276,15 +277,22 @@ func (s *Server) checkPipeline(ctx context.Context, project *gitopsv1alpha1.Proj
 	if spec.Repository == "" {
 		return &fieldError{"choose the repository where promotions are written"}
 	}
-	if !controller.RepositoryAllowed(project, spec.Repository) {
-		return &fieldError{"the project " + project.Name + " does not allow the repository " + spec.Repository}
-	}
 	var repo gitopsv1alpha1.Repository
 	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: project.Namespace, Name: spec.Repository}, &repo); err != nil {
 		if apierrors.IsNotFound(err) {
 			return &fieldError{"the repository " + spec.Repository + " does not exist"}
 		}
 		return err
+	}
+	allowed := project.DeepCopy()
+	configrepo.Allow(allowed, &repo)
+	if !controller.RepositoryAllowed(allowed, spec.Repository) {
+		return &fieldError{"the project " + project.Name + " does not allow the repository " + spec.Repository}
+	}
+	for _, st := range spec.Stages {
+		if err := configrepo.CheckPath(&repo, project.Name, strings.TrimSpace(st.Path)); err != nil {
+			return &fieldError{err.Error()}
+		}
 	}
 	switch spec.Strategy {
 	case "", strategyCommit, strategyPullRequest:

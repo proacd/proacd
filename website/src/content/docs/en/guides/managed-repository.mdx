@@ -1,0 +1,64 @@
+---
+title: Managed repository
+description: Connect an empty Git repository once and create web services from a form. ProaCD writes the files and the commits.
+sidebar:
+  order: 6.5
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+You connect one empty Git repository. From then on you create and change web services in ProaCD, and it commits to that repository. Git is still the source of truth: you just do not have to organise it.
+
+## Connect the repository
+
+Only an administrator of the hub does this, once.
+
+<Steps>
+
+1. Create an empty repository in your Git host, for example `proacd-config`.
+2. In **Repositories**, press **Connect a repository**.
+3. Give its address and either an access token that can read and write it, or an SSH private key. With a key, add the public one to the repository as a deploy key **with write access**.
+
+</Steps>
+
+A README, a licence or a `.gitignore` are fine. A repository with other files is refused: ProaCD never writes over one. A repository it wrote before is accepted as it is.
+
+From the terminal, with the token in an environment variable so it does not appear in the command:
+
+```bash
+PROA_GIT_TOKEN="$(cat token.txt)" proa config-repo connect https://gitlab.com/acme/proacd-config.git
+```
+
+## Create a service
+
+The project needs at least one [environment](/en/guides/pipelines/). On **Applications**, press **New service** and give the image, version and port, the variables, and for each environment the replicas and the domain. ProaCD creates one application per environment, named `service-environment`.
+
+```bash
+proa app create api --project shop --image ghcr.io/acme/api --tag 1.4.2 --environment shop-dev --environment shop-prod,replicas=4,domain=api.acme.com
+```
+
+Each environment needs its own cluster and namespace. Each service gets a Deployment, a Service and, when it has a domain, an Ingress.
+
+## Change it
+
+On the page of the application, **Values** shows three texts: what is only of that environment, the version it runs, and what all environments share. Saving is a commit in your name. ProaCD renders the service first and refuses values that would break it.
+
+## What is written
+
+```text
+proacd.yaml
+projects/shop/apps/api/
+  Chart.yaml
+  templates/
+  values.yaml              common to all environments
+  shop-dev/values.yaml     only of shop-dev
+  shop-dev/release.yaml    the version of shop-dev
+```
+
+Each service carries its own copy of the chart, so upgrading ProaCD never changes what is running. You may edit these files in Git too.
+
+A project can only use its own folder, `projects/<project>/`. Never put secrets in the values: they would be in Git. Use an [External Secret](/en/guides/secrets/).
+
+## Not yet
+
+Using your own chart from these screens, promoting between environments with a pipeline on this layout, and creating the repository for you are not available yet.

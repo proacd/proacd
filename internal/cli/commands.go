@@ -87,7 +87,7 @@ func NewRootCommand(e *Env, version string) *cobra.Command {
 	root.PersistentFlags().StringVarP(&f.project, "project", "p", "", "Only the resources of this project (also tells apart two with the same name)")
 	root.PersistentFlags().StringVarP(&f.output, "output", "o", "table", "Output format: table or json")
 
-	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e))
+	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e), configRepoCmd(e))
 	return root
 }
 
@@ -254,7 +254,8 @@ func appCmd(e *Env, f *flags) *cobra.Command {
 
 	app.AddCommand(appListCmd(e, f), appGetCmd(e, f), appSyncCmd(e, f), appHistoryCmd(e, f), appRollbackCmd(e, f), appResourceCmd(e, f),
 		appPauseCmd(e, f, "pause", "Stop the automatic sync of an application until it is resumed", true, "Paused"),
-		appPauseCmd(e, f, "resume", "Let an application sync automatically again", false, "Resumed"))
+		appPauseCmd(e, f, "resume", "Let an application sync automatically again", false, "Resumed"),
+		appCreateCmd(e))
 	return app
 }
 

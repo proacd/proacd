@@ -271,6 +271,16 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     }, 3_000)
     return undefined
   }
+  const valuesOf = /\/applications\/([^/]+)\/values$/.exec(path)
+  if (method === 'GET' && valuesOf) {
+    return {
+      common: 'image:\n  repository: ghcr.io/acme/web\nport: 8080\nenv:\n  LOG_LEVEL: info\n', environment: 'replicas: 3\ndomain: web.acme.dev\n',
+      release: 'image:\n  tag: 2.14.1\n', revision: 'demo',
+    }
+  }
+  if (path === '/api/v1/config-repository' && method === 'GET') {
+    return { connected: true, name: 'shop-config', branch: 'main', url: 'https://git.acme.dev/shop/config.git' }
+  }
   if (method !== 'GET') return undefined
   if (path === '/api/v1/repositories') {
     return {

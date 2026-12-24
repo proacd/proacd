@@ -14,6 +14,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -49,6 +50,10 @@ type Server struct {
 	// Local, when set, lets the User resources of the hub sign in with a password.
 	Local  *auth.Local
 	addons addonCache
+	// Git reads and writes the configuration repository. The default talks to the real one.
+	Git GitClient
+	// configWrites queues the commits to the configuration repository.
+	configWrites sync.Mutex
 	// UI, when set, is served at "/". Unknown paths answer with index.html.
 	UI fs.FS
 }
@@ -87,6 +92,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/repositories/{name}", s.deleteRepository)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/repositories/{name}/webhook", s.createWebhook)
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/repositories/{name}/webhook", s.deleteWebhook)
+	mux.HandleFunc("GET /api/v1/config-repository", s.getConfigRepository)
+	mux.HandleFunc("POST /api/v1/config-repository", s.connectConfigRepository)
+	mux.HandleFunc("POST /api/v1/config-repository/applications", s.createManagedApplication)
+	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/applications/{name}/values", s.getValues)
+	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/applications/{name}/values", s.putValues)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications", s.createApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/environments", s.createEnvironment)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/environments/{name}", s.updateEnvironment)

@@ -17,7 +17,7 @@ interface Props {
 }
 
 /** An address reached over SSH: ssh://… or user@host:path. */
-const isSSH = (url: string) => /^ssh:\/\//i.test(url.trim()) || /^[\w.-]+@[\w.-]+:[^\s/]/.test(url.trim()) || /^[\w.-]+@[\w.-]+:\//.test(url.trim())
+export const isSSH = (url: string) => /^ssh:\/\//i.test(url.trim()) || /^[\w.-]+@[\w.-]+:[^\s/]/.test(url.trim()) || /^[\w.-]+@[\w.-]+:\//.test(url.trim())
 
 /** Creates a repository, or changes its address, host and credentials. The saved credentials are never shown. */
 export function RepositoryDialog({ repository, namespace = 'default', onClose }: Props) {

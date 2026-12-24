@@ -294,3 +294,37 @@ export interface TreeNode {
   createdAt?: string
   children?: TreeNode[]
 }
+
+/** The repository ProaCD writes configuration to. The address is told to administrators only. */
+export interface ConfigRepository {
+  connected: boolean
+  name?: string
+  url?: string
+  branch?: string
+}
+
+export interface ConfigRepositoryInput {
+  url: string
+  branch?: string
+  credentials?: RepositoryInput['credentials']
+}
+
+/** A web service created from the chart of ProaCD. */
+export interface ServiceInput {
+  name: string
+  project: string
+  image: string
+  tag: string
+  port: number
+  env: Record<string, string>
+  environments: { environment: string; replicas: number; domain?: string }[]
+  automated: boolean
+}
+
+/** The files of a managed application that can be edited. */
+export interface ServiceValues {
+  common: string
+  environment: string
+  release: string
+  revision: string
+}
