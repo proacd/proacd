@@ -78,6 +78,10 @@ func (r *UserReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if meta.SetStatusCondition(&user.Status.Conditions, cond) || user.Status.PasswordSecret != name {
 		user.Status.PasswordSecret = name
 		if err := r.Status().Update(ctx, &user); err != nil {
+			// A conflict means this reconcile read an old copy of the User. The newer one has its own event.
+			if apierrors.IsConflict(err) {
+				return ctrl.Result{}, nil
+			}
 			return ctrl.Result{}, client.IgnoreNotFound(err)
 		}
 		log.Info("Updated User", "name", user.Name, "ready", cond.Status)
