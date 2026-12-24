@@ -16,6 +16,8 @@ ProaCD is a GitOps engine for Kubernetes: a hub (control plane) reads Git, rende
 
 ![Approving a promotion, with the difference](website/src/assets/screens/en/approval.png)
 
+![Drawing a pipeline as a route: a port for each environment and a barrier with its rule](website/src/assets/screens/en/pipeline-editor.png)
+
 ![Applications with the version each one runs](website/src/assets/screens/en/applications.png)
 
 ![The settings of an environment, as a form](website/src/assets/screens/en/settings.png)
@@ -122,6 +124,8 @@ Helm charts are rendered against the target cluster, so a chart's `kubeVersion` 
 
 The hub never holds credentials for a workload cluster. An agent in that cluster dials the hub, so the cluster only needs outbound access. The hub then sends the Kubernetes API calls it needs over that connection, and the agent runs them with its own service account.
 
+In the UI, hub administrators can do the three steps below from **Clusters → Add cluster**, which gives one command with the address and the token filled in. By hand:
+
 1. In the hub, create a `Cluster`. The controller creates the Secret `<name>-agent-token` with a random token (or use `spec.agentTokenSecretRef` to bring your own).
 
    ```bash
@@ -222,7 +226,7 @@ An `ExternalSecret`, `ClusterExternalSecret`, `SecretStore`, `ClusterSecretStore
 
 **Webhooks.** By default the hub looks at Git every 3 minutes. A webhook makes a push show up at once: in the repository form, choose "Create webhook", then add it on the Git host with the address and the secret shown (the secret is shown once; "Make a new secret" replaces it). On GitHub use the content type `application/json` and the push event; on GitLab paste the secret in "Secret token" and choose push events. The hub checks the signature (`X-Hub-Signature-256`) or the token (`X-Gitlab-Token`), and every application and pipeline that uses the repository looks at Git right away; other events and pings are answered and ignored. The address `/api/v1/webhooks/<namespace>/<repository>` needs no sign-in, so the hub must be reachable from the Git host. With `kubectl`, a Secret `<repository>-webhook` with the key `secret`, owned by the Repository, does the same. The 3 minutes stay as a safety net.
 
-**Opening pull requests.** With the `PullRequest` strategy the hub opens the pull request (GitHub) or merge request (GitLab) itself, which needs an access token of the Git host. By default it uses the token of the `Repository`. A repository that uses an SSH key has no such token, so a pipeline can keep its own: type it in the pipeline form, or send `pullRequestToken` when creating or changing the pipeline through the API (`removePullRequestToken: true` drops it). The hub keeps it in a Secret named `<pipeline>-pull-request` in the namespace of the project, owned by the pipeline, and never sends it back; with `kubectl`, point `spec.pullRequest.secretRef` at a Secret of your own with the key `token`. The repository must have its `provider` set. The token needs permission to push branches and open pull requests in the repository, and the pipeline reports `PullRequestTokenNotFound` when its Secret is missing.
+**Opening pull requests.** With the `PullRequest` strategy the hub opens the pull request (GitHub) or merge request (GitLab) itself, which needs an access token of the Git host. By default it uses the token of the `Repository`. A repository that uses an SSH key has no such token, so a pipeline can keep its own: type it on the pipeline screen, under **Advanced**, or send `pullRequestToken` when creating or changing the pipeline through the API (`removePullRequestToken: true` drops it). The hub keeps it in a Secret named `<pipeline>-pull-request` in the namespace of the project, owned by the pipeline, and never sends it back; with `kubectl`, point `spec.pullRequest.secretRef` at a Secret of your own with the key `token`. The repository must have its `provider` set. The token needs permission to push branches and open pull requests in the repository, and the pipeline reports `PullRequestTokenNotFound` when its Secret is missing.
 
 **Waiting before a promotion.** A stage can say `promoteAfter: 72h`: what was promoted into the previous stage must have been healthy there that long before it is promoted into this one (a "soak time"). The wait is of one exact change: it starts when the previous stage runs that change and is healthy, and it starts again if the change is replaced or the previous stage stops being healthy. When it ends the promotion goes on as usual, so an approval, when the stage requires one, is still asked for. The stage shows `Scheduled` and when it is due. People with the `promote` permission can skip the wait (`POST …/pipelines/{name}/stages/{stage}/promote` with `{"proposal": "<id>"}`, or `proa pipeline promote NAME STAGE`) and can freeze a whole pipeline (`POST …/pipelines/{name}/pause` with `{"paused": true}`, or `proa pipeline pause NAME`, `resume`): while it is paused nothing is promoted, and applications keep syncing. Freezing takes `promote` for the whole project, not only for some environments.
 

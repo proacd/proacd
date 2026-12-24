@@ -914,3 +914,66 @@ input.shimmer { min-height: 2.4rem; }
 .shimmer--text { height: 1rem; width: 60%; border-radius: 6px; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } }
+
+/* Installing the agent of a cluster. */
+.addr { display: flex; gap: 0.5rem; }
+.addr input { flex: 1; min-width: 0; }
+.install { display: flex; flex-direction: column; gap: 0.5rem; }
+.install__code { margin: 0; max-height: 14rem; overflow: auto; padding: 0.8rem 1rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-2); font: 0.78rem/1.55 var(--font-mono); }
+.install__copy { align-self: flex-start; }
+.notice { margin: 0; padding: 0.6rem 0.8rem; border-radius: 8px; border: 1px solid var(--warn); font-size: 0.85rem; }
+
+/* A pipeline being drawn as a route: ports, and barriers on the way into each. */
+.route { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; }
+.route > * { box-sizing: border-box; width: 100%; max-width: none; }
+.sea { border-radius: 14px; border: 1px solid var(--line-strong); overflow-x: auto; padding: 1.4rem 1rem 1.8rem;
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='14'%3E%3Cpath d='M0 8q12-7 24 0t24 0' fill='none' stroke='%234aa3c7' stroke-opacity='.28' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x left bottom 0.5rem; }
+.sea__empty { margin: 0; text-align: center; color: var(--ink-2); }
+.route__track { list-style: none; margin: 0 auto; padding: 0.25rem; display: flex; align-items: center; gap: 0.5rem; width: max-content; }
+.route__item { display: flex; align-items: center; gap: 0.5rem; flex: none; }
+.route__stage, .route__rule, .dock__port, .piece { font: inherit; color: var(--ink); background: var(--surface); border: 2px solid var(--line-strong); cursor: pointer; }
+.route__stage { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; min-width: 7rem; padding: 0.8rem 0.6rem; border-radius: 18px; cursor: grab; transition: transform 0.15s, border-color 0.15s; }
+.route__stage:hover { transform: translateY(-3px); }
+.route__stage .muted { font-size: 0.72rem; }
+.route__stage--reached { border-color: var(--good); }
+.route__mark { display: inline-flex; color: var(--ink-2); }
+.route__mark--boat { color: var(--brand); animation: bob 1.4s ease-in-out infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
+.route__rule { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; flex: none; box-sizing: border-box; width: 5.6rem; height: 5.6rem; padding: 0.3rem; border-radius: 50%; border-style: dashed; font-size: 0.68rem; line-height: 1.2; }
+.route__rule--gate { border-color: var(--warn); color: var(--warn); }
+.route__rule--holding { animation: knock 0.9s ease-in-out infinite; }
+@keyframes knock { 50% { transform: scale(1.1); } }
+.route__stage[aria-pressed='true'], .route__rule[aria-pressed='true'] { border-style: solid; border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 30%, transparent); }
+.dock { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+.dock__space { flex: 1; }
+.dock__port { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.7rem; border-radius: 999px; border-width: 1px; font-size: 0.82rem; cursor: grab; }
+.route__log { margin: 0; min-height: 1.3rem; font-size: 0.9rem; font-weight: 600; }
+.pieces { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.6rem; }
+.piece { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.7rem; border-radius: 12px; text-align: center; }
+.piece small { color: var(--ink-2); }
+.piece[aria-pressed='true'] { border-color: var(--brand); background: var(--brand-soft); }
+.route__summary { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.7rem 0.9rem; border-radius: 10px; border: 1px solid var(--line); font-size: 0.85rem; }
+.route__summary p { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .route__mark--boat, .route__rule--holding { animation: none; } .route__stage:hover { transform: none; } }
+
+/* The screen of one pipeline. */
+.pipeform { display: flex; flex-direction: column; gap: 1rem; max-width: 62rem; }
+.pipeform__body { display: flex; flex-direction: column; gap: 1rem; }
+.pipeform__bar { align-items: center; border-color: var(--line-strong); }
+.pipeform__actions { margin-left: auto; }
+
+/* The route is the screen: the rest around it is kept small. */
+.pipeform__app { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; padding: 0.9rem 1.25rem; align-items: start; }
+.pipeform__more > summary { cursor: pointer; padding: 0.9rem 1.25rem; }
+.pipeform__more > summary span { margin-left: 0.5rem; font-size: 0.85rem; }
+.route .sea { padding: 2.4rem 1rem 2.8rem; }
+.balloon { position: relative; scroll-margin-bottom: 6rem; width: min(34rem, 100%) !important; box-shadow: var(--shadow-lg); border: 1px solid var(--brand); background: var(--surface); }
+.balloon::before { content: ''; position: absolute; top: -7px; left: calc(var(--caret) - 6px); width: 12px; height: 12px; transform: rotate(45deg); background: var(--surface); border-left: 1px solid var(--brand); border-top: 1px solid var(--brand); }
+.balloon__close { position: absolute; top: 0.4rem; right: 0.4rem; }
+.balloon .rolebox__head { padding-right: 2.4rem; }
+.balloon > strong { padding-right: 2.4rem; }
+/* The list shows the same route. */
+.pipe .flow { border-radius: 12px; padding: 0.6rem 0.6rem 1.3rem; background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='14'%3E%3Cpath d='M0 8q12-7 24 0t24 0' fill='none' stroke='%234aa3c7' stroke-opacity='.28' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x left bottom 0.2rem; }
+.pipe .flow__icon--boat { color: var(--brand); animation: bob 1.8s ease-in-out infinite; }
+.pipe .flow__link--gate { color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { .pipe .flow__icon--boat { animation: none; } }

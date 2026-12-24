@@ -22,7 +22,7 @@ O cluster chamado `in-cluster` é sempre aquele onde o hub roda e não precisa d
    <Tabs syncKey="mode">
    <TabItem label="Interface">
 
-   Por enquanto os clusters são registrados com um manifesto. A página **Clusters** então mostra cada cluster, se o agente está conectado, as versões e quando foi visto pela última vez.
+   Em **Clusters**, os administradores do hub clicam em **Adicionar cluster**, dão um nome e recebem um único comando `kubectl apply` que instala o agente já com o endereço e o token preenchidos (cobre também o passo 2). A janela mostra quando o agente conecta, e um cluster desconectado tem **Instalar o agente** para ver o comando de novo. O hub sugere o endereço do `agentIngress` (`--agent-public-url`); você pode digitar outro.
 
    </TabItem>
    <TabItem label="Manifestos">

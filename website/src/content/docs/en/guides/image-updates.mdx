@@ -103,7 +103,7 @@ The credential is read-only access to one registry. Create a token that can **on
 | Docker Hub | An access token with **Read-only** permission |
 | Others | The user and password that `docker login` accepts |
 
-In the UI you type them in the pipeline form. ProaCD keeps them in a Secret of the pipeline and never shows them again: you can only replace or remove them. A saved credential is dropped if you change the image to another registry.
+In the UI you type them on the pipeline screen, under **Advanced**. ProaCD keeps them in a Secret of the pipeline and never shows them again: you can only replace or remove them. A saved credential is dropped if you change the image to another registry.
 
 With manifests, create the Secret in the namespace of the project. Reading the token this way keeps it out of your shell history:
 

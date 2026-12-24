@@ -22,7 +22,7 @@ The cluster named `in-cluster` is always the one the hub runs in and needs no ag
    <Tabs syncKey="mode">
    <TabItem label="UI">
 
-   Clusters are registered with a manifest for now. The **Clusters** page then shows each cluster, whether its agent is connected, the versions and when it was last seen.
+   In **Clusters**, hub administrators click **Add cluster**, give it a name, and get one `kubectl apply` command that installs the agent with its address and token already filled in (which covers step 2 too). The window shows when the agent connects, and a disconnected cluster has **Install the agent** to see the command again. The hub offers the address of `agentIngress` (`--agent-public-url`); you can type another.
 
    </TabItem>
    <TabItem label="Manifests">

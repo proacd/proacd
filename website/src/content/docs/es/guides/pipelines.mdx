@@ -34,10 +34,19 @@ Crear una aplicación gestionada ya crea su pipeline, con el mismo nombre, con l
 
 Cambia las reglas en la página de la aplicación, en **Entornos**. Para crear uno nuevo, abre el proyecto, pestaña **Pipelines → Nueva pipeline** (administradores del proyecto).
 
-- La **aplicación** y **cómo llega la promoción a Git** (commit o pull request).
-- Las **etapas**, en orden. Para cada una: el **entorno** (uno donde corre la aplicación), una **aprobación** opcional (obligatoria, y de qué grupos) y una **espera** opcional (un número y horas o días; la primera etapa no tiene). Las etapas se pueden mover y quitar.
+El pipeline tiene su propia pantalla, dibujada como la ruta de un barco: una versión nueva navega de izquierda a derecha, para en un puerto en cada entorno y cruza una barrera para llegar al siguiente.
 
-![Un pipeline, etapa por etapa, con una promoción esperando aprobación](../../../../assets/screens/es/pipelines.png)
+![La ruta de un pipeline, con la regla de una barrera abierta](../../../../assets/screens/es/pipeline-editor.png)
+
+1. Elige el **proyecto** y la **aplicación**.
+2. Arma la ruta: haz clic o arrastra un entorno del **astillero** para añadir un puerto, y arrastra puertos para cambiar el orden.
+3. Haz clic en una **barrera** para definir la regla para pasarla. **Libre** sigue en cuanto el entorno anterior está saludable. **Aprobación** espera a alguien de los grupos que indiques. **Espera** exige antes unas horas o días funcionando bien. Aprobación y Espera se pueden combinar.
+4. Revisa **En palabras**, debajo de la ruta, que dice lo mismo con frases.
+5. En **Avanzado**, elige cómo llega la promoción a Git (commit o pull request) y qué imágenes vigilar. Por defecto hace commit directo.
+
+**Probar la ruta** hace una simulación: el barco espera donde hay un plazo y se detiene donde hace falta aprobación, hasta que la apruebes ahí. No se promueve ni se guarda nada.
+
+![Una simulación detenida en una barrera que necesita aprobación](../../../../assets/screens/es/pipeline-rehearsal.png)
 
 </TabItem>
 <TabItem label="Manifiestos">
@@ -118,6 +127,10 @@ Una etapa con `approval.required` espera en la fase `WaitingApproval`. Aprueba q
 
 La página **Pipelines** muestra todos los pipelines, agrupados por proyecto. Cuando todos los entornos están sanos y ejecutan la misma versión, el pipeline ocupa una línea, con esa versión y **Ver detalles**; si no, muestra cada etapa. **Aprobar** muestra lo que estás aprobando: la versión que corre hoy, la que va a correr y la diferencia en el archivo de release y en las plantillas. Tras aprobar, la etapa indica **Esperando sincronización** hasta que el hub actúe.
 
+La lista dibuja la misma ruta, con un **barco** en el último entorno al que llegó la versión más nueva.
+
+![Un pipeline, etapa por etapa, con una promoción esperando aprobación](../../../../assets/screens/es/pipelines.png)
+
 ![Aprobar una promoción: versiones antes y después, y la diferencia](../../../../assets/screens/es/approval.png)
 
 </TabItem>
@@ -149,7 +162,7 @@ El hub necesita un token de acceso del servidor Git. Por defecto usa el token de
 <Tabs syncKey="mode">
 <TabItem label="UI">
 
-En el formulario del pipeline, con **Abrir pull request**, rellena el **Token del servidor Git**. El hub lo guarda en un Secret y no lo vuelve a mostrar; el campo avisa cuando hay uno guardado, y puedes cambiarlo o marcar la opción para eliminarlo.
+En la pantalla del pipeline, en **Avanzado**, con **Abrir pull request**, rellena el **Token del servidor Git**. El hub lo guarda en un Secret y no lo vuelve a mostrar; el campo avisa cuando hay uno guardado, y puedes cambiarlo o marcar la opción para eliminarlo.
 
 </TabItem>
 <TabItem label="Manifiestos">

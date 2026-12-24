@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
+import { AddClusterDialog } from '../components/AddClusterDialog'
+import { Icon } from '../components/Icon'
 import { Dialog } from '../components/Dialog'
 import { Page } from '../components/Page'
 import { Empty, ErrorBox, Loading } from '../components/State'
@@ -56,13 +58,23 @@ export function Clusters() {
   const q = useQuery({ queryKey: ['clusters'], queryFn: api.clusters })
   const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  // true adds a cluster; a name shows again how to install the agent of that one.
+  const [joining, setJoining] = useState<string | true>()
   const perCluster = new Map<string, number>()
   for (const a of apps.data ?? []) {
     perCluster.set(a.spec.destination.cluster, (perCluster.get(a.spec.destination.cluster) ?? 0) + 1)
   }
 
   return (
-    <Page eyebrow={t('nav.fleet')} title={t('clusters.title')}>
+    <Page
+      eyebrow={t('nav.fleet')} title={t('clusters.title')}
+      actions={me.data?.admin && (
+        <button type="button" className="btn btn--primary" onClick={() => setJoining(true)}>
+          <Icon name="plus" size={16} />{t('clusters.add')}
+        </button>
+      )}
+    >
+      {joining && <AddClusterDialog existing={joining === true ? undefined : joining} onClose={() => setJoining(undefined)} />}
       {q.isLoading && <Loading />}
       {q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
       {q.data?.length === 0 && (
@@ -90,7 +102,12 @@ export function Clusters() {
                 <div className="fact"><dt>{t('nav.applications')}</dt><dd>{perCluster.get(c.metadata.name) ?? 0}</dd></div>
                 <div className="fact"><dt>{t('clusters.secrets')}</dt><dd><SecretsState status={c.addons?.externalSecrets} /></dd></div>
               </dl>
-              {me.data?.admin && <div className="cluster__actions"><SecretsAction cluster={c} /></div>}
+              {me.data?.admin && (
+                <div className="cluster__actions">
+                  {!on && <button type="button" className="btn btn--small" onClick={() => setJoining(c.metadata.name)}>{t('clusters.install')}</button>}
+                  <SecretsAction cluster={c} />
+                </div>
+              )}
             </article>
           )
         })}

@@ -72,6 +72,7 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
+	var agentPublicURL, agentImage string
 	var agentAddr, agentCertFile, agentKeyFile string
 	var apiAddr, oidcIssuer, oidcClientID, oidcGroupsClaim, adminGroups, usersNamespace string
 	var localUsers bool
@@ -99,6 +100,10 @@ func main() {
 	}
 	flag.StringVar(&agentAddr, "agent-bind-address", ":8090",
 		"The address where cluster agents connect. Use 0 to disable the agent endpoint.")
+	flag.StringVar(&agentPublicURL, "agent-public-url", "",
+		"The address agents of other clusters reach the hub at, offered when a cluster is added.")
+	flag.StringVar(&agentImage, "agent-image", "",
+		"The image of the agent offered when a cluster is added. Empty uses the latest release.")
 	flag.StringVar(&agentCertFile, "agent-cert-file", "",
 		"The TLS certificate of the agent endpoint. Leave empty to serve plain HTTP behind a TLS-terminating proxy.")
 	flag.StringVar(&agentKeyFile, "agent-key-file", "", "The TLS key of the agent endpoint.")
@@ -274,6 +279,9 @@ func main() {
 			Clusters:   clusters,
 			Authorizer: auth.Authorizer{AdminGroups: admins},
 			Namespace:  hubNamespace(usersNamespace),
+
+			AgentPublicURL: agentPublicURL,
+			AgentImage:     agentImage,
 
 			OIDCIssuer:   oidcIssuer,
 			OIDCClientID: oidcClientID,

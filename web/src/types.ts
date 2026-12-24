@@ -352,3 +352,12 @@ export interface ServiceValues {
   release: string
   revision: string
 }
+
+/** What installs the agent of a cluster. */
+export interface AgentInstall {
+  ready: boolean
+  /** The address of the hub in the manifest; empty while nobody has said it. */
+  hubURL: string
+  manifest?: string
+  token?: string
+}

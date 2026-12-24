@@ -1,35 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { manageableProjects, projectKey, projectNamespace, withCurrent } from '../manageable'
 import { durationSeconds } from '../format'
 import { environmentRank } from '../units'
 import type { Pipeline, Stage } from '../types'
-import { ChipsInput } from './ChipsInput'
-import { Dialog } from './Dialog'
-import { Icon } from './Icon'
-import { fromImage, ImagesField, type ImageForm } from './ImagesField'
-import { SelectInput } from './SelectInput'
-import { useToast } from './Toast'
+import { Dialog } from '../components/Dialog'
+import { Page } from '../components/Page'
+import { Empty, ErrorBox, Loading } from '../components/State'
+import { Icon } from '../components/Icon'
+import { fromImage, ImagesField, type ImageForm } from '../components/ImagesField'
+import { SelectInput } from '../components/SelectInput'
+import { StageFlow, type StageForm } from '../components/StageFlow'
+import { useToast } from '../components/Toast'
 
 interface Props {
-  /** The pipeline being edited; without it the dialog creates one. */
+  /** The pipeline being edited; without it the form creates one. */
   pipeline?: Pipeline
   /** The project to start with, as "namespace/name", when creating. */
   project?: string
+  /** Leaves the form: after saving or deleting, and on cancel. */
   onClose: () => void
-}
-
-interface StageForm {
-  name: string
-  environment: string
-  path: string
-  required: boolean
-  groups: string[]
-  /** The wait before promoting into the stage: a number of hours or days; empty or 0 is none. */
-  wait: string
-  unit: 'h' | 'd'
 }
 
 const fromStage = (s: Stage): StageForm => {
@@ -57,7 +50,9 @@ const minutesOf = (duration?: string): string => {
 const serviceOf = (path?: string) => /^projects\/[^/]+\/apps\/[^/]+/.exec(path ?? '')?.[0] ?? ''
 
 /** Creates a pipeline of an application managed by ProaCD, or changes how it promotes and the stages it goes through. */
-export function PipelineDialog({ pipeline, project: initialProject, onClose }: Props) {
+export function PipelineForm({ pipeline: current, project: initialProject, onClose }: Props) {
+  // What is being edited is what was opened: a later answer of the hub must not slip under the fields.
+  const [pipeline] = useState(current)
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -80,6 +75,7 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const [interval, setCheckInterval] = useState(minutesOf(spec?.imageCheckInterval))
   const [serviceChoice, setService] = useState(serviceOf(spec?.stages[0]?.path))
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [incomplete, setIncomplete] = useState<number>()
 
   const manageable = manageableProjects(projects.data, me.data)
   const chosen = projectChoice || (manageable.length === 1 ? projectKey(manageable[0]) : '')
@@ -104,17 +100,6 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
     ...(accounts.data ?? []).flatMap((u) => u.groups),
     ...(projects.data ?? []).flatMap((p) => (p.spec.roles ?? []).flatMap((r) => r.groups ?? [])),
   ])].sort()
-
-  const setStage = (i: number, patch: Partial<StageForm>) => setStages(stages.map((s, j) => (j === i ? { ...s, ...patch } : s)))
-  const move = (i: number, by: number) => {
-    const next = [...stages]
-    ;[next[i], next[i + by]] = [next[i + by], next[i]]
-    setStages(next)
-  }
-  const addStage = () => {
-    const free = environmentsOf(service).find((e) => !stages.some((s) => s.environment === e)) ?? ''
-    setStages([...stages, { name: free, environment: free, path: '', required: false, groups: [], wait: '', unit: 'd' }])
-  }
 
   const body = () => ({
     spec: {
@@ -166,33 +151,24 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
     onSuccess: () => done(t('pipelines.form.deleted', { name: pipeline!.metadata.name })),
   })
 
-  if (confirmDelete && pipeline) {
-    return (
-    <Dialog
-      title={t('pipelines.form.deleteTitle', { name: pipeline.metadata.name })} onClose={() => setConfirmDelete(false)}
-      onSubmit={() => remove.mutate()} submitLabel={t('common.delete')} danger busy={remove.isPending} error={remove.error}
-    >
-      <p className="muted">{t('pipelines.form.deleteText')}</p>
-    </Dialog>
-  )
-}
-
 const noStages = stages.length === 0
 
-return (
-    <Dialog
-      wide busy={save.isPending} error={save.error} onClose={onClose} onSubmit={() => { if (!noStages && service) save.mutate() }}
-      title={pipeline ? t('pipelines.form.editTitle', { name: pipeline.metadata.name }) : t('pipelines.form.newTitle')}
-      submitLabel={pipeline ? t('common.save') : t('pipelines.form.create')}
-      extra={pipeline && (
-        <button type="button" className="btn btn--small" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={15} />{t('pipelines.form.delete')}</button>
-      )}
-    >
+  const title = pipeline ? t('pipelines.form.editTitle', { name: pipeline.metadata.name }) : t('pipelines.form.newTitle')
+  const submit = () => {
+    // A stage that is not open in the drawing has no field to complain in: it is opened instead.
+    const missing = stages.findIndex((s) => !s.name.trim() || !s.environment)
+    setIncomplete(missing < 0 ? undefined : missing)
+    if (!noStages && service && missing < 0) save.mutate()
+  }
+
+  return (
+    <>
+    <form className="pipeform" aria-label={title} onSubmit={(e) => { e.preventDefault(); if (!save.isPending) submit() }}>
+        <div className="panel pipeform__app">
       {!editing && (
         <label className="field">
           <span>{t('pipelines.form.name')}</span>
           <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={63} pattern="[a-z0-9]([\-a-z0-9]*[a-z0-9])?" autoCapitalize="none" spellCheck={false} />
-          <small className="muted">{t('pipelines.form.nameHint')}</small>
         </label>
       )}
       <div className="field">
@@ -211,11 +187,35 @@ return (
           label={t('managed.service')} value={service} onChange={chooseService} required disabled={!project}
           placeholder={t('managed.chooseService')} options={withCurrent(services, service || undefined).map((d) => ({ value: d, label: d.slice(d.lastIndexOf('/') + 1) }))}
         />
-        <small className="muted">
-          {t(config.data && !config.data.connected ? 'pipelines.form.noConfig' : project && services.length === 0 ? 'managed.noService' : 'managed.serviceHint')}
-        </small>
+        {(config.data && !config.data.connected) || (project && applications.data && services.length === 0) ? (
+          <small className="muted">{t(config.data?.connected ? 'managed.noService' : 'pipelines.form.noConfig')}</small>
+        ) : null}
       </div>
-
+        </div>
+        <section className="panel">
+          <div className="panel__head"><h2 className="panel__title">{t('pipelines.form.stages')}</h2></div>
+          <div className="panel__body pipeform__body">
+      <div className="field">
+        <small className="muted">{t('pipelines.form.stagesHint')}</small>
+        {noStages && <p className="muted">{t('pipelines.form.noStages')}</p>}
+        {incomplete !== undefined && <p className="muted" role="alert">{t('pipelines.flow.incomplete', { n: incomplete + 1 })}</p>}
+        <StageFlow
+          stages={stages} onChange={(next) => { setIncomplete(undefined); setStages(next) }} environments={environmentsOf(service)} groupNames={groupNames}
+          ready={Boolean(service)} focus={incomplete}
+        />
+      </div>
+          </div>
+        </section>
+        {/* A required field kept closed could not say what it misses. */}
+        <details className="panel pipeform__more" onInvalidCapture={(e) => { e.currentTarget.open = true }}>
+          <summary>
+            <strong>{t('pipelines.form.advanced')}</strong>{' '}
+            <span className="muted">
+              {t(strategy === 'Commit' ? 'pipelines.form.strategyCommit' : 'pipelines.form.strategyPullRequest')}
+              {images.length > 0 && ` · ${t('pipelines.form.watched', { count: images.length })}`}
+            </span>
+          </summary>
+          <div className="panel__body pipeform__body">
       <div className="field">
         <span>{t('pipelines.form.strategy')}</span>
         <SelectInput
@@ -251,62 +251,54 @@ return (
           <small className="muted">{t('pipelines.images.intervalHint')}</small>
         </label>
       )}
-
-      <div className="field">
-        <span>{t('pipelines.form.stages')}</span>
-        <small className="muted">{t('pipelines.form.stagesHint')}</small>
-        {noStages && <p className="muted">{t('pipelines.form.noStages')}</p>}
-        {stages.map((s, i) => (
-          <fieldset key={i} className="rolebox">
-            <legend className="sr-only">{s.name || t('pipelines.form.stage', { n: i + 1 })}</legend>
-            <div className="rolebox__head">
-              <input aria-label={t('pipelines.form.stageName')} placeholder={t('pipelines.form.stageName')} value={s.name} required maxLength={63} autoCapitalize="none" spellCheck={false} onChange={(e) => setStage(i, { name: e.target.value })} />
-              <button type="button" className="icon-tab" data-tip={t('pipelines.form.moveUp')} aria-label={`${t('pipelines.form.moveUp')}: ${s.name}`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" size={14} /></button>
-              <button type="button" className="icon-tab" data-tip={t('pipelines.form.moveDown')} aria-label={`${t('pipelines.form.moveDown')}: ${s.name}`} disabled={i === stages.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={14} /></button>
-              <button type="button" className="icon-tab" data-tip={t('pipelines.form.removeStage')} aria-label={`${t('pipelines.form.removeStage')}: ${s.name}`} onClick={() => setStages(stages.filter((_, j) => j !== i))}><Icon name="trash" size={14} /></button>
-            </div>
-            <div className="field">
-              <span>{t('pipelines.form.environment')}</span>
-              <SelectInput
-                label={`${t('pipelines.form.environment')} ${s.name}`} value={s.environment} onChange={(v) => setStage(i, { environment: v })} required
-                placeholder={t('pipelines.form.chooseEnvironment')} icon={<Icon name="layers" size={15} />}
-                options={withCurrent(environmentsOf(service), s.environment || undefined).map((e) => ({ value: e, label: e }))}
-              />
-            </div>
-            {i > 0 && (
-              <div className="field">
-                <span>{t('pipelines.form.wait')}</span>
-                <span className="waitrow">
-                  <input
-                    type="number" min={0} step={1} inputMode="numeric" value={s.wait} placeholder="0"
-                    aria-label={`${t('pipelines.form.wait')} ${s.name}`} onChange={(e) => setStage(i, { wait: e.target.value })}
-                  />
-                  <select value={s.unit} aria-label={`${t('pipelines.form.waitUnit')} ${s.name}`} onChange={(e) => setStage(i, { unit: e.target.value as 'h' | 'd' })}>
-                    <option value="h">{t('pipelines.form.waitUnitHours')}</option>
-                    <option value="d">{t('pipelines.form.waitUnitDays')}</option>
-                  </select>
-                </span>
-                <small className="muted">{t('pipelines.form.waitHint')}</small>
-              </div>
-            )}
-            <label className="check">
-              <input type="checkbox" checked={s.required} onChange={(e) => setStage(i, { required: e.target.checked })} />
-              <span>{t('pipelines.form.approval')}<small className="muted"> {t('pipelines.form.approvalHint')}</small></span>
-            </label>
-            {(s.required || s.groups.length > 0) && (
-              <div className="field">
-                <span>{t('pipelines.form.approvers')}</span>
-                <ChipsInput value={s.groups} onChange={(groups) => setStage(i, { groups })} label={`${t('pipelines.form.approvers')} ${s.name}`} placeholder={t('pipelines.form.approversPlaceholder')} suggestions={groupNames} />
-              </div>
-            )}
-          </fieldset>
-        ))}
-        <div className="destrow">
-          <button type="button" className="btn btn--small addbtn" onClick={addStage} disabled={!service || environmentsOf(service).every((e) => stages.some((s) => s.environment === e))}>
-            <Icon name="plus" size={14} />{t('pipelines.form.addStage')}
-          </button>
+          </div>
+        </details>
+        {save.isError && <ErrorBox error={save.error} />}
+        <div className="panel savebar pipeform__bar">
+          {pipeline && (
+            <button type="button" className="btn btn--small" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={15} />{t('pipelines.form.delete')}</button>
+          )}
+          <div className="savebar__actions pipeform__actions">
+            <button type="button" className="btn" onClick={onClose}>{t('common.cancel')}</button>
+            <button type="submit" className="btn btn--primary" disabled={save.isPending} aria-busy={save.isPending}>
+              {pipeline ? t('common.save') : t('pipelines.form.create')}
+            </button>
+          </div>
         </div>
-      </div>
-    </Dialog>
+    </form>
+      {/* Outside the form: a form cannot hold another. */}
+      {confirmDelete && pipeline && (
+        <Dialog
+          title={t('pipelines.form.deleteTitle', { name: pipeline.metadata.name })} onClose={() => setConfirmDelete(false)}
+          onSubmit={() => remove.mutate()} submitLabel={t('common.delete')} danger busy={remove.isPending} error={remove.error}
+        >
+          <p className="muted">{t('pipelines.form.deleteText')}</p>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+/** The screen of one pipeline, new or existing. */
+export function PipelineEditor() {
+  const { t } = useTranslation()
+  const { namespace, name } = useParams()
+  const [search] = useSearchParams()
+  const navigate = useNavigate()
+  const from = (useLocation().state as { from?: string } | null)?.from ?? '/pipelines'
+  const editing = name !== undefined
+  const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, enabled: editing })
+  const pipeline = q.data?.find((p) => p.metadata.namespace === namespace && p.metadata.name === name)
+  const title = editing ? t('pipelines.form.editTitle', { name }) : t('pipelines.form.newTitle')
+
+  return (
+    <Page eyebrow={t('pipelines.title')} title={title} back={{ to: from, label: t('common.back') }}>
+      {editing && q.isLoading && <Loading />}
+      {editing && q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
+      {editing && q.data && !pipeline && <div className="panel"><Empty title={t('pipelines.notFound')}>{null}</Empty></div>}
+      {(!editing || pipeline) && (
+        <PipelineForm key={`${namespace}/${name}`} pipeline={pipeline} project={search.get('project') ?? undefined} onClose={() => navigate(from)} />
+      )}
+    </Page>
   )
 }

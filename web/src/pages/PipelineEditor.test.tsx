@@ -6,8 +6,8 @@ import { I18nextProvider } from 'react-i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resources } from '../i18n'
 import type { Pipeline, Project } from '../types'
-import { PipelineDialog } from './PipelineDialog'
-import { ToastProvider } from './Toast'
+import { ToastProvider } from '../components/Toast'
+import { PipelineForm } from './PipelineEditor'
 
 const createPipeline = vi.fn()
 const updatePipeline = vi.fn()
@@ -37,11 +37,11 @@ async function setup(pipeline?: Pipeline) {
   render(
     <I18nextProvider i18n={instance}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ToastProvider><PipelineDialog pipeline={pipeline} onClose={() => undefined} /></ToastProvider>
+        <ToastProvider><PipelineForm pipeline={pipeline} onClose={() => undefined} /></ToastProvider>
       </QueryClientProvider>
     </I18nextProvider>,
   )
-  return screen.getByRole('dialog')
+  return screen.getByRole('form')
 }
 
 const release = (env: string) => `projects/shop/apps/api/shop-${env}/release.yaml`
@@ -55,18 +55,22 @@ const chooseApplication = async (dialog: HTMLElement) => {
   await pick(dialog, 'Application', 'api')
 }
 
+/** Opens the balloon of the barrier before a port. */
+const openRule = (dialog: HTMLElement, stage: string) => userEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^Rule to get into ${stage}`) }))
+
 const pick = async (dialog: HTMLElement, label: string, option: string) => {
   await userEvent.click(within(dialog).getByLabelText(label))
   await userEvent.click(await within(dialog).findByRole('option', { name: option }))
 }
 
-describe('PipelineDialog', () => {
+describe('PipelineForm', () => {
   beforeEach(() => { vi.clearAllMocks(); config.connected = true })
 
   it('promotes the release of an application, from one environment to the next', async () => {
     createPipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'api' }, spec: {} })
     const dialog = await setup()
     await chooseApplication(dialog)
+    await openRule(dialog, 'shop-prod')
     await userEvent.click(within(dialog).getByLabelText('Who can approve shop-prod'))
     await userEvent.click(await within(dialog).findByRole('option', { name: 'shop-release' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
@@ -86,13 +90,33 @@ describe('PipelineDialog', () => {
     const dialog = await setup()
     await chooseApplication(dialog)
     expect(within(dialog).queryByLabelText('Wait before promoting shop-dev')).not.toBeInTheDocument()
+    await openRule(dialog, 'shop-prod')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Wait\b/ }))
+    await userEvent.clear(within(dialog).getByLabelText('Wait before promoting shop-prod'))
     await userEvent.type(within(dialog).getByLabelText('Wait before promoting shop-prod'), '3')
+    expect(within(dialog).getByText(/After 3 days healthy in shop-stg/)).toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create pipeline' }))
 
     await waitFor(() => expect(createPipeline).toHaveBeenCalled())
     const stages = createPipeline.mock.calls[0][1].spec.stages
     expect(stages[0].promoteAfter).toBeUndefined()
     expect(stages[2].promoteAfter).toBe('72h')
+  })
+
+  it('builds the route from the dock and rehearses it up to the barrier', async () => {
+    const dialog = await setup()
+    await chooseApplication(dialog)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stage shop-dev' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove stage: shop-dev' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add shop-dev to the route' }))
+    // It went to the end: the route is stg, prod, dev.
+    expect(within(dialog).getByText(/goes to shop-stg first/)).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Try the route' }))
+    expect(await within(dialog).findByText(/Barrier closed/, undefined, { timeout: 3000 })).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve (rehearsal)' }))
+    expect(await within(dialog).findByText(/Route complete/, undefined, { timeout: 3000 })).toBeInTheDocument()
+    expect(createPipeline).not.toHaveBeenCalled()
   })
 
   it('asks for a configuration repository before anything', async () => {
@@ -118,7 +142,9 @@ describe('PipelineDialog', () => {
         stages: stagesOf('dev', 'stg', 'prod').map((s) => (s.name === 'dev' ? { ...s, requireHealthy: false } : s)),
       },
     })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Move down: dev' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stage dev' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Move later: dev' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stage prod' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove stage: prod' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
@@ -175,7 +201,7 @@ describe('PipelineDialog', () => {
   })
 })
 
-describe('PipelineDialog image updates', () => {
+describe('PipelineForm image updates', () => {
   beforeEach(() => vi.clearAllMocks())
 
   const watching = (imageCheckInterval: string): Pipeline => ({

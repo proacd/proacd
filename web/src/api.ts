@@ -1,6 +1,6 @@
 import { withApprovals } from './units'
 import { endSession, idToken } from './auth'
-import type { Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges } from './types'
+import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -118,5 +118,8 @@ export const api = {
   updateProject: (ns: string, name: string, spec: Project['spec'], resourceVersion?: string) =>
     call<Project>('PUT', `/api/v1/namespaces/${seg(ns)}/projects/${seg(name)}`, { spec, resourceVersion }),
   deleteProject: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/projects/${seg(name)}`),
+  createCluster: (name: string, displayName: string) => call<{ name: string }>('POST', '/api/v1/clusters', { name, displayName }),
+  agentInstall: (cluster: string, hubURL: string) =>
+    call<AgentInstall>('GET', `/api/v1/clusters/${seg(cluster)}/agent${hubURL ? `?hubURL=${encodeURIComponent(hubURL)}` : ''}`),
   clusters: async () => (await call<{ items: Cluster[] }>('GET', '/api/v1/clusters')).items,
 }

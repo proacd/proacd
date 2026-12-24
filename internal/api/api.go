@@ -45,6 +45,10 @@ type Server struct {
 	OIDCClientID string
 	// Namespace is where the hub lives: its Users, and what the interface creates (projects, repositories).
 	Namespace string
+	// AgentPublicURL is the address agents of other clusters reach the hub at, when it is known.
+	AgentPublicURL string
+	// AgentImage is the image of the agent in the install manifest. Empty keeps the one of the manifest.
+	AgentImage string
 	// Clusters, when set, lets the API read the live resources of applications.
 	Clusters controller.ClusterResolver
 	// Local, when set, lets the User resources of the hub sign in with a password.
@@ -72,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}", s.getPipeline)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/changes", s.pipelineChanges)
 	mux.HandleFunc("GET /api/v1/clusters", s.listClusters)
+	mux.HandleFunc("POST /api/v1/clusters", s.createCluster)
+	mux.HandleFunc("GET /api/v1/clusters/{name}/agent", s.agentManifest)
 	mux.HandleFunc("POST /api/v1/clusters/{name}/addons/external-secrets", s.enableExternalSecrets)
 	mux.HandleFunc("DELETE /api/v1/clusters/{name}/addons/external-secrets", s.disableExternalSecrets)
 	mux.HandleFunc("GET /api/v1/projects", s.listProjects)

@@ -288,6 +288,11 @@ function demoTree(name: string): { nodes: TreeNode[] } {
 export async function demoCall(method: string, path: string): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120))
   if (method === 'POST' && /\/addons\/external-secrets$/.test(path)) return { application: 'external-secrets-demo' }
+  if (method === 'POST' && path === '/api/v1/clusters') return { name: 'new-cluster' }
+  if (method === 'GET' && /^\/api\/v1\/clusters\/[^/]+\/agent/.test(path)) {
+    const hubURL = new URLSearchParams(path.split('?')[1] ?? '').get('hubURL') ?? 'https://agents.acme.dev'
+    return { ready: true, hubURL, token: 'demo-token', manifest: `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: proacd-agent\n---\n# ...\n  args:\n    - --hub-url=${hubURL}/connect\n---\nstringData:\n  token: "demo-token"\n` }
+  }
   if (method === 'POST' && path === '/api/v1/users') return { name: 'new-user', password: 'demo-Password-1234' }
   if (method === 'POST' && path.endsWith('/password')) return { password: 'demo-Password-1234' }
   if (method === 'POST' && /^\/api\/v1\/namespaces\/[^/]+\/applications$/.test(path)) {

@@ -22,7 +22,7 @@ El clúster llamado `in-cluster` es siempre donde corre el hub y no necesita age
    <Tabs syncKey="mode">
    <TabItem label="Interfaz">
 
-   Por ahora los clústeres se registran con un manifiesto. La página **Clusters** muestra después cada clúster, si su agente está conectado, las versiones y cuándo se vio por última vez.
+   En **Clústeres**, los administradores del hub pulsan **Añadir clúster**, le dan un nombre y reciben un único comando `kubectl apply` que instala el agente con la dirección y el token ya rellenados (cubre también el paso 2). La ventana indica cuándo el agente se conecta, y un clúster desconectado tiene **Instalar el agente** para ver el comando otra vez. El hub propone la dirección de `agentIngress` (`--agent-public-url`); puedes escribir otra.
 
    </TabItem>
    <TabItem label="Manifiestos">

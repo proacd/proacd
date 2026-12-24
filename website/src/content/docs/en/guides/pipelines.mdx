@@ -34,10 +34,19 @@ Creating a managed application already creates its pipeline, named after it, wit
 
 Change the rules on the page of the application, in **Environments**. To make a new one, open the project, tab **Pipelines → New pipeline** (administrators of the project).
 
-- The **application**, and **how a promotion reaches Git** (commit or pull request).
-- **Stages**, in order. For each: the **environment** (one the application runs in), an optional **approval** (required, and which groups), and an optional **wait** (a number and hours or days; the first stage has none). Stages can be moved and removed.
+The pipeline has a screen of its own, drawn as the route of a boat: a new version sails from left to right, stops at a port in each environment, and crosses a barrier to get to the next one.
 
-![A pipeline, stage by stage, with a promotion waiting for approval](../../../../assets/screens/en/pipelines.png)
+![The route of a pipeline, with the rule of one barrier open](../../../../assets/screens/en/pipeline-editor.png)
+
+1. Choose the **project** and the **application**.
+2. Build the route: click or drag an environment from the **dock** to add a port, and drag ports to change the order.
+3. Click a **barrier** to set the rule for getting past it. **Free** goes on as soon as the previous environment is healthy. **Approval** waits for someone, from the groups you name. **Wait** asks for some hours or days of healthy running first. Approval and Wait can be combined.
+4. Check **In words**, below the route, which says the same in sentences.
+5. Under **Advanced**, choose how a promotion reaches Git (commit or pull request) and which images to watch. The defaults commit directly.
+
+**Try the route** sails a rehearsal: the boat waits where there is a soak time and stops where an approval is needed, until you approve it there. Nothing is promoted and nothing is saved.
+
+![A rehearsal stopped at a barrier that needs approval](../../../../assets/screens/en/pipeline-rehearsal.png)
 
 </TabItem>
 <TabItem label="Manifests">
@@ -118,6 +127,10 @@ A stage with `approval.required` waits in the phase `WaitingApproval`. Someone w
 
 The **Pipelines** page shows every pipeline, grouped by project. When all environments are healthy and run the same version, a pipeline takes one line, with that version and **Show details**; otherwise it shows each stage. **Approve** opens what you are approving: the version running today, the one that will run, and the difference in the release file and in the templates. After approving, the stage says **Waiting for sync** until the hub acts.
 
+The list draws the same route, with a **boat** in the last environment the newest version has reached.
+
+![A pipeline, stage by stage, with a promotion waiting for approval](../../../../assets/screens/en/pipelines.png)
+
 ![Approving a promotion: versions before and after, and the difference](../../../../assets/screens/en/approval.png)
 
 </TabItem>
@@ -149,7 +162,7 @@ The hub needs an access token of the Git host. By default it uses the token of t
 <Tabs syncKey="mode">
 <TabItem label="UI">
 
-In the pipeline form, with **Open a pull request**, fill **Token of the Git host**. The hub keeps it in a Secret and never shows it again; the field says when one is saved, and you can replace it or tick **Remove the saved token**.
+On the pipeline screen, under **Advanced**, with **Open a pull request**, fill **Token of the Git host**. The hub keeps it in a Secret and never shows it again; the field says when one is saved, and you can replace it or tick **Remove the saved token**.
 
 </TabItem>
 <TabItem label="Manifests">

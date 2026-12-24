@@ -9,6 +9,7 @@
 # Re-include what the hub embeds in the binary (go:embed): the charts of the add-ons it installs and the known SSH hosts
 !internal/addons/charts/*.tgz
 !internal/git/known_hosts
+!config/agent/agent.yaml
 
 # Re-include Go module files
 !go.mod

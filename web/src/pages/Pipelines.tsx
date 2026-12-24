@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { ApproveDialog, type Pending } from '../components/ApproveDialog'
 import { Badge } from '../components/Badge'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
-import { PipelineDialog } from '../components/PipelineDialog'
 import { ProjectGroups, useProjectOrder } from '../components/ProjectGroups'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Empty, ErrorBox, Loading } from '../components/State'
@@ -59,7 +59,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [order, setOrder] = useProjectOrder()
-  const [editing, setEditing] = useState<Pipeline | 'new' | null>(null)
+  const { pathname } = useLocation()
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
@@ -118,6 +118,10 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
     const behind = versions.size > 1 && !versions.has('–')
     const calm = healthy && versions.size === 1 && !versions.has('–') && !p.status?.images?.some((x) => x.message)
     const short = calm && !opened.includes(key)
+    // The boat is at the last port, counting from the first, that runs the version that entered the route.
+    const newest = versionIn(p, p.spec.stages[0]?.environment)
+    const stopped = p.spec.stages.findIndex((s) => versionIn(p, s.environment) !== newest)
+    const boat = newest === '–' ? -1 : (stopped < 0 ? p.spec.stages.length : stopped) - 1
     return (
       <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}${short ? ' pipe--short' : ''}`}>
         <header className="pipe__head">
@@ -151,9 +155,10 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
             </button>
           )}
           {administers(me.data, p.spec.project) && (
-            <button className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`} onClick={() => setEditing(p)}>
+            <Link className="icon-tab" data-tip={t('common.edit')} aria-label={`${t('common.edit')}: ${p.metadata.name}`}
+              to={`/pipelines/${p.metadata.namespace}/${p.metadata.name}/edit`} state={{ from: pathname }}>
               <Icon name="edit" size={15} />
-            </button>
+            </Link>
           )}
         </header>
         {!short && (<>
@@ -176,8 +181,14 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
         <ol className="flow">
           {p.spec.stages.map((stage, i) => (
             <Fragment key={stage.name}>
-              {i > 0 && <li className="flow__link" aria-hidden="true"><Icon name="arrow" size={14} /></li>}
+              {i > 0 && (
+                <li className={`flow__link${stage.approval?.required ? ' flow__link--gate' : ''}`} aria-hidden="true">
+                  <Icon name={stage.approval?.required ? 'lock' : stage.promoteAfter ? 'clock' : 'arrow'} size={14} />
+                </li>
+              )}
               <StageCard
+                version={versionIn(p, stage.environment)}
+                boat={i === boat ? newest : undefined}
                 stage={stage}
                 status={statusOf(p, stage.name)}
                 canPromote={mayPromote(p.spec.project) && !p.spec.paused}
@@ -208,7 +219,11 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   return (
     <Page
       bare={Boolean(project)} eyebrow={t('nav.fleet')} title={t('pipelines.title')}
-      actions={mayCreate && <button className="btn btn--primary" onClick={() => setEditing('new')}><Icon name="plus" size={16} />{t('pipelines.new')}</button>}
+      actions={mayCreate && (
+        <Link className="btn btn--primary" to={project ? `/pipelines/new?project=${encodeURIComponent(project.name)}` : '/pipelines/new'} state={{ from: pathname }}>
+          <Icon name="plus" size={16} />{t('pipelines.new')}
+        </Link>
+      )}
     >
       {all.length > 0 && (
         <div className="filters">
@@ -234,7 +249,6 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
         <ProjectGroups groups={groups} order={order} setOrder={setOrder} collapsedKey="proacd.pipelines.collapsed" />
       )}
 
-      {editing && <PipelineDialog pipeline={editing === 'new' ? undefined : editing} project={project?.name} onClose={() => setEditing(null)} />}
       {pending && (
         <ApproveDialog
           pending={pending}
@@ -264,8 +278,11 @@ function Message({ text }: { text: string }) {
   )
 }
 
-function StageCard({ stage, status, canPromote, promoting, onPromoteNow, onApprove }: {
+function StageCard({ stage, version, boat, status, canPromote, promoting, onPromoteNow, onApprove }: {
   stage: Stage
+  version: string
+  /** The newest version, when this is the port it reached. */
+  boat?: string
   status: StageStatus
   canPromote: boolean
   promoting: boolean
@@ -280,8 +297,9 @@ function StageCard({ stage, status, canPromote, promoting, onPromoteNow, onAppro
   return (
     <li className={`flow__stage flow__stage--${state}`}>
       <div className="flow__top">
-        <span className="flow__icon" aria-hidden="true">
-          {stateIcon[state] ? <Icon name={stateIcon[state]!} size={16} className={state === 'moving' ? 'spin' : undefined} /> : <i className="flow__dot" />}
+        <span className={`flow__icon${boat ? ' flow__icon--boat' : ''}`} aria-hidden="true">
+          {boat && state !== 'failed' && state !== 'gate' ? <Icon name="boat" size={20} />
+            : <Icon name={stateIcon[state] && state !== 'done' ? stateIcon[state]! : 'anchor'} size={16} className={state === 'moving' ? 'spin' : undefined} />}
         </span>
         <div className="flow__who">
           <span className="flow__name">{stage.name}</span>
@@ -290,7 +308,7 @@ function StageCard({ stage, status, canPromote, promoting, onPromoteNow, onAppro
       </div>
       <div className="flow__meta">
         <Badge status={status.phase ?? 'Idle'} />
-        {status.revision && <span className="pennant">{shortRevision(status.revision)}</span>}
+        {version !== '–' ? <span className="pennant">{version}</span> : status.revision && <span className="pennant">{shortRevision(status.revision)}</span>}
       </div>
       {stage.approval?.required && state !== 'gate' && !scheduled && (
         <span className="flow__gate"><Icon name="lock" size={13} />{t('pipelines.approvalRequired')}</span>
@@ -305,6 +323,7 @@ function StageCard({ stage, status, canPromote, promoting, onPromoteNow, onAppro
           <Icon name="arrow" size={14} />{t('pipelines.promoteNow')}
         </button>
       )}
+      {boat && <span className="sr-only">{t('pipelines.flow.boatHere', { version: boat })}</span>}
       {message && <Message text={message} />}
       {status.phase === 'WaitingApproval' && status.proposal && (
         <button className="btn btn--warn flow__approve" onClick={() => onApprove(status)}>

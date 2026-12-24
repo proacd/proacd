@@ -206,6 +206,14 @@ ingress:
   tls:
     secretName: ""
 
+## Image of the agent, offered in the install command of a new cluster.
+##
+agent:
+  image:
+    repository: ghcr.io/proacd/proacd-agent
+    ## Empty follows the version of the chart.
+    tag: ""
+
 ## Ingress of the agents of other clusters (port 8090 of the hub, path /connect). Not needed for in-cluster only.
 ## The connection is a long-lived websocket, so raise the timeouts of the controller. With ingress-nginx:
 ##   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"

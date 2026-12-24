@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import type { Application, Stage } from '../types'
 import { appKey, environmentLabel, type Unit, imageVersion } from '../units'
@@ -9,7 +9,6 @@ import { ActivityChip } from './ActivityChip'
 import { ApproveDialog, type Pending } from './ApproveDialog'
 import { Badge } from './Badge'
 import { Icon } from './Icon'
-import { PipelineDialog } from './PipelineDialog'
 import { useToast } from './Toast'
 
 /** The environments of an application side by side, and how a change goes from one to the next. */
@@ -18,7 +17,7 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
   const qc = useQueryClient()
   const toast = useToast()
   const [pending, setPending] = useState<Pending | null>(null)
-  const [editingRules, setEditingRules] = useState(false)
+  const { pathname } = useLocation()
   const pipeline = unit.pipeline
   const approve = useMutation({
     mutationFn: (p: Pending) => api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? ''),
@@ -80,14 +79,13 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
             </p>
           </div>
           {canEdit && (pipeline
-            ? <button type="button" className="btn btn--small" onClick={() => setEditingRules(true)}><Icon name="edit" size={14} />{t('unit.editRules')}</button>
+            ? <Link className="btn btn--small" to={`/pipelines/${pipeline.metadata.namespace}/${pipeline.metadata.name}/edit`} state={{ from: pathname }}><Icon name="edit" size={14} />{t('unit.editRules')}</Link>
             : <Link className="btn btn--small" to="/projects">{t('unit.openProject')}</Link>)}
         </section>
       )}
       {pending && (
         <ApproveDialog pending={pending} busy={approve.isPending} error={approve.error} onCancel={() => setPending(null)} onConfirm={() => approve.mutate(pending)} />
       )}
-      {editingRules && pipeline && <PipelineDialog pipeline={pipeline} onClose={() => setEditingRules(false)} />}
     </>
   )
 }

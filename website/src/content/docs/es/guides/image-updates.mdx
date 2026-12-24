@@ -103,7 +103,7 @@ La credencial es un acceso de lectura a un registry. Crea un token que **solo le
 | Docker Hub | Un access token con permiso **Read-only** |
 | Otros | El usuario y la contraseña que acepta `docker login` |
 
-En la interfaz los escribes en el formulario del pipeline. ProaCD los guarda en un Secret del pipeline y no vuelve a mostrarlos: solo puedes reemplazarlos o quitarlos. Una credencial guardada se descarta si cambias la imagen a otro registry.
+En la interfaz los escribes en la pantalla del pipeline, en **Avanzado**. ProaCD los guarda en un Secret del pipeline y no vuelve a mostrarlos: solo puedes reemplazarlos o quitarlos. Una credencial guardada se descarta si cambias la imagen a otro registry.
 
 Con manifiestos, crea el Secret en el namespace del proyecto. Leer el token así evita que quede en el historial del shell:
 

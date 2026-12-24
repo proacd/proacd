@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
+import { MemoryRouter } from 'react-router-dom'
 import i18n from 'i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resources } from '../i18n'
@@ -68,9 +69,9 @@ async function setup(lang: string) {
   await instance.init({ resources, lng: lang, fallbackLng: 'en', interpolation: { escapeValue: false } })
   render(
     <I18nextProvider i18n={instance}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Pipelines />
-      </QueryClientProvider>
+      </QueryClientProvider></MemoryRouter>
     </I18nextProvider>,
   )
 }
@@ -157,6 +158,9 @@ describe('Pipelines in order', () => {
     running = { dev: '1.1.0', prod: '1.0.0' }
     await setup('en')
     expect(await screen.findByText('Different versions')).toBeInTheDocument()
+    // The boat waits where the new version got to.
+    expect(screen.getAllByText(/is here$/)).toHaveLength(1)
+    expect(screen.getByText('Version 1.1.0 is here')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Show details' })).not.toBeInTheDocument()
   })
 })
