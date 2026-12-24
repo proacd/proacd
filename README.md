@@ -10,6 +10,16 @@ ProaCD is a GitOps engine for Kubernetes: a hub (control plane) reads Git, rende
 
 > Status: 1.0. The Kubernetes API is still `v1alpha1` and can change between releases: read the release notes before you upgrade.
 
+## Screenshots
+
+![Pipelines grouped by project, stage by stage](website/src/assets/screens/en/pipelines.png)
+
+![Approving a promotion, with the difference](website/src/assets/screens/en/approval.png)
+
+![Applications with the version each one runs](website/src/assets/screens/en/applications.png)
+
+![The settings of an environment, as a form](website/src/assets/screens/en/settings.png)
+
 ## MVP scope
 
 - Declarative sync from Git (plain YAML, Helm, Kustomize) with prune and self-heal

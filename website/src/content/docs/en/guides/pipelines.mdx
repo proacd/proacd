@@ -116,7 +116,9 @@ A stage with `approval.required` waits in the phase `WaitingApproval`. Someone w
 <Tabs syncKey="mode">
 <TabItem label="UI">
 
-The **Pipelines** page shows each pipeline stage by stage. A stage that waits shows what differs and an **Approve** button.
+The **Pipelines** page shows every pipeline, grouped by project. When all environments are healthy and run the same version, a pipeline takes one line, with that version and **Show details**; otherwise it shows each stage. **Approve** opens what you are approving: the version running today, the one that will run, and the difference in the release file and in the templates. After approving, the stage says **Waiting for sync** until the hub acts.
+
+![Approving a promotion: versions before and after, and the difference](../../../../assets/screens/en/approval.png)
 
 </TabItem>
 <TabItem label="CLI">

@@ -116,7 +116,9 @@ Uma etapa com `approval.required` espera na fase `WaitingApproval`. Aprova quem 
 <Tabs syncKey="mode">
 <TabItem label="UI">
 
-A página **Pipelines** mostra cada pipeline etapa por etapa. Uma etapa esperando mostra o que muda e um botão **Aprovar**.
+A página **Pipelines** mostra todas as pipelines, agrupadas por projeto. Quando todos os ambientes estão saudáveis e na mesma versão, a pipeline ocupa uma linha, com essa versão e **Ver detalhes**; caso contrário, mostra cada etapa. **Aprovar** abre o que você está aprovando: a versão que roda hoje, a que vai rodar e a diferença no arquivo de release e nos templates. Depois de aprovar, a etapa mostra **Aguardando sincronização** até o hub agir.
+
+![Aprovando uma promoção: versões antes e depois, e a diferença](../../../../assets/screens/pt-br/approval.png)
 
 </TabItem>
 <TabItem label="CLI">
