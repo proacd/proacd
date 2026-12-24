@@ -20,6 +20,8 @@ export function ResourceYaml({ namespace, name, node, onClose }: { namespace: st
   const q = useQuery({
     queryKey: ['resource', namespace, name, node.group ?? '', node.kind, node.namespace ?? '', node.name],
     queryFn: () => api.resource(namespace, name, node),
+    // Not reloaded by itself: that would move the text while someone reads it.
+    refetchInterval: false,
     retry: false,
   })
   const copy = () => {

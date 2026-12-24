@@ -36,6 +36,7 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
   const [iconURL, setIconURL] = useState(spec?.display?.iconURL ?? '')
   const [color, setColor] = useState(spec?.display?.color ?? '')
   const [repos, setRepos] = useState(spec?.sourceRepositories ?? [])
+  const [images, setImages] = useState(spec?.allowedImages ?? [])
   const [destinations, setDestinations] = useState<Destination[]>(
     (spec?.destinations ?? []).map((d) => ({ cluster: d.cluster, namespace: d.namespace ?? '*' })),
   )
@@ -80,6 +81,7 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
         ? { icon: display.icon || undefined, iconURL: display.iconURL || undefined, color: display.color || undefined }
         : undefined,
       sourceRepositories: repos,
+      allowedImages: images.length > 0 ? images : undefined,
       destinations: destinations.filter((d) => d.cluster.trim()).map((d) => ({ cluster: d.cluster.trim(), namespace: d.namespace.trim() || '*' })),
       roles: roles.map((r) => ({
         name: r.name.trim(), groups: r.groups ?? [], permissions: r.permissions ?? [],
@@ -166,6 +168,12 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
           suggestions={['*', ...(repositories.data ?? []).filter((r) => inHub(r)).map((r) => r.name)]} labels={{ '*': t('projects.allOption') }}
         />
         <small className="muted">{hubAdmin ? t('projects.repositoriesHint') : t('projects.hubAdminOnly')}</small>
+      </div>
+
+      <div className="field">
+        <span>{t('projects.images')}</span>
+        <ChipsInput value={images} onChange={setImages} label={t('projects.images')} placeholder="ghcr.io/acme/*" disabled={!hubAdmin} suggestions={[]} />
+        <small className="muted">{hubAdmin ? t('projects.imagesHint') : t('projects.hubAdminOnly')}</small>
       </div>
 
       <div className="field">

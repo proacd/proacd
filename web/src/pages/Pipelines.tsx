@@ -63,7 +63,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const [editing, setEditing] = useState<Pipeline | 'new' | null>(null)
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
-  const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
+  const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
   const approve = useMutation({
     mutationFn: (p: Pending) =>
       api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? ''),
@@ -161,6 +161,22 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
                   </button>
                 )}
               </header>
+              {(p.spec.images ?? []).length > 0 && (
+                <ul className="pipe__images">
+                  {p.spec.images?.map((img) => {
+                    const s = p.status?.images?.find((x) => x.name === img.name)
+                    return (
+                      <li key={img.name}>
+                        <Icon name="layers" size={13} />
+                        <strong>{img.name}</strong>
+                        <span className="mono">{img.repository}{s?.written ? `:${s.written}` : ''}</span>
+                        {s?.latest && s.latest !== s.written && <span className="chip chip--warn">{t('pipelines.images.newer', { tag: s.latest })}</span>}
+                        {s?.message && <span className="muted">{s.message}</span>}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
               <ol className="flow">
                 {p.spec.stages.map((stage, i) => (
                   <Fragment key={stage.name}>

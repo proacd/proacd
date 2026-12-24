@@ -543,6 +543,46 @@ func printApplication(w io.Writer, a *gitopsv1alpha1.Application) {
 	}
 }
 
+// printImages lists what is known about the images a pipeline watches.
+func printImages(out io.Writer, p *gitopsv1alpha1.Pipeline) error {
+	if len(p.Spec.Images) == 0 {
+		return nil
+	}
+	known := map[string]gitopsv1alpha1.ImageStatus{}
+	for _, s := range p.Status.Images {
+		known[s.Name] = s
+	}
+	tw := table(out)
+	_, _ = fmt.Fprintln(tw, "\nIMAGE\tREPOSITORY\tLATEST\tIN GIT\tMESSAGE")
+	for _, img := range p.Spec.Images {
+		s := known[img.Name]
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", img.Name, img.Repository, dash(s.Latest), dash(s.Written), dash(s.Message))
+	}
+	return tw.Flush()
+}
+
+// pauseCommand freezes or releases the promotions of a pipeline.
+func pauseCommand(e *Env, f *flags, use, short string, paused bool, done string) *cobra.Command {
+	return &cobra.Command{
+		Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			found, err := findPipeline(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			if err := c.Pause(cmd.Context(), found.Namespace, found.Name, paused); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "%s %s\n", done, found.Name)
+			return nil
+		},
+	}
+}
+
 func pipelineCmd(e *Env, f *flags) *cobra.Command {
 	pl := &cobra.Command{Use: "pipeline", Aliases: []string{"pipe"}, Short: "Work with promotion pipelines"}
 
@@ -599,7 +639,10 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", st.Name, st.Environment,
 					dash(s.Phase), short(s.Revision), dash(s.Proposal), stageNote(s))
 			}
-			return tw.Flush()
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			return printImages(e.Out, p)
 		},
 	}
 
@@ -683,30 +726,9 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 	promote.Flags().StringVar(&proposal, "proposal", "", "Id of the change to promote (default: the one waiting, after asking)")
 	promote.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
 
-	pauseCmd := func(use, short string, paused bool, done string) *cobra.Command {
-		return &cobra.Command{
-			Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				c, err := e.Client(cmd.Context())
-				if err != nil {
-					return err
-				}
-				found, err := findPipeline(cmd.Context(), c, f, args[0])
-				if err != nil {
-					return err
-				}
-				if err := c.Pause(cmd.Context(), found.Namespace, found.Name, paused); err != nil {
-					return err
-				}
-				_, _ = fmt.Fprintf(e.Out, "%s %s\n", done, found.Name)
-				return nil
-			},
-		}
-	}
-
 	pl.AddCommand(list, get, approve, promote,
-		pauseCmd("pause", "Stop all promotions of a pipeline until it is resumed", true, "Paused"),
-		pauseCmd("resume", "Let a paused pipeline promote again", false, "Resumed"))
+		pauseCommand(e, f, "pause", "Stop all promotions of a pipeline until it is resumed", true, "Paused"),
+		pauseCommand(e, f, "resume", "Let a paused pipeline promote again", false, "Resumed"))
 	return pl
 }
 

@@ -393,8 +393,8 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		// A project administrator manages who may do what in the project. Where it may deploy from and to
 		// is the hub administrator's decision: it would let them reach clusters they were never given.
 		if !sameStrings(next.SourceRepositories, old.SourceRepositories) || !sameDestinations(next.Destinations, old.Destinations) ||
-			!sameStrings(next.ClusterResources, old.ClusterResources) {
-			writeError(w, http.StatusForbidden, "only an administrator of the hub changes the repositories, destinations and cluster resources of a project")
+			!sameStrings(next.ClusterResources, old.ClusterResources) || !sameStrings(next.AllowedImages, old.AllowedImages) {
+			writeError(w, http.StatusForbidden, "only an administrator of the hub changes the repositories, images, destinations and cluster resources of a project")
 			return
 		}
 	}

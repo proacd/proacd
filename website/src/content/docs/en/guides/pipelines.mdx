@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
 A pipeline moves a change through an ordered list of **stages**, each tied to an **environment**. It works on files in Git: when the stage before is healthy, the pipeline copies what changed into the folder (or file) of the next stage, as a commit or a pull request. The application of that environment then syncs it as usual.
 
@@ -72,6 +72,160 @@ spec:
 
 </TabItem>
 </Tabs>
+
+## Release a new version
+
+You change **one line in Git**, once. ProaCD deploys it to dev, waits for it to be healthy, and carries the same change forward to production, stopping only where you asked it to. Nobody copies a tag by hand, and every step is a commit you can read and revert.
+
+The trick is to keep **what is promoted** (usually the image tag) in a file of its own, and everything that belongs to an environment (replicas, host names, resources) somewhere else. Pick your tool:
+
+<Tabs syncKey="renderer">
+<TabItem label="Kustomize">
+
+Each environment is an overlay. `image.yaml` is the only file that travels; `replicas.yaml` stays where it is. The application of each environment points at its own folder (`path: apps/api/envs/dev`).
+
+```text
+apps/api/
+  base/
+  envs/
+    dev/   kustomization.yaml  image.yaml  replicas.yaml
+    prod/  kustomization.yaml  image.yaml  replicas.yaml
+```
+
+```yaml
+# envs/dev/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+patches:
+  - path: image.yaml      # promoted
+  - path: replicas.yaml   # stays in prod
+```
+
+```yaml
+# envs/dev/image.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: registry.example.com/api:1.4.2
+```
+
+</TabItem>
+<TabItem label="Helm">
+
+The chart lives in Git, with one folder of values per environment. `image.yaml` travels, `values.yaml` stays.
+
+```text
+charts/api/
+  Chart.yaml
+  values.yaml
+  templates/
+  envs/
+    dev/   values.yaml  image.yaml
+    prod/  values.yaml  image.yaml
+```
+
+```yaml
+# envs/dev/image.yaml
+image:
+  tag: "1.4.2"
+```
+
+In the template of the chart, use `image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"`.
+
+</TabItem>
+</Tabs>
+
+Each environment has its own application. For Helm, both point at the same chart with different value files (this is dev; prod changes the name, the environment and the two files):
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Application
+metadata:
+  name: api-dev
+  namespace: proj-shop
+spec:
+  project: shop
+  environment: dev
+  source:
+    repository: shop-config
+    path: charts/api
+    targetRevision: main
+    helm:
+      valueFiles: [envs/dev/values.yaml, envs/dev/image.yaml]
+  syncPolicy:
+    automated: {}
+```
+
+And the pipeline, which is the same for both tools except for the paths (here, Helm):
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: api
+  namespace: proj-shop
+spec:
+  project: shop
+  repository: shop-config
+  branch: main
+  layout: Directory
+  files: [image.yaml]
+  stages:
+    - {name: dev, environment: dev, path: charts/api/envs/dev}
+    - name: prod
+      environment: prod
+      path: charts/api/envs/prod
+      approval: {required: true}
+```
+
+### Now release
+
+:::tip
+A CI that publishes new images? Let ProaCD write the tag for you: see [Automatic image updates](/en/guides/image-updates/).
+:::
+
+<Steps>
+
+1. **Change the tag in dev** and push:
+
+   ```bash
+   git commit -am "api 1.5.0" && git push
+   ```
+
+2. **Watch dev.** The application syncs, and the stage turns `Healthy`. With a webhook on the repository this starts in seconds; without one, the hub looks at Git every few minutes.
+
+3. **Approve production.** On the **Pipelines** page, review what differs and press **Approve**, or:
+
+   ```bash
+   proa pipeline approve api prod
+   ```
+
+4. **Done.** ProaCD commits `image.yaml` to the folder of prod, with your name in `Approved-by:`, and the application of prod syncs it.
+
+</Steps>
+
+**Something went wrong?** Roll the application back from its history (`proa app rollback`), or revert the promotion commit in Git.
+
+## Ways to promote
+
+| You want | Set | What happens |
+| --- | --- | --- |
+| Every change to flow on its own | nothing else | The next stage is updated as soon as the previous one is healthy. |
+| A person to say yes | `approval: {required: true, groups: [release]}` | The stage waits, showing the difference, until someone in the group approves. |
+| Time to prove it first | `promoteAfter: 72h` | The change must stay healthy in the previous stage for that long. It can be skipped with **Promote now**. |
+| A code review | `strategy: PullRequest` | ProaCD opens the pull request or merge request; merging it releases. |
+| To stop everything, in an incident | `proa pipeline pause api` | Nothing is promoted; applications keep syncing. |
+
+They combine: `promoteAfter` plus `approval` means "three days healthy in staging, then a person decides".
+
+**One values file per stage.** With `layout: File`, the path of each stage is a file (`charts/api/values-dev.yaml`, `charts/api/values-prod.yaml`) and it is copied **whole**. It is the shortest setup, but use it only when the environments can have identical values: replicas and host names would be overwritten.
 
 ## Approvals
 

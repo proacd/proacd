@@ -72,6 +72,7 @@ const pipelines: Pipeline[] = [
       branch: 'main',
       strategy: 'Commit',
       files: ['image.yaml'],
+      images: [{ name: 'web', repository: 'ghcr.io/acme/shop-web', policy: { semver: '>=1.0.0' }, write: { file: 'image.yaml', key: 'image.tag' } }],
       stages: [
         { name: 'dev', environment: 'shop-dev', path: 'envs/dev' },
         { name: 'stg', environment: 'shop-stg', path: 'envs/stg' },
@@ -255,6 +256,15 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     return { metadata: inProject('shop', 'new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
   }
   if ((method === 'POST' || method === 'PUT') && /\/pipelines(\/[^/]+)?$/.test(path)) return pipelines[0]
+  const synced = /\/applications\/([^/]+)\/sync$/.exec(path)
+  if (method === 'POST' && synced) {
+    const i = applications.findIndex((a) => a.metadata.name === decodeURIComponent(synced[1]))
+    // A new object, as a server would send: the screens compare what they get with what they had.
+    setTimeout(() => {
+      if (i >= 0) applications[i] = { ...applications[i], status: { ...applications[i].status, lastSyncedAt: new Date().toISOString() } }
+    }, 3_000)
+    return undefined
+  }
   if (method !== 'GET') return undefined
   if (path === '/api/v1/repositories') {
     return {

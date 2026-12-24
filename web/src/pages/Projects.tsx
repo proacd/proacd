@@ -12,8 +12,8 @@ import { countApps } from '../format'
 
 export function Projects() {
   const { t } = useTranslation()
-  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects, refetchInterval: 30_000 })
-  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
+  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [creating, setCreating] = useState(false)
 

@@ -778,3 +778,6 @@ button.tree__yaml:hover, button.tree__yaml:focus-visible { background: var(--lin
 .waitrow { display: flex; gap: 0.4rem; align-items: center; }
 .waitrow input { width: 6rem; }
 .waitrow select { padding: 0.45rem 0.6rem; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: 0.9rem; }
+
+.pipe__images { list-style: none; margin: 0; padding: 0 1rem 0.75rem; display: grid; gap: 0.35rem; font-size: 0.85rem; }
+.pipe__images li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

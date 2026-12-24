@@ -18,7 +18,7 @@ export function ProjectDetail() {
   const { t } = useTranslation()
   const { namespace = '', name = '' } = useParams()
   const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
-  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
+  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState(false)
   const back = { to: '/projects', label: t('projects.title') }
@@ -56,7 +56,7 @@ export function ProjectOverview() {
   const { t } = useTranslation()
   const { project: p, canEdit } = useOutletContext<ProjectContext>()
   const { name = '' } = useParams()
-  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const mine = (apps.data ?? []).filter((a) => a.spec.project === name)
 
   return (

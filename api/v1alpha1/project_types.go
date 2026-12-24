@@ -35,6 +35,11 @@ type ProjectSpec struct {
 	// +optional
 	SourceRepositories []string `json:"sourceRepositories,omitempty"`
 
+	// allowedImages lists the image repositories the pipelines of the project may watch, for example
+	// ghcr.io/acme/* or docker.io/library/nginx. A trailing * matches anything after it. None is allowed when empty.
+	// +optional
+	AllowedImages []string `json:"allowedImages,omitempty"`
+
 	// destinations lists the clusters and namespaces applications may deploy to.
 	// +optional
 	Destinations []ProjectDestination `json:"destinations,omitempty"`

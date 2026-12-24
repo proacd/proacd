@@ -127,9 +127,29 @@ export interface Pipeline {
     pullRequest?: { secretRef?: { name: string } }
     /** Frozen: nothing is promoted while it is true. */
     paused?: boolean
+    /** Images watched in their registries, to start the pipeline by itself. */
+    images?: ImageUpdate[]
+    imageCheckInterval?: string
     stages: Stage[]
   }
-  status?: { stages?: StageStatus[] }
+  status?: { stages?: StageStatus[]; images?: ImageStatus[] }
+}
+
+export interface ImageUpdate {
+  name: string
+  repository: string
+  secretRef?: { name: string }
+  plainHTTP?: boolean
+  policy: { semver?: string; pattern?: string }
+  write: { file?: string; key: string; value?: 'Tag' | 'Image' | 'Digest' }
+}
+
+export interface ImageStatus {
+  name: string
+  latest?: string
+  written?: string
+  checkedAt?: string
+  message?: string
 }
 
 export interface PipelineInput {
@@ -139,6 +159,9 @@ export interface PipelineInput {
   /** An access token of the Git host to open pull requests: only written, never read back. */
   pullRequestToken?: string
   removePullRequestToken?: boolean
+  /** Typed for private registries, by image name: only written, never read back. */
+  imageCredentials?: Record<string, { username: string; password: string }>
+  removeImageCredentials?: string[]
 }
 
 export interface EnvironmentInput {
@@ -194,6 +217,8 @@ export interface Project {
   spec: {
     description?: string
     sourceRepositories?: string[]
+    /** Image repositories that pipelines may watch; a trailing * matches anything. None when empty. */
+    allowedImages?: string[]
     clusterResources?: string[]
     destinations?: { cluster: string; namespace?: string }[]
     display?: ProjectDisplay

@@ -53,8 +53,8 @@ function SecretsAction({ cluster }: { cluster: Cluster }) {
 
 export function Clusters() {
   const { t, i18n } = useTranslation()
-  const q = useQuery({ queryKey: ['clusters'], queryFn: api.clusters, refetchInterval: 10_000 })
-  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const q = useQuery({ queryKey: ['clusters'], queryFn: api.clusters })
+  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const perCluster = new Map<string, number>()
   for (const a of apps.data ?? []) {

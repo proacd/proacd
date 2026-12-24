@@ -44,6 +44,7 @@ import (
 	"github.com/proacd/proacd/internal/engine"
 	"github.com/proacd/proacd/internal/forge"
 	"github.com/proacd/proacd/internal/git"
+	"github.com/proacd/proacd/internal/imageupdate"
 	"github.com/proacd/proacd/internal/promotion"
 )
 
@@ -89,6 +90,9 @@ type PipelineReconciler struct {
 	// Forge opens pull requests. Defaults to forge.NewClient.
 	Forge func(forge.Options) (forge.Client, error)
 
+	// Registry reads container registries, for image updates. Defaults to real registries.
+	Registry imageupdate.Registry
+
 	// Now tells the time. Defaults to time.Now; tests change it.
 	Now func() time.Time
 }
@@ -96,7 +100,7 @@ type PipelineReconciler struct {
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/finalizers,verbs=update
-// +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments;applications;repositories,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments;applications;repositories;projects,verbs=get;list;watch
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments,verbs=create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 
@@ -360,6 +364,8 @@ func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, p *gitopsv1a
 		sha, err := run.gp.Fetch(fetchCtx, run.gitOpts, run.branch, src)
 		return src, sha, err
 	}}
+
+	r.updateImages(run)
 
 	statuses := make([]gitopsv1alpha1.StageStatus, len(spec.Stages))
 	for i, stage := range spec.Stages {

@@ -42,6 +42,13 @@ spec:
           spec:
             description: spec defines the desired state of Project
             properties:
+              allowedImages:
+                description: |-
+                  allowedImages lists the image repositories the pipelines of the project may watch, for example
+                  ghcr.io/acme/* or docker.io/library/nginx. A trailing * matches anything after it. None is allowed when empty.
+                items:
+                  type: string
+                type: array
               clusterResources:
                 description: |-
                   clusterResources lists the cluster scoped kinds (for example ClusterRole) that

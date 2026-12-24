@@ -9,6 +9,7 @@ import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
 import { EnvironmentDialog } from './EnvironmentDialog'
 import { Icon } from './Icon'
+import { fromImage, ImagesField, type ImageForm } from './ImagesField'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
 
@@ -46,6 +47,12 @@ const promoteAfter = (s: StageForm): string | undefined => {
   return Number.isFinite(n) && n > 0 ? `${Math.round(n * (s.unit === 'd' ? 24 : 1))}h` : undefined
 }
 
+/** The check interval of a pipeline as the number of minutes the form shows. */
+const minutesOf = (duration?: string): string => {
+  const total = durationSeconds(duration)
+  return total ? String(Math.round((total / 60) * 100) / 100) : ''
+}
+
 /** Creates a pipeline, or changes where it writes, how it promotes and the stages it goes through. */
 export function PipelineDialog({ pipeline, project: initialProject, onClose }: Props) {
   const { t } = useTranslation()
@@ -72,6 +79,8 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
   const [layout, setLayout] = useState<'Directory' | 'File'>(spec?.layout ?? 'Directory')
   const [files, setFiles] = useState<string[]>(spec?.files ?? ['image.yaml'])
   const [stages, setStages] = useState<StageForm[]>((spec?.stages ?? []).map(fromStage))
+  const [images, setImages] = useState<ImageForm[]>((spec?.images ?? []).map(fromImage))
+  const [interval, setCheckInterval] = useState(minutesOf(spec?.imageCheckInterval))
   const [newEnv, setNewEnv] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -111,6 +120,14 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
       layout,
       // A file is copied whole: there are no patterns to list.
       files: layout === 'File' ? undefined : files,
+      images: images.length > 0 ? images.map((f) => ({
+        ...f.image,
+        name: f.image.name.trim(),
+        repository: f.image.repository.trim(),
+        write: { ...f.image.write, file: layout === 'File' ? undefined : f.image.write.file?.trim(), key: f.image.write.key.trim() },
+      })) : undefined,
+      // An untouched field keeps what was written in a manifest, such as 90s.
+      imageCheckInterval: interval === minutesOf(spec?.imageCheckInterval) ? spec?.imageCheckInterval : interval ? `${interval}m` : undefined,
       stages: stages.map((s, i) => ({
         // requireHealthy and anything else of a stage that this form does not show stays as it was.
         ...spec?.stages.find((o) => o.name === s.name),
@@ -125,6 +142,10 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
     resourceVersion: pipeline?.metadata.resourceVersion,
     pullRequestToken: strategy === 'PullRequest' && forgeToken.trim() ? forgeToken.trim() : undefined,
     removePullRequestToken: hasToken && removeToken && !forgeToken.trim() ? true : undefined,
+    imageCredentials: images.some((f) => f.password)
+      ? Object.fromEntries(images.filter((f) => f.password).map((f) => [f.image.name.trim(), { username: f.username.trim(), password: f.password }]))
+      : undefined,
+    removeImageCredentials: images.some((f) => f.removeCredential) ? images.filter((f) => f.removeCredential).map((f) => f.image.name.trim()) : undefined,
   })
   const done = (message: string) => {
     void qc.invalidateQueries({ queryKey: ['pipelines'] })
@@ -242,6 +263,15 @@ export function PipelineDialog({ pipeline, project: initialProject, onClose }: P
             <ChipsInput value={files} onChange={setFiles} label={t('pipelines.form.files')} placeholder={t('pipelines.form.filesPlaceholder')} suggestions={['image.yaml', 'values.yaml']} />
             <small className="muted">{t('pipelines.form.filesHint')}</small>
           </div>
+        )}
+
+        <ImagesField value={images} onChange={setImages} fileLayout={layout === 'File'} />
+        {images.length > 0 && (
+          <label className="field">
+            <span>{t('pipelines.images.interval')}</span>
+            <input type="number" min={1} step="any" inputMode="decimal" value={interval} placeholder="2" onChange={(e) => setCheckInterval(e.target.value)} />
+            <small className="muted">{t('pipelines.images.intervalHint')}</small>
+          </label>
         )}
 
         <div className="field">

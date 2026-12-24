@@ -52,6 +52,103 @@ spec:
                 items:
                   type: string
                 type: array
+              imageCheckInterval:
+                description: imageCheckInterval is how often the registries are asked
+                  for new versions. It is 2m when empty, and at least 1m.
+                type: string
+              images:
+                description: |-
+                  images are container images watched in their registries. A new version is written to Git in the first stage,
+                  and then goes through the pipeline like any other change.
+                items:
+                  description: ImageUpdate is one image watched in its registry.
+                  properties:
+                    name:
+                      description: name identifies the image in the status and in
+                        the commits.
+                      maxLength: 40
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    plainHTTP:
+                      description: 'plainHTTP reads the registry without TLS. Only
+                        for a test registry: the credentials would travel in clear.'
+                      type: boolean
+                    policy:
+                      description: policy says which tags are accepted and which one
+                        is the newest.
+                      properties:
+                        pattern:
+                          description: |-
+                            pattern is a regular expression with one group that captures a number, for example ^main-(\d+)$. The tag
+                            with the highest number wins.
+                          minLength: 1
+                          type: string
+                        semver:
+                          description: semver is a range of versions, for example
+                            ">=1.0.0 <2.0.0". The highest version in it wins.
+                          minLength: 1
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: set either semver or pattern
+                        rule: has(self.semver) != has(self.pattern)
+                    repository:
+                      description: repository is the image without a tag, for example
+                        ghcr.io/acme/api or nginx.
+                      minLength: 1
+                      type: string
+                    secretRef:
+                      description: |-
+                        secretRef names a Secret of type kubernetes.io/dockerconfigjson, in the namespace of the pipeline, to read
+                        a private registry. Without it the registry is read anonymously.
+                      properties:
+                        key:
+                          description: key is the key inside the Secret.
+                          type: string
+                        name:
+                          description: name is the Secret name.
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    write:
+                      description: write says where the new version is written.
+                      properties:
+                        file:
+                          description: |-
+                            file is relative to the path of the first stage. It is empty with the File layout, where the path of the
+                            stage is the file.
+                          type: string
+                        key:
+                          description: |-
+                            key is the path of the value inside the YAML, for example image.tag or
+                            spec.template.spec.containers[name=api].image.
+                          minLength: 1
+                          type: string
+                        value:
+                          default: Tag
+                          description: 'value is what is written: Tag (1.5.0), Image
+                            (repository:1.5.0) or Digest (sha256:...).'
+                          enum:
+                          - Tag
+                          - Image
+                          - Digest
+                          type: string
+                      required:
+                      - key
+                      type: object
+                  required:
+                  - name
+                  - policy
+                  - repository
+                  - write
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               layout:
                 default: Directory
                 description: |-
@@ -234,6 +331,36 @@ spec:
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
+                x-kubernetes-list-type: map
+              images:
+                description: images is what is known about each watched image.
+                items:
+                  description: ImageStatus is what is known about one watched image.
+                  properties:
+                    checkedAt:
+                      description: checkedAt is the last time the registry was asked.
+                      format: date-time
+                      type: string
+                    latest:
+                      description: latest is the newest tag the policy accepts.
+                      type: string
+                    message:
+                      description: message explains why nothing could be written.
+                      type: string
+                    name:
+                      description: name is the name of the image in the spec.
+                      type: string
+                    written:
+                      description: |-
+                        written is the last tag that was written to Git, or found already there. It is not written again, so a
+                        change reverted in Git stays reverted until a newer tag appears.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
                 x-kubernetes-list-type: map
               stages:
                 description: stages reports the revision and phase of each stage.

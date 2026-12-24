@@ -59,6 +59,7 @@
     "syncStatus": "Sync",
     "health": "Saúde",
     "syncRequested": "Sincronização de {{name}} solicitada",
+    "syncing": "Sincronizando…",
     "outOfSync": "Por que está fora de sincronia",
     "resources": "Recursos",
     "source": "Origem",
@@ -265,7 +266,34 @@
     "pauseTitle": "Parar as promoções desta pipeline",
     "resumeTitle": "Deixar esta pipeline promover de novo",
     "promoteNowTitle": "Promover a mudança agora, sem esperar",
-    "promotingNow": "Promovendo {{stage}} de {{pipeline}} agora"
+    "promotingNow": "Promovendo {{stage}} de {{pipeline}} agora",
+    "images": {
+      "title": "Atualização de imagens",
+      "hint": "Monitora registries e grava as versões novas na primeira etapa, o que inicia o pipeline.",
+      "add": "Monitorar uma imagem",
+      "remove": "Parar de monitorar",
+      "name": "Nome",
+      "repository": "Imagem, sem a tag",
+      "username": "Usuário do registry",
+      "password": "Senha ou token",
+      "passwordKept": "Salva. Digite para substituir",
+      "credentialHint": "Só para registries privados. Um token de leitura basta.",
+      "removeCredential": "Remover a credencial salva",
+      "policy": "Quais tags",
+      "semver": "Faixa de versões (semver)",
+      "pattern": "Padrão com um número",
+      "semverValue": "Faixa",
+      "patternValue": "Expressão regular",
+      "file": "Arquivo, na pasta da primeira etapa",
+      "key": "Chave no YAML",
+      "value": "O que é gravado",
+      "valueTag": "Tag (1.5.0)",
+      "valueImage": "Imagem (repositório:1.5.0)",
+      "valueDigest": "Digest (sha256:…)",
+      "newer": "{{tag}} disponível",
+      "interval": "Consultar a cada (minutos)",
+      "intervalHint": "De quanto em quanto tempo os registries são lidos. Vazio são 2; o mínimo é 1."
+    }
   },
   "clusters": {
     "title": "Clusters",
@@ -371,7 +399,9 @@
     "chooseCluster": "Escolha um cluster",
     "chooseNamespace": "Escolha ou digite um namespace",
     "tabOverview": "Visão geral",
-    "tabsLabel": "Seções do projeto"
+    "tabsLabel": "Seções do projeto",
+    "images": "Imagens permitidas",
+    "imagesHint": "Repositórios de imagens que os pipelines podem monitorar, como ghcr.io/acme/*. Vazio: nenhuma."
   },
   "users": {
     "title": "Usuários",

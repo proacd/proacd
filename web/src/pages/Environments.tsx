@@ -17,7 +17,7 @@ export function administers(me: { admin: boolean; projects: { name: string; perm
 
 export function Environments({ project }: { project?: ProjectRef } = {}) {
   const { t } = useTranslation()
-  const q = useQuery({ queryKey: ['environments'], queryFn: api.environments, refetchInterval: 15_000 })
+  const q = useQuery({ queryKey: ['environments'], queryFn: api.environments })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState<Environment | 'new' | null>(null)

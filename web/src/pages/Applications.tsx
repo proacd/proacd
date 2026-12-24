@@ -110,7 +110,7 @@ export function Applications() {
   const [filter, setFilter] = useState<Filter>('all')
   const [view, setViewState] = useState<View>(() => (localStorage.getItem('proacd.apps.view') === 'list' ? 'list' : 'tiles'))
   const setView = (v: View) => { localStorage.setItem('proacd.apps.view', v); setViewState(v) }
-  const q = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const q = useQuery({ queryKey: ['applications'], queryFn: api.applications })
 
   const all = q.data ?? []
   const counts = countApps(all)

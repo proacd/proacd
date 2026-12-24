@@ -14,7 +14,8 @@ import './styles.css'
 import './designs.css'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 2_000, refetchOnWindowFocus: true } },
+  // Every screen keeps itself up to date while it is visible.
+  defaultOptions: { queries: { staleTime: 2_000, refetchOnWindowFocus: true, refetchInterval: 5_000 } },
 })
 
 createRoot(document.getElementById('root')!).render(

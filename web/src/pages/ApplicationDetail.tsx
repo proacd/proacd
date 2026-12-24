@@ -44,7 +44,6 @@ export function ApplicationDetail() {
   const q = useQuery({
     queryKey: ['application', namespace, name],
     queryFn: () => api.application(namespace, name),
-    refetchInterval: 5_000,
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })

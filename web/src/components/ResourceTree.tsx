@@ -37,7 +37,6 @@ export function ResourceTree({ namespace, name, fallback }: { namespace: string;
   const q = useQuery({
     queryKey: ['tree', namespace, name],
     queryFn: () => api.tree(namespace, name),
-    refetchInterval: 10_000,
     retry: false,
   })
   // What the user closed; everything starts open, so a new Pod shows up without a click.

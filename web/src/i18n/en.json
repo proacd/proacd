@@ -59,6 +59,7 @@
     "syncStatus": "Sync",
     "health": "Health",
     "syncRequested": "Sync requested for {{name}}",
+    "syncing": "Syncing…",
     "outOfSync": "Why it is out of sync",
     "resources": "Resources",
     "source": "Source",
@@ -265,7 +266,34 @@
     "pauseTitle": "Stop promotions in this pipeline",
     "resumeTitle": "Let this pipeline promote again",
     "promoteNowTitle": "Promote the change now, without waiting",
-    "promotingNow": "Promoting {{stage}} of {{pipeline}} now"
+    "promotingNow": "Promoting {{stage}} of {{pipeline}} now",
+    "images": {
+      "title": "Image updates",
+      "hint": "Watch registries and write new versions in the first stage, which starts the pipeline.",
+      "add": "Watch an image",
+      "remove": "Stop watching",
+      "name": "Name",
+      "repository": "Image, without a tag",
+      "username": "Registry user",
+      "password": "Password or token",
+      "passwordKept": "Saved. Type to replace it",
+      "credentialHint": "Only for private registries. A read-only token is enough.",
+      "removeCredential": "Remove the saved credential",
+      "policy": "Which tags",
+      "semver": "Version range (semver)",
+      "pattern": "Pattern with a number",
+      "semverValue": "Range",
+      "patternValue": "Regular expression",
+      "file": "File, in the folder of the first stage",
+      "key": "Key in the YAML",
+      "value": "What is written",
+      "valueTag": "Tag (1.5.0)",
+      "valueImage": "Image (repository:1.5.0)",
+      "valueDigest": "Digest (sha256:…)",
+      "newer": "{{tag}} available",
+      "interval": "Check every (minutes)",
+      "intervalHint": "How often the registries are read. Empty means 2; the minimum is 1."
+    }
   },
   "clusters": {
     "title": "Clusters",
@@ -371,7 +399,9 @@
     "chooseCluster": "Choose a cluster",
     "chooseNamespace": "Choose or type a namespace",
     "tabOverview": "Overview",
-    "tabsLabel": "Sections of the project"
+    "tabsLabel": "Sections of the project",
+    "images": "Allowed images",
+    "imagesHint": "Image repositories that pipelines may watch, such as ghcr.io/acme/*. None when empty."
   },
   "users": {
     "title": "Users",

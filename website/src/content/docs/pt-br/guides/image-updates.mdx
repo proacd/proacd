@@ -1,0 +1,234 @@
+---
+title: Atualização automática de imagens
+description: Monitore um registry e deixe uma versão nova iniciar o pipeline sozinha, com a mudança gravada no Git.
+sidebar:
+  order: 7.5
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Seu CI publica `api:1.5.0`. O ProaCD percebe, grava a tag nova na primeira etapa do seu [pipeline](/pt-br/guides/pipelines/) com um commit e, daí em diante, ela anda como qualquer mudança: vai para dev, tem a saúde verificada e é promovida com as aprovações e esperas que você já definiu.
+
+```text
+CI publica api:1.5.0 → ProaCD faz o commit em dev → dev saudável → aprovação → prod
+```
+
+O Git continua sendo a fonte da verdade: nada muda no cluster por fora dele, e `git revert` desfaz uma atualização.
+
+## Antes de começar
+
+- Um pipeline cuja primeira etapa guarda a versão da imagem em um arquivo, como `image.yaml`.
+- O projeto precisa **permitir a imagem**. Quem adiciona é um administrador do hub, porque isso decide quais registries o hub acessa. Até lá, nada é permitido.
+
+<Tabs syncKey="mode">
+<TabItem label="Interface">
+
+**Projects → editar o projeto → Imagens permitidas**: digite `ghcr.io/acme/*` ou uma imagem exata e salve.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Project
+metadata:
+  name: shop
+  namespace: proacd-system
+spec:
+  allowedImages:
+    - ghcr.io/acme/*      # tudo de acme
+    - nginx               # uma imagem do Docker Hub
+```
+
+</TabItem>
+</Tabs>
+
+Um `*` no final vale por qualquer coisa depois dele, e exige o registry escrito por inteiro (`ghcr.io/…`).
+
+## Monitorar uma imagem
+
+<Tabs syncKey="mode">
+<TabItem label="Interface">
+
+<Steps>
+
+1. Abra o pipeline (**Pipelines → editar**) e, em **Atualização de imagens**, clique em **Monitorar uma imagem**.
+2. Informe um **nome** e a **imagem sem a tag**, como `ghcr.io/acme/api`.
+3. Para um registry privado, digite o **usuário** e a **senha ou token**.
+4. Escolha **quais tags** são aceitas e onde a versão é gravada: o **arquivo** na pasta da primeira etapa e a **chave** dentro dele.
+5. Salve. O registry é consultado na hora, e o card do pipeline mostra a versão que está no Git.
+
+</Steps>
+
+Depois disso ele é lido a cada 2 minutos. Mude em **Consultar a cada (minutos)**; o mínimo é 1.
+
+</TabItem>
+<TabItem label="Manifests">
+
+```yaml
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: api
+  namespace: proj-shop
+spec:
+  project: shop
+  repository: shop-config
+  files: [image.yaml]
+  imageCheckInterval: 2m            # padrão 2m, mínimo 1m
+  images:
+    - name: api
+      repository: ghcr.io/acme/api
+      secretRef: {name: registry-auth}   # só para imagens privadas
+      policy:
+        semver: ">=1.0.0 <2.0.0"
+      write:
+        file: image.yaml            # dentro da pasta da primeira etapa
+        key: image.tag
+        value: Tag
+  stages:
+    - {name: dev, environment: dev, path: charts/api/envs/dev}
+    - {name: prod, environment: prod, path: charts/api/envs/prod, approval: {required: true}}
+```
+
+</TabItem>
+</Tabs>
+
+No layout `File` não existe `file`: o caminho da primeira etapa já é o arquivo.
+
+## Registries privados
+
+A credencial é um acesso de leitura a um registry. Crie um token que **só leia**:
+
+| Registry | O que criar |
+| --- | --- |
+| GitHub (`ghcr.io`) | Um personal access token (classic) com `read:packages` |
+| GitLab | Um deploy token ou access token com `read_registry` |
+| Docker Hub | Um access token com permissão **Read-only** |
+| Outros | O usuário e a senha que o `docker login` aceita |
+
+Na interface você os digita no formulário do pipeline. O ProaCD os guarda em um Secret do pipeline e nunca mais os mostra: só dá para substituir ou remover. Uma credencial salva é descartada se você mudar a imagem para outro registry.
+
+Com manifestos, crie o Secret no namespace do projeto. Ler o token assim evita que ele fique no histórico do shell:
+
+```bash
+read -rs TOKEN
+```
+
+```bash
+kubectl -n proj-shop create secret docker-registry registry-auth --docker-server=ghcr.io --docker-username=USER --docker-password="$TOKEN"
+```
+
+Para o Docker Hub use `--docker-server=https://index.docker.io/v1/`.
+
+A credencial é usada só para ler o registry daquela imagem, incluindo o serviço de token para o qual o registry direciona os clientes. Ela não é usada pelo cluster para baixar imagens: isso continua exigindo os `imagePullSecrets` dele.
+
+## Quais tags são aceitas
+
+**`semver`** recebe uma faixa e escolhe a maior versão dentro dela:
+
+| Faixa | Aceita |
+| --- | --- |
+| `>=1.0.0 <2.0.0` | qualquer 1.x |
+| `~1.4` | 1.4.x |
+| `>=1.0.0-0` | também pré-releases como `1.5.0-rc.1` |
+
+Um `v` na frente é aceito. Tags que não são versões são ignoradas, e pré-releases só entram se a faixa mencionar uma. Coloque um limite superior se o registry também tiver tags como `20261223`, que contam como versões muito altas.
+
+**`pattern`** serve para tags que não são versões. Precisa de exatamente um grupo que capture um número, e o maior número vence:
+
+```yaml
+policy:
+  pattern: '^main-(\d+)$'    # main-9, main-10, main-11 → main-11
+```
+
+`latest` nunca é aceita: ela não diz qual versão está implantada.
+
+## O que é gravado
+
+`value` escolhe o formato, conforme o seu arquivo:
+
+| `value` | Gravado |
+| --- | --- |
+| `Tag` (padrão) | `1.5.0` |
+| `Image` | `ghcr.io/acme/api:1.5.0` |
+| `Digest` | `sha256:…` |
+
+`key` é o caminho dentro do YAML. Só esse valor muda: comentários e formatação ficam.
+
+<Tabs syncKey="renderer">
+<TabItem label="Kustomize">
+
+```yaml
+# envs/dev/image.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/acme/api:1.4.2
+```
+
+```yaml
+write:
+  file: image.yaml
+  key: spec.template.spec.containers[name=api].image
+  value: Image
+```
+
+</TabItem>
+<TabItem label="Helm">
+
+```yaml
+# envs/dev/image.yaml
+image:
+  tag: "1.4.2"
+```
+
+```yaml
+write:
+  file: image.yaml
+  key: image.tag
+  value: Tag
+```
+
+</TabItem>
+</Tabs>
+
+## Como se comporta
+
+- **Uma versão nunca é rebaixada.** Se o Git já tem uma mais nova, nada é gravado.
+- **Um revert continua revertido.** O ProaCD lembra o que gravou e espera uma tag mais nova.
+- **Um pipeline pausado não grava nada**, e continua mostrando a versão mais nova encontrada.
+- **Várias imagens que mudaram juntas** vão em um só commit, e por isso são promovidas juntas.
+- **Uma versão mais nova substitui o que espera a produção.** A aprovação e a espera recomeçam para a nova mudança.
+- **Falhas não param as promoções.** O motivo aparece junto da imagem.
+
+:::note
+A atualização de imagens faz commit direto no branch. Pipelines com a estratégia `PullRequest` ainda não gravam.
+:::
+
+## Acompanhar
+
+O card do pipeline mostra cada imagem, a tag no Git e os problemas. No terminal:
+
+```bash
+proa pipeline get api
+```
+
+## Problemas comuns
+
+| Mensagem | O que fazer |
+| --- | --- |
+| `the project "shop" does not allow the image …` | Adicione às imagens permitidas do projeto |
+| `listing the tags of …: … 401` or `403` | Confira usuário e token, e se o token pode ler aquele repositório |
+| `the Secret has no credential for …` | O `--docker-server` do Secret precisa ser o registry da imagem |
+| `no tag of … matches the policy` | Compare a faixa ou o padrão com as tags do registry |
+| `… in envs/dev/image.yaml: the key was not found` | Confira `write.file` e `write.key`; a chave precisa já existir |
+| `… was written before and Git was changed since` | Alguém reverteu; publique uma tag mais nova ou edite o Git |
+
+Para um registry de teste sem TLS, defina `plainHTTP: true` na imagem. A credencial trafega em texto puro, então nunca use com uma credencial de verdade.

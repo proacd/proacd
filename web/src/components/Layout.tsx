@@ -54,9 +54,9 @@ export function Layout() {
   }, [theme])
 
   // What needs a person is counted next to the pages where it can be dealt with.
-  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
+  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
-  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
+  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
   const outOfSync = (apps.data ?? []).filter((a) => a.status?.syncStatus === 'OutOfSync').length
   const waitingIn = (project?: string) => (pipelines.data ?? [])
     .filter((p) => !project || p.spec.project === project)

@@ -73,12 +73,113 @@ type PipelineSpec struct {
 	// +optional
 	Paused bool `json:"paused,omitempty"`
 
+	// images are container images watched in their registries. A new version is written to Git in the first stage,
+	// and then goes through the pipeline like any other change.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=20
+	// +optional
+	Images []ImageUpdate `json:"images,omitempty"`
+
+	// imageCheckInterval is how often the registries are asked for new versions. It is 2m when empty, and at least 1m.
+	// +optional
+	ImageCheckInterval *metav1.Duration `json:"imageCheckInterval,omitempty"`
+
 	// stages are the ordered environments, for example dev, stg and prod.
 	// +kubebuilder:validation:MinItems=1
 	// +listType=map
 	// +listMapKey=name
 	// +required
 	Stages []Stage `json:"stages"`
+}
+
+// ImageUpdate is one image watched in its registry.
+type ImageUpdate struct {
+	// name identifies the image in the status and in the commits.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=40
+	// +required
+	Name string `json:"name"`
+
+	// repository is the image without a tag, for example ghcr.io/acme/api or nginx.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Repository string `json:"repository"`
+
+	// secretRef names a Secret of type kubernetes.io/dockerconfigjson, in the namespace of the pipeline, to read
+	// a private registry. Without it the registry is read anonymously.
+	// +optional
+	SecretRef *SecretReference `json:"secretRef,omitempty"`
+
+	// plainHTTP reads the registry without TLS. Only for a test registry: the credentials would travel in clear.
+	// +optional
+	PlainHTTP bool `json:"plainHTTP,omitempty"`
+
+	// policy says which tags are accepted and which one is the newest.
+	// +required
+	Policy ImagePolicy `json:"policy"`
+
+	// write says where the new version is written.
+	// +required
+	Write ImageWrite `json:"write"`
+}
+
+// ImagePolicy chooses a tag. Set exactly one of its fields.
+// +kubebuilder:validation:XValidation:rule="has(self.semver) != has(self.pattern)",message="set either semver or pattern"
+type ImagePolicy struct {
+	// semver is a range of versions, for example ">=1.0.0 <2.0.0". The highest version in it wins.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	Semver string `json:"semver,omitempty"`
+
+	// pattern is a regular expression with one group that captures a number, for example ^main-(\d+)$. The tag
+	// with the highest number wins.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	Pattern string `json:"pattern,omitempty"`
+}
+
+// ImageWrite says which value of which file holds the version of an image.
+type ImageWrite struct {
+	// file is relative to the path of the first stage. It is empty with the File layout, where the path of the
+	// stage is the file.
+	// +optional
+	File string `json:"file,omitempty"`
+
+	// key is the path of the value inside the YAML, for example image.tag or
+	// spec.template.spec.containers[name=api].image.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Key string `json:"key"`
+
+	// value is what is written: Tag (1.5.0), Image (repository:1.5.0) or Digest (sha256:...).
+	// +kubebuilder:validation:Enum=Tag;Image;Digest
+	// +kubebuilder:default=Tag
+	// +optional
+	Value string `json:"value,omitempty"`
+}
+
+// ImageStatus is what is known about one watched image.
+type ImageStatus struct {
+	// name is the name of the image in the spec.
+	Name string `json:"name"`
+
+	// latest is the newest tag the policy accepts.
+	// +optional
+	Latest string `json:"latest,omitempty"`
+
+	// written is the last tag that was written to Git, or found already there. It is not written again, so a
+	// change reverted in Git stays reverted until a newer tag appears.
+	// +optional
+	Written string `json:"written,omitempty"`
+
+	// checkedAt is the last time the registry was asked.
+	// +optional
+	CheckedAt *metav1.Time `json:"checkedAt,omitempty"`
+
+	// message explains why nothing could be written.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // PullRequestSettings configures the opening of pull requests (GitHub) and merge requests (GitLab).
@@ -144,6 +245,12 @@ type PipelineStatus struct {
 	// +listMapKey=name
 	// +optional
 	Stages []StageStatus `json:"stages,omitempty"`
+
+	// images is what is known about each watched image.
+	// +listType=map
+	// +listMapKey=name
+	// +optional
+	Images []ImageStatus `json:"images,omitempty"`
 
 	// conditions represent the current state of the resource.
 	// +listType=map

@@ -45,6 +45,11 @@ type pipelineBody struct {
 	PullRequestToken string `json:"pullRequestToken,omitempty"`
 	// RemovePullRequestToken drops the token the pipeline keeps, so the credentials of the repository are used.
 	RemovePullRequestToken bool `json:"removePullRequestToken,omitempty"`
+
+	// ImageCredentials are typed for private registries, by the name of the image.
+	ImageCredentials map[string]imageCredential `json:"imageCredentials,omitempty"`
+	// RemoveImageCredentials names the images whose saved credential is dropped.
+	RemoveImageCredentials []string `json:"removeImageCredentials,omitempty"`
 }
 
 // forgeSecretSuffix names the Secret the hub keeps for the token of a pipeline.
@@ -294,6 +299,9 @@ func (s *Server) checkPipeline(ctx context.Context, project *gitopsv1alpha1.Proj
 	if spec.Layout == layoutFile {
 		// A file is copied whole: there are no patterns to keep.
 		spec.Files = nil
+		if err := checkImages(project, spec); err != nil {
+			return err
+		}
 		return s.checkStages(ctx, project, spec)
 	}
 	files := make([]string, 0, len(spec.Files))
@@ -314,6 +322,9 @@ func (s *Server) checkPipeline(ctx context.Context, project *gitopsv1alpha1.Proj
 		return &fieldError{"list at least one file to copy between stages, for example image.yaml"}
 	}
 	spec.Files = files
+	if err := checkImages(project, spec); err != nil {
+		return err
+	}
 	return s.checkStages(ctx, project, spec)
 }
 
@@ -417,6 +428,14 @@ func (s *Server) createPipeline(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := setImageSecrets(p, nil, &in); err != nil {
+		s.rejected(w, err)
+		return
+	}
+	if err := s.checkImageSecrets(r.Context(), p, &in); err != nil {
+		s.rejected(w, err)
+		return
+	}
 	if err := s.Client.Create(r.Context(), p); err != nil {
 		failed(w, err, "the pipeline")
 		return
@@ -427,6 +446,12 @@ func (s *Server) createPipeline(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "could not keep the token, so the pipeline was not created")
 			return
 		}
+	}
+	if err := s.saveImageSecrets(r.Context(), p, nil, &in); err != nil {
+		s.dropForgeSecret(r.Context(), p)
+		_ = s.Client.Delete(r.Context(), p)
+		writeError(w, http.StatusInternalServerError, "could not keep the registry credential, so the pipeline was not created")
+		return
 	}
 	s.audit(r, "Created Pipeline", "pipeline", p.Name, "project", project.Name)
 	clean(&p.ObjectMeta)
@@ -486,7 +511,16 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	in.Spec.PullRequest = forgeSettings(p, &in, token)
+	oldImages := p.Spec.Images
 	p.Spec = in.Spec
+	if err := setImageSecrets(p, oldImages, &in); err != nil {
+		s.rejected(w, err)
+		return
+	}
+	if err := s.checkImageSecrets(r.Context(), p, &in); err != nil {
+		s.rejected(w, err)
+		return
+	}
 	if in.ResourceVersion != "" {
 		p.ResourceVersion = in.ResourceVersion
 	}
@@ -503,6 +537,10 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 	case in.RemovePullRequestToken:
 		s.dropForgeSecret(r.Context(), p)
 	}
+	if err := s.saveImageSecrets(r.Context(), p, oldImages, &in); err != nil {
+		writeError(w, http.StatusInternalServerError, "the pipeline was saved, but the registry credential could not be kept")
+		return
+	}
 	s.audit(r, "Updated Pipeline", "pipeline", p.Name)
 	clean(&p.ObjectMeta)
 	writeJSON(w, http.StatusOK, p)
@@ -518,6 +556,10 @@ func (s *Server) deletePipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.dropForgeSecret(r.Context(), p)
+	// Without images, saving drops the credentials that were kept.
+	gone := p.DeepCopy()
+	gone.Spec.Images = nil
+	_ = s.saveImageSecrets(r.Context(), gone, p.Spec.Images, &pipelineBody{})
 	s.audit(r, "Deleted Pipeline", "pipeline", p.Name)
 	w.WriteHeader(http.StatusNoContent)
 }

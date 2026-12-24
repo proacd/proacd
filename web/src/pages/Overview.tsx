@@ -20,9 +20,9 @@ interface Attention {
 
 export function Overview() {
   const { t, i18n } = useTranslation()
-  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications, refetchInterval: 10_000 })
-  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines, refetchInterval: 10_000 })
-  const clusters = useQuery({ queryKey: ['clusters'], queryFn: api.clusters, refetchInterval: 10_000 })
+  const apps = useQuery({ queryKey: ['applications'], queryFn: api.applications })
+  const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
+  const clusters = useQuery({ queryKey: ['clusters'], queryFn: api.clusters })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   // The projects live in the namespace of the hub; what a pipeline belongs to is told by its spec.
   const projectPath = (project: string) => `/projects/${me.data?.hubNamespace ?? 'proacd-system'}/${project}/pipelines`

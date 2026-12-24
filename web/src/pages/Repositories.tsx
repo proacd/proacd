@@ -11,7 +11,7 @@ import type { RepositoryRef } from '../types'
 
 export function Repositories() {
   const { t, i18n } = useTranslation()
-  const q = useQuery({ queryKey: ['repositories'], queryFn: api.repositories, refetchInterval: 15_000 })
+  const q = useQuery({ queryKey: ['repositories'], queryFn: api.repositories })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const all = q.data ?? []
   const [editing, setEditing] = useState<RepositoryRef | 'new' | null>(null)

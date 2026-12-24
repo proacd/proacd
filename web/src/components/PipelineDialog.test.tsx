@@ -217,3 +217,32 @@ describe('PipelineDialog', () => {
     expect(within(screen.getByRole('dialog')).getAllByLabelText('Stage name (dev, stg, prod)')).toHaveLength(1)
   })
 })
+
+describe('PipelineDialog image updates', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const watching = (imageCheckInterval: string): Pipeline => ({
+    metadata: { namespace: 'default', name: 'shop' },
+    spec: {
+      project: 'shop', repository: 'shop-config', imageCheckInterval,
+      images: [{ name: 'api', repository: 'ghcr.io/acme/api', policy: { semver: '^1' }, write: { file: 'image.yaml', key: 'image.tag' } }],
+      stages: [{ name: 'dev', environment: 'shop-dev', path: 'envs/dev' }],
+    },
+  }) as Pipeline
+
+  it('keeps an untouched check interval, and saves a new one in minutes', async () => {
+    updatePipeline.mockResolvedValue({ metadata: { namespace: 'default', name: 'shop' }, spec: {} })
+    const dialog = await setup(watching('1m30s'))
+    const field = within(dialog).getByLabelText(/^Check every/)
+    expect(field).toHaveValue(1.5)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updatePipeline).toHaveBeenCalled())
+    expect(updatePipeline.mock.calls[0][2].spec.imageCheckInterval).toBe('1m30s')
+
+    await userEvent.clear(field)
+    await userEvent.type(field, '10')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updatePipeline).toHaveBeenCalledTimes(2))
+    expect(updatePipeline.mock.calls[1][2].spec.imageCheckInterval).toBe('10m')
+  })
+})
