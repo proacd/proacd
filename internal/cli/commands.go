@@ -252,7 +252,9 @@ func whoamiCmd(e *Env, f *flags) *cobra.Command {
 func appCmd(e *Env, f *flags) *cobra.Command {
 	app := &cobra.Command{Use: "app", Short: "Work with applications"}
 
-	app.AddCommand(appListCmd(e, f), appGetCmd(e, f), appSyncCmd(e, f), appHistoryCmd(e, f), appRollbackCmd(e, f), appResourceCmd(e, f))
+	app.AddCommand(appListCmd(e, f), appGetCmd(e, f), appSyncCmd(e, f), appHistoryCmd(e, f), appRollbackCmd(e, f), appResourceCmd(e, f),
+		appPauseCmd(e, f, "pause", "Stop the automatic sync of an application until it is resumed", true, "Paused"),
+		appPauseCmd(e, f, "resume", "Let an application sync automatically again", false, "Resumed"))
 	return app
 }
 
@@ -278,7 +280,7 @@ func appListCmd(e *Env, f *flags) *cobra.Command {
 			_, _ = fmt.Fprintln(tw, "NAMESPACE\tNAME\tPROJECT\tCLUSTER\tSYNC\tHEALTH\tREVISION")
 			for _, a := range items {
 				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Namespace, a.Name, a.Spec.Project,
-					a.Spec.Destination.Cluster, dash(a.Status.SyncStatus), dash(a.Status.HealthStatus), short(a.Status.Revision))
+					a.Spec.Destination.Cluster, syncLabel(&a), dash(a.Status.HealthStatus), short(a.Status.Revision))
 			}
 			return tw.Flush()
 		},
@@ -366,6 +368,27 @@ func appHistoryCmd(e *Env, f *flags) *cobra.Command {
 	return history
 }
 
+func appPauseCmd(e *Env, f *flags, use, short string, paused bool, done string) *cobra.Command {
+	return &cobra.Command{
+		Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := e.Client(cmd.Context())
+			if err != nil {
+				return err
+			}
+			found, err := findApplication(cmd.Context(), c, f, args[0])
+			if err != nil {
+				return err
+			}
+			if err := c.PauseApplication(cmd.Context(), found.Namespace, found.Name, paused); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(e.Out, "%s %s/%s\n", done, found.Namespace, found.Name)
+			return nil
+		},
+	}
+}
+
 func appRollbackCmd(e *Env, f *flags) *cobra.Command {
 	var (
 		pause bool
@@ -376,7 +399,7 @@ func appRollbackCmd(e *Env, f *flags) *cobra.Command {
 		Short: "Sync an application to an earlier sync of its history",
 		Long: "Syncs the revision of an earlier sync (see 'proa app history'). Git is not changed, so the application\n" +
 			"shows OutOfSync until Git is fixed. Automatic sync would put the newer revision back at once:\n" +
-			"pass --pause-auto-sync to turn it off first (it takes an administrator of the project).",
+			"pass --pause-auto-sync to pause it first ('proa app resume' brings it back).",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.ParseInt(args[1], 10, 64)
@@ -406,7 +429,7 @@ func appRollbackCmd(e *Env, f *flags) *cobra.Command {
 			}
 			_, _ = fmt.Fprintf(e.Out, "Roll back %s/%s from %s to %s (sync %d, %s)\n", a.Namespace, a.Name, shortRevision(a.Status.Revision), shortRevision(to.Revision), to.ID, to.SyncedAt.UTC().Format(time.RFC3339))
 			if pause {
-				_, _ = fmt.Fprintln(e.Out, "Automatic sync will be turned off.")
+				_, _ = fmt.Fprintln(e.Out, "The application will be paused.")
 			}
 			if !yes && !confirm(e, "Roll back?") {
 				return errors.New("not rolled back")
@@ -418,7 +441,7 @@ func appRollbackCmd(e *Env, f *flags) *cobra.Command {
 			return nil
 		},
 	}
-	rollback.Flags().BoolVar(&pause, "pause-auto-sync", false, "Turn automatic sync off first, which a rollback needs when it is on")
+	rollback.Flags().BoolVar(&pause, "pause-auto-sync", false, "Pause the application first, which a rollback needs when automatic sync is on")
 	rollback.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
 	return rollback
 }
@@ -521,7 +544,7 @@ func printApplication(w io.Writer, a *gitopsv1alpha1.Application) {
 	_, _ = fmt.Fprintf(w, "Name:         %s/%s\nProject:      %s\nSource:       %s %s @ %s\nDestination:  %s / %s\n",
 		a.Namespace, a.Name, a.Spec.Project, a.Spec.Source.Repository, a.Spec.Source.Path,
 		dash(a.Spec.Source.TargetRevision), a.Spec.Destination.Cluster, a.Spec.Destination.Namespace)
-	_, _ = fmt.Fprintf(w, "Sync:         %s\nHealth:       %s\nRevision:     %s\n", dash(a.Status.SyncStatus), dash(a.Status.HealthStatus), dash(a.Status.Revision))
+	_, _ = fmt.Fprintf(w, "Sync:         %s\nHealth:       %s\nRevision:     %s\n", syncLabel(a), dash(a.Status.HealthStatus), dash(a.Status.Revision))
 	if a.Status.LastSyncedAt != nil {
 		_, _ = fmt.Fprintf(w, "Last synced:  %s\n", a.Status.LastSyncedAt.Format(time.RFC3339))
 	}
@@ -541,6 +564,14 @@ func printApplication(w io.Writer, a *gitopsv1alpha1.Application) {
 		}
 		_ = tw.Flush()
 	}
+}
+
+// syncLabel is the sync status of an application, saying when its automatic sync is paused.
+func syncLabel(a *gitopsv1alpha1.Application) string {
+	if a.Spec.Paused {
+		return dash(a.Status.SyncStatus) + " (paused)"
+	}
+	return dash(a.Status.SyncStatus)
 }
 
 // printImages lists what is known about the images a pipeline watches.

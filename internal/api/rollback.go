@@ -15,13 +15,13 @@ import (
 type rollbackRequest struct {
 	// ID is the entry of status.history to go back to.
 	ID int64 `json:"id"`
-	// PauseAutoSync turns automatic sync off first, which a rollback needs: with it on, the newer revision would be
-	// synced again at once. Changing the sync policy is a change of the application, so it takes its administrators.
+	// PauseAutoSync pauses the application first, which a rollback needs when automatic sync is on: the newer
+	// revision would be synced again at once. Resuming it brings automatic sync back.
 	PauseAutoSync bool `json:"pauseAutoSync"`
 }
 
 // rollback syncs an application to an earlier revision of its history. Git is not touched: the application shows
-// OutOfSync until Git is fixed or the person turns automatic sync back on.
+// OutOfSync until Git is fixed or the person resumes automatic sync.
 func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 	id := identity(r)
 	ctx := r.Context()
@@ -72,16 +72,12 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orig := app.DeepCopy()
-	if a := app.Spec.SyncPolicy; a != nil && a.Automated != nil {
+	if a := app.Spec.SyncPolicy; a != nil && a.Automated != nil && !app.Spec.Paused {
 		if !body.PauseAutoSync {
 			writeError(w, http.StatusConflict, "automatic sync is on and would sync the newer revision again: pause it to roll back")
 			return
 		}
-		if !s.Authorizer.Allowed(id, project, auth.PermAdmin) {
-			s.deny(w, id, "pause automatic sync of", key.String())
-			return
-		}
-		app.Spec.SyncPolicy.Automated = nil
+		app.Spec.Paused = true
 	}
 	if app.Annotations == nil {
 		app.Annotations = map[string]string{}

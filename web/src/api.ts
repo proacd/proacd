@@ -49,6 +49,8 @@ export const api = {
     call<Application>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}`),
   sync: (ns: string, name: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/sync`),
+  pauseApplication: (ns: string, name: string, paused: boolean) =>
+    call<void>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/pause`, { paused }),
   rollback: (ns: string, name: string, body: { id: number; pauseAutoSync: boolean }) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/rollback`, body),
   createApplication: (ns: string, name: string, spec: Application['spec']) =>

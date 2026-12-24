@@ -309,6 +309,28 @@ var _ = Describe("Application Controller", func() {
 		Expect(got.Data["key"]).To(Equal("changed"))
 	})
 
+	It("applies nothing by itself while paused, but syncs when asked", func() {
+		e := setup(openProject(""))
+		cm := e.id + "-cm"
+		cleanCM(cm)
+		e.fetcher.files = map[string]string{"cm.yaml": configMap(cm, "one")}
+		createApp(e, automated(false, true))
+		setPaused := func(paused bool) {
+			var app gitopsv1alpha1.Application
+			Expect(k8sClient.Get(ctx, e.app, &app)).To(Succeed())
+			app.Spec.Paused = paused
+			Expect(k8sClient.Update(ctx, &app)).To(Succeed())
+		}
+		setPaused(true)
+
+		Expect(reconcileApp(e).Status.SyncStatus).To(Equal("OutOfSync"))
+		_, err := getCM(cm)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue())
+
+		setPaused(false)
+		Expect(reconcileApp(e).Status.SyncStatus).To(Equal("Synced"))
+	})
+
 	It("syncs a new revision even without selfHeal", func() {
 		e := setup(openProject(""))
 		cm := e.id + "-cm"
@@ -418,7 +440,7 @@ var _ = Describe("Application Controller", func() {
 			app = ask(e, AnnotationRollback, "sha-1")
 			Expect(readyCondition(app).Status).To(Equal(metav1.ConditionFalse))
 			Expect(readyCondition(app).Reason).To(Equal("RollbackDenied"))
-			Expect(readyCondition(app).Message).To(ContainSubstring("automatic sync"))
+			Expect(readyCondition(app).Message).To(ContainSubstring("pause the application"))
 			got, _ := getCM(cm)
 			Expect(got.Data["key"]).NotTo(Equal("one"))
 		})

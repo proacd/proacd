@@ -97,3 +97,21 @@ Health is the worst of its objects: `Healthy`, `Progressing`, `Degraded` or `Mis
 ## Deleting
 
 With `deletionPolicy: Orphan` (the default) deleting the Application leaves what it deployed. With `Delete` the Application is held until the hub has deleted its resources, which needs the cluster to be reachable. If the cluster is gone for good, remove the finalizer `gitops.proacd.io/resources` by hand. A namespace made by `createNamespace` is never removed.
+
+## Pause automatic sync
+
+Pausing stops an application from syncing by itself, new commits and self-heal included, without changing its sync policy. It is still compared with Git, and **Sync** still works when you press it.
+
+On the application page or in the list, press **Pause sync**, and **Resume sync** to undo it. It takes the `sync` permission for that environment.
+
+From the terminal:
+
+```bash
+proa app pause shop-api-prod
+```
+
+```bash
+proa app resume shop-api-prod
+```
+
+To stop **promotions** instead, pause the [pipeline](/en/guides/pipelines/): the pause button on its card, or `proa pipeline pause NAME` and `proa pipeline resume NAME`.

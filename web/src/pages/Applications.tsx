@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon'
 import { ProjectIcon } from '../components/ProjectIcon'
 import { Page } from '../components/Page'
 import { Empty, ErrorBox, Loading } from '../components/State'
+import { PauseButton, PausedChip } from '../components/PauseButton'
 import { SyncButton } from '../components/SyncButton'
 import { ago, countApps, shortRevision } from '../format'
 import type { Application } from '../types'
@@ -196,6 +197,8 @@ export function Applications() {
               </dl>
               <footer className="tile__foot">
                 <SyncButton app={a} tile />
+                <PauseButton app={a} compact />
+                <PausedChip app={a} />
                 <Link className="btn btn--small" to={href}>{t('apps.details')}</Link>
               </footer>
             </article>
@@ -228,11 +231,11 @@ export function Applications() {
                 <td>
                   <span className="dest">{a.spec.destination.cluster}<Icon name="arrow" size={13} />{a.spec.destination.namespace ?? '–'}</span>
                 </td>
-                <td><Badge status={a.status?.syncStatus ?? 'Unknown'} /></td>
+                <td><Badge status={a.status?.syncStatus ?? 'Unknown'} /> <PausedChip app={a} /></td>
                 <td><Badge status={a.status?.healthStatus ?? 'Unknown'} /></td>
                 <td><span className="pennant">{shortRevision(a.status?.revision)}</span></td>
                 <td className="muted">{ago(a.status?.lastSyncedAt, i18n.language)}</td>
-                <td style={{ textAlign: 'right' }}><SyncButton app={a} compact /></td>
+                <td style={{ textAlign: 'right' }}><PauseButton app={a} compact /> <SyncButton app={a} compact /></td>
               </tr>
             ))}
           </tbody>

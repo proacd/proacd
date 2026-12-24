@@ -256,6 +256,12 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
     return { metadata: inProject('shop', 'new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
   }
   if ((method === 'POST' || method === 'PUT') && /\/pipelines(\/[^/]+)?$/.test(path)) return pipelines[0]
+  const held = /\/applications\/([^/]+)\/pause$/.exec(path)
+  if (method === 'POST' && held) {
+    const at = applications.findIndex((a) => a.metadata.name === held[1])
+    if (at >= 0) applications[at] = { ...applications[at], spec: { ...applications[at].spec, paused: !applications[at].spec.paused } }
+    return undefined
+  }
   const synced = /\/applications\/([^/]+)\/sync$/.exec(path)
   if (method === 'POST' && synced) {
     const i = applications.findIndex((a) => a.metadata.name === decodeURIComponent(synced[1]))

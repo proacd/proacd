@@ -78,6 +78,11 @@ spec:
                   and the namespace are then the ones of the environment: the controller keeps destination in
                   line with it, so it can be left out. Without an environment, destination says where to deploy.
                 type: string
+              paused:
+                description: |-
+                  paused stops automatic sync, of new revisions and of self-heal, without changing the sync policy. The
+                  application is still compared with Git, and a person may still sync it or roll it back.
+                type: boolean
               project:
                 description: project is the name of the Project this application belongs
                   to.

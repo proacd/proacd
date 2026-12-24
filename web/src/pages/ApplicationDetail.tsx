@@ -8,6 +8,7 @@ import { Badge } from '../components/Badge'
 import { HistoryPanel } from '../components/HistoryPanel'
 import { Icon } from '../components/Icon'
 import { Page } from '../components/Page'
+import { PauseButton, PausedChip } from '../components/PauseButton'
 import { ResourceTree } from '../components/ResourceTree'
 import { Empty, ErrorBox, Loading } from '../components/State'
 import { SyncButton } from '../components/SyncButton'
@@ -70,8 +71,9 @@ export function ApplicationDetail() {
       back={back}
       actions={(
         <>
-          <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} />
+          <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} />
           {canEdit && <button className="btn" onClick={() => setEditing(true)}><Icon name="edit" size={15} />{t('common.edit')}</button>}
+          {canSync && <PauseButton app={a} />}
           <SyncButton app={a} />
         </>
       )}

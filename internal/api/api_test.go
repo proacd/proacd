@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -560,23 +561,42 @@ func TestRollback(t *testing.T) {
 		}
 	})
 
-	t.Run("automatic sync has to be paused, by an administrator of the project", func(t *testing.T) {
+	t.Run("automatic sync has to be paused, which keeps the policy", func(t *testing.T) {
 		srv, c := prepare(t, auto)
 		if code, _ := call(t, srv, "POST", path("web-dev"), "ana", `{"id":1}`); code != http.StatusConflict {
 			t.Errorf("without pausing: status = %d", code)
 		}
-		if code, _ := call(t, srv, "POST", path("web-dev"), "ana", `{"id":1,"pauseAutoSync":true}`); code != http.StatusForbidden {
-			t.Errorf("a developer pausing: status = %d", code)
+		if get(t, c).Spec.Paused {
+			t.Fatal("a refused request paused the application")
 		}
-		if app := get(t, c); app.Spec.SyncPolicy == nil || app.Spec.SyncPolicy.Automated == nil {
-			t.Fatal("automatic sync was turned off by requests that were refused")
-		}
-		if code, out := call(t, srv, "POST", path("web-dev"), "admin", `{"id":1,"pauseAutoSync":true}`); code != http.StatusAccepted {
+		if code, out := call(t, srv, "POST", path("web-dev"), "ana", `{"id":1,"pauseAutoSync":true}`); code != http.StatusAccepted {
 			t.Fatalf("status = %d, %v", code, out)
 		}
 		app := get(t, c)
-		if app.Spec.SyncPolicy.Automated != nil || app.Annotations[controller.AnnotationRollback] != "sha-1" {
-			t.Errorf("policy = %+v, annotations = %v", app.Spec.SyncPolicy, app.Annotations)
+		if !app.Spec.Paused || app.Spec.SyncPolicy.Automated == nil || app.Annotations[controller.AnnotationRollback] != "sha-1" {
+			t.Errorf("spec = %+v, annotations = %v", app.Spec, app.Annotations)
 		}
 	})
+}
+
+func TestPauseApplication(t *testing.T) {
+	srv, c := setup(t)
+	path := func(app string) string { return "/api/v1/namespaces/proj-shop/applications/" + app + "/pause" }
+	paused := func() bool {
+		var app gitopsv1alpha1.Application
+		if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "web-dev"}, &app); err != nil {
+			t.Fatal(err)
+		}
+		return app.Spec.Paused
+	}
+	for name, tc := range map[string]struct{ user, app string }{"a viewer": {"eva", "web-dev"}, "a developer of another environment": {"ana", "web-prod"}} {
+		if code, _ := call(t, srv, "POST", path(tc.app), tc.user, `{"paused":true}`); code != http.StatusForbidden {
+			t.Errorf("%s: status = %d", name, code)
+		}
+	}
+	for _, want := range []bool{true, false} {
+		if code, out := call(t, srv, "POST", path("web-dev"), "ana", fmt.Sprintf(`{"paused":%t}`, want)); code != http.StatusOK || paused() != want {
+			t.Errorf("paused=%t: status = %d, %v", want, code, out)
+		}
+	}
 }

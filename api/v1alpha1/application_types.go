@@ -56,6 +56,11 @@ type ApplicationSpec struct {
 	// +optional
 	DeletionPolicy string `json:"deletionPolicy,omitempty"`
 
+	// paused stops automatic sync, of new revisions and of self-heal, without changing the sync policy. The
+	// application is still compared with Git, and a person may still sync it or roll it back.
+	// +optional
+	Paused bool `json:"paused,omitempty"`
+
 	// syncPolicy controls how and when the application is synced.
 	// +optional
 	SyncPolicy *SyncPolicy `json:"syncPolicy,omitempty"`

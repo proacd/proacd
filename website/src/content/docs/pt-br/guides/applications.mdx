@@ -97,3 +97,21 @@ A saúde é a pior entre seus objetos: `Healthy`, `Progressing`, `Degraded` ou `
 ## Excluir
 
 Com `deletionPolicy: Orphan` (o padrão), excluir a Application deixa o que ela implantou. Com `Delete`, a Application fica retida até o hub excluir seus recursos, o que exige que o cluster esteja acessível. Se o cluster sumiu de vez, remova à mão o finalizer `gitops.proacd.io/resources`. Um namespace criado por `createNamespace` nunca é removido.
+
+## Pausar o sync automático
+
+Pausar impede a aplicação de sincronizar sozinha, tanto commits novos quanto o self-heal, sem mudar a política de sync. Ela continua sendo comparada com o Git, e o **Sync** continua funcionando quando você clica.
+
+Na página da aplicação ou na lista, clique em **Pausar sync**, e em **Retomar sync** para desfazer. Exige a permissão `sync` naquele ambiente.
+
+No terminal:
+
+```bash
+proa app pause shop-api-prod
+```
+
+```bash
+proa app resume shop-api-prod
+```
+
+Para parar as **promoções**, pause o [pipeline](/pt-br/guides/pipelines/): o botão de pausa no card dele, ou `proa pipeline pause NOME` e `proa pipeline resume NOME`.

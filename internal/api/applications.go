@@ -193,6 +193,8 @@ func (s *Server) updateApplication(w http.ResponseWriter, r *http.Request) {
 		s.rejected(w, err)
 		return
 	}
+	// Pausing has its own action and permission: editing an application does not resume it.
+	in.Spec.Paused = app.Spec.Paused
 	app.Spec = in.Spec
 	if in.ResourceVersion != "" {
 		app.ResourceVersion = in.ResourceVersion

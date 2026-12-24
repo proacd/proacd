@@ -130,6 +130,12 @@ func (c *Client) Rollback(ctx context.Context, namespace, name string, id int64,
 	return c.do(ctx, http.MethodPost, path, map[string]any{"id": id, "pauseAutoSync": pause}, nil)
 }
 
+// PauseApplication stops the automatic sync of an application, or resumes it.
+func (c *Client) PauseApplication(ctx context.Context, namespace, name string, paused bool) error {
+	path := fmt.Sprintf("/api/v1/namespaces/%s/applications/%s/pause", esc(namespace), esc(name))
+	return c.do(ctx, http.MethodPost, path, map[string]bool{"paused": paused}, nil)
+}
+
 // TreeNode is one object of what an application runs in its cluster.
 type TreeNode struct {
 	Group     string      `json:"group,omitempty"`

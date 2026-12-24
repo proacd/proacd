@@ -30,6 +30,8 @@ export interface Application {
     environment?: string
     destination: { cluster: string; namespace?: string }
     deletionPolicy?: 'Orphan' | 'Delete'
+    /** Automatic sync is stopped; a person may still sync. */
+    paused?: boolean
     syncPolicy?: { automated?: { prune?: boolean; selfHeal?: boolean }; createNamespace?: boolean }
   }
   status?: {

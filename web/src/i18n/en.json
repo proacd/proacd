@@ -163,7 +163,12 @@
       "helmValuesHint": "Relative to the folder, such as values-dev.yaml. When there are several, the last one wins.",
       "helmRelease": "Release name",
       "helmReleaseHint": "Empty uses the name of the application."
-    }
+    },
+    "pause": "Pause sync",
+    "resume": "Resume sync",
+    "paused": "Sync paused",
+    "pausedToast": "Automatic sync of {{name}} paused",
+    "resumed": "Automatic sync of {{name}} resumed"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -632,7 +637,7 @@
     "rollbackText": "Sync {{name}} from {{from}} back to {{to}}.",
     "rollbackNote": "Git is not changed, so the application shows as out of sync until Git is fixed or a new sync is made.",
     "pause": "Pause automatic sync",
-    "pauseHint": "Needed: with it on, the newer revision would be synced again at once. Only administrators of the project can pause it.",
+    "pauseHint": "Needed: with it on, the newer revision would be synced again at once. Resume the application to turn it back on.",
     "requested": "Rollback of {{name}} to {{revision}} requested",
     "triggers": {
       "Automated": "Automatic",

@@ -326,8 +326,8 @@ func (r *ApplicationReconciler) reconcileApp(ctx context.Context, app *gitopsv1a
 	}
 	if req.rollback != "" {
 		// Automatic sync would put the newer revision back at once, and the person would think the rollback failed.
-		if a := spec.SyncPolicy; a != nil && a.Automated != nil {
-			return fail("RollbackDenied", "turn off automatic sync before rolling back, or it would sync the newer revision again")
+		if a := spec.SyncPolicy; a != nil && a.Automated != nil && !spec.Paused {
+			return fail("RollbackDenied", "pause the application before rolling back, or it would sync the newer revision again")
 		}
 		spec.Source.TargetRevision = req.rollback
 	}
@@ -630,7 +630,7 @@ func (r *ApplicationReconciler) shouldSync(app *gitopsv1alpha1.Application, ev *
 		return false
 	}
 	auto := app.Spec.SyncPolicy
-	if auto == nil || auto.Automated == nil {
+	if app.Spec.Paused || auto == nil || auto.Automated == nil {
 		return false
 	}
 	// A new revision is always synced. Without a new revision only drift

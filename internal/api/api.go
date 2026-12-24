@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/applications/{name}", s.deleteApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/sync", s.sync)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/rollback", s.rollback)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/pause", s.pauseApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/promote", s.promoteNow)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/pause", s.pause)
@@ -341,6 +342,50 @@ func (s *Server) sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{fieldStatus: "requested", "by": id.Display()})
+}
+
+// pauseApplication stops the automatic sync of an application, or resumes it.
+func (s *Server) pauseApplication(w http.ResponseWriter, r *http.Request) {
+	id := identity(r)
+	ctx := r.Context()
+	var body pauseRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, `the body must be {"paused": true} or {"paused": false}`)
+		return
+	}
+	var app gitopsv1alpha1.Application
+	key := types.NamespacedName{Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
+	if err := s.Client.Get(ctx, key, &app); err != nil {
+		notFoundOrFail(w, err)
+		return
+	}
+	project, err := s.getProject(ctx, app.Spec.Project)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the project")
+		return
+	}
+	envs, err := s.environmentsOf(ctx, &app)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the environments")
+		return
+	}
+	// Whoever may sync an environment may hold its sync back.
+	if !s.Authorizer.Allowed(id, project, auth.PermSync, envs...) {
+		s.deny(w, id, "pause or resume", key.String())
+		return
+	}
+	if app.Spec.Paused != body.Paused {
+		orig := app.DeepCopy()
+		app.Spec.Paused = body.Paused
+		if err := s.Client.Patch(ctx, &app, client.MergeFrom(orig)); err != nil {
+			writeError(w, http.StatusInternalServerError, "could not change the application")
+			return
+		}
+		s.audit(r, "Changed the pause of an application", "application", key.String(), "paused", body.Paused)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paused": body.Paused, "by": id.Display()})
 }
 
 type approveRequest struct {

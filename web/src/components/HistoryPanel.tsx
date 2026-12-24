@@ -59,7 +59,7 @@ function RollbackDialog({ app, to, onClose }: { app: Application; to: SyncRecord
   const qc = useQueryClient()
   const toast = useToast()
   const { namespace, name } = app.metadata
-  const automated = Boolean(app.spec.syncPolicy?.automated)
+  const automated = Boolean(app.spec.syncPolicy?.automated) && !app.spec.paused
   const [pause, setPause] = useState(false)
   const run = useMutation({
     mutationFn: () => api.rollback(namespace, name, { id: to.id, pauseAutoSync: pause }),
