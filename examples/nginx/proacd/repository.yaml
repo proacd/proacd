@@ -6,7 +6,7 @@ kind: Repository
 metadata:
   name: nginx-config
 spec:
-  url: https://gitlab.com/CHANGE-ME/nginx-config.git
+  url: https://gitlab.com/lbernardo/nginx-config.git
   provider: gitlab
   secretRef:
     name: nginx-gitlab
