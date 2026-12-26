@@ -82,7 +82,7 @@ export function Layout() {
     : []
   const access: typeof nav = [
     { to: '/users', icon: 'users', label: t('nav.users') },
-    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }, { to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }] : []),
+    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }, { to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }, { to: '/registries', icon: 'layers' as IconName, label: t('nav.registries') }, { to: '/notifications', icon: 'anchor' as IconName, label: t('notify.title') }] : []),
   ]
 
   return (

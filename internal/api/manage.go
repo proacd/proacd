@@ -389,6 +389,8 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next, old := in.Spec, project.Spec
+	// The notifications of a project are chosen on their own page.
+	next.Notifications = old.Notifications
 	if !s.Authorizer.IsAdmin(id) {
 		// A project administrator manages who may do what in the project. Where it may deploy from and to
 		// is the hub administrator's decision: it would let them reach clusters they were never given.

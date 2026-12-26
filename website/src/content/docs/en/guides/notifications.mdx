@@ -1,0 +1,34 @@
+---
+title: Notifications
+description: Tell Slack, Telegram or email what happens in your projects.
+---
+
+The hub can send a message to **Slack**, **Telegram** or **email** (through [Resend](https://resend.com)) when something needs attention.
+
+## 1. Add a channel
+
+An administrator of the hub opens **Notifications**, adds a channel and chooses the **projects** that may use it.
+
+| Kind | What you need |
+|---|---|
+| Slack | The address of an [Incoming Webhook](https://api.slack.com/messaging/webhooks) |
+| Telegram | The token of a bot created with @BotFather, added to the chat, and the chat ID |
+| Email | A Resend API key, a sender on a verified domain and the recipients |
+
+**Send test** delivers a message right away and shows what the service answered when it fails.
+
+## 2. Choose the events of a project
+
+In the project, on the **Notifications** tab, its administrators mark what each channel receives:
+
+- **Waiting for approval**: a version stopped at an environment that asks for approval.
+- **Failures**: an application or pipeline stopped working, and when it works again.
+- **Deployments**: a new version is running healthy.
+
+A channel marked to warn about clusters also hears when an agent disconnects or comes back.
+
+## What to expect
+
+The hub looks every 15 seconds and only tells what changed. A failure is told when it is seen twice in a row. A message that the service refuses is not sent again: the channel shows why.
+
+Links in the messages use the host of the ingress. Set `externalURL` in the values of the chart when people reach the hub at another address.

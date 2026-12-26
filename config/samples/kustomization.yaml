@@ -7,4 +7,6 @@ resources:
 - gitops_v1alpha1_repository.yaml
 - gitops_v1alpha1_project.yaml
 - gitops_v1alpha1_user.yaml
+- gitops_v1alpha1_registry.yaml
+- gitops_v1alpha1_notificationchannel.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

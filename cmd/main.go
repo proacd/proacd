@@ -46,6 +46,7 @@ import (
 	"github.com/proacd/proacd/internal/api"
 	"github.com/proacd/proacd/internal/auth"
 	"github.com/proacd/proacd/internal/controller"
+	"github.com/proacd/proacd/internal/notify"
 	"github.com/proacd/proacd/internal/tunnel"
 	"github.com/proacd/proacd/web"
 	// +kubebuilder:scaffold:imports
@@ -72,7 +73,7 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
-	var agentPublicURL, agentImage, agentChartVersion string
+	var agentPublicURL, agentImage, agentChartVersion, externalURL string
 	var agentAddr, agentCertFile, agentKeyFile string
 	var apiAddr, oidcIssuer, oidcClientID, oidcGroupsClaim, adminGroups, usersNamespace string
 	var localUsers bool
@@ -106,6 +107,8 @@ func main() {
 		"The image of the agent offered when a cluster is added. Empty uses the latest release.")
 	flag.StringVar(&agentChartVersion, "agent-chart-version", "",
 		"The version of the chart of the agent offered when a cluster is added. Empty uses the latest release.")
+	flag.StringVar(&externalURL, "external-url", "",
+		"The address people reach the hub at, used in the links of notifications.")
 	flag.StringVar(&agentCertFile, "agent-cert-file", "",
 		"The TLS certificate of the agent endpoint. Leave empty to serve plain HTTP behind a TLS-terminating proxy.")
 	flag.StringVar(&agentKeyFile, "agent-key-file", "", "The TLS key of the agent endpoint.")
@@ -351,6 +354,15 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "user")
 		os.Exit(1)
 	}
+	// Tells the notification channels what changes in the hub.
+	if err := mgr.Add(&notify.Watcher{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Sender: notify.NewSender(),
+		Namespace: controller.HubNamespace, URL: externalURL,
+	}); err != nil {
+		setupLog.Error(err, "Failed to add the notifications")
+		os.Exit(1)
+	}
+
 	if err := (&controller.ProjectReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),

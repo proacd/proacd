@@ -77,6 +77,8 @@ export function ApplicationDetail() {
   const others = (applications.data ?? []).filter((x) => appKey(x) !== appKey(a))
   const unit = buildUnits([a, ...others], pipelines.data ?? [], config.data?.connected ? config.data.name : undefined)
     .find((u) => u.apps.some((x) => appKey(x) === appKey(a)))!
+  const pipeline = (pipelines.data ?? []).find((p) => p.spec.project === a.spec.project && a.spec.source.values &&
+    p.spec.stages.some((x) => x.path?.startsWith(`${a.spec.source.values!.path}/`)))
   // With several environments, the page says loudly which one all of it is about.
   const environment = unit.apps.length > 1 ? environmentLabel(a) : undefined
   const sections = (['envs', 'config', 'history'] as const).filter((x) => x !== 'config' || canEdit)
@@ -90,6 +92,11 @@ export function ApplicationDetail() {
       actions={(
         <>
           <Badge status={s.syncStatus ?? 'Unknown'} /><Badge status={s.healthStatus ?? 'Unknown'} /><PausedChip app={a} /><ActivityChip app={a} />
+          {pipeline && (
+            <Link className="btn" to={`/pipelines#${pipeline.metadata.namespace}/${pipeline.metadata.name}`}>
+              <Icon name="pipelines" size={15} />{t('apps.viewPipeline')}
+            </Link>
+          )}
           {canSync && <PauseButton app={a} />}
           <SyncButton app={a} environment={environment} />
         </>

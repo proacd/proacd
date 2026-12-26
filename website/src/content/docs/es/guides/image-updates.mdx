@@ -45,6 +45,10 @@ spec:
 
 Un `*` al final vale por cualquier cosa que siga, y exige escribir el registry completo (`ghcr.io/…`).
 
+## Registries
+
+Registra un registry privado una vez, en **Registries** (administradores del hub), con su dirección, un token que solo lea (en GitLab, un deploy token con `read_registry`) y los **proyectos** que pueden usarlo. Cualquier pipeline de esos proyectos que busque imágenes nuevas en ese host usa la credencial, salvo que la imagen tenga una propia. No se usa para imágenes leídas por HTTP sin TLS. Un proyecto autorizado puede listar las etiquetas de cualquier imagen que el token alcance: usa un token restringido y mantén ajustado `allowedImages` del proyecto.
+
 ## Vigilar una imagen
 
 <Tabs syncKey="mode">

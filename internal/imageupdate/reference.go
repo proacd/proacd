@@ -32,6 +32,11 @@ func Normalize(repository string) (string, error) {
 	return host + "/" + path, nil
 }
 
+// NormalizeHost gives a registry the name its images carry once normalized.
+func NormalizeHost(host string) string {
+	return authHost(strings.ToLower(strings.TrimSpace(host)))
+}
+
 // Host is the registry of a normalized repository.
 func Host(normalized string) string {
 	host, _, _ := strings.Cut(normalized, "/")

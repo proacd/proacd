@@ -102,6 +102,7 @@ type PipelineReconciler struct {
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=pipelines/finalizers,verbs=update
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments;applications;repositories;projects,verbs=get;list;watch
+// +kubebuilder:rbac:groups=gitops.proacd.io,resources=registries,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=gitops.proacd.io,resources=environments,verbs=create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 

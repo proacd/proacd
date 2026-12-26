@@ -1,13 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { environmentRank } from '../units'
 import { paramName, toParams } from '../yamlParams'
 import { Dialog } from './Dialog'
+import { Icon } from './Icon'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
 import { ValuesField } from './ValuesField'
+
+/** The registry of an image, as the hub reads it: without a host, it is Docker Hub. */
+function hostOf(image: string) {
+  const [first, ...rest] = image.trim().toLowerCase().split('/')
+  return rest.length > 0 && (/[.:]/.test(first) || first === 'localhost') ? first : 'docker.io'
+}
 
 /**
  * Creates an application managed by ProaCD: the templates stay in its repository, the values and the version of
@@ -22,6 +29,7 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
   const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments })
   const repositories = useQuery({ queryKey: ['repositories'], queryFn: api.repositories })
   const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
+  const registries = useQuery({ queryKey: ['registries'], queryFn: api.registries })
 
   const [name, setName] = useState('')
   const [projectKey, setProjectKey] = useState('')
@@ -45,6 +53,9 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
     .sort((a, b) => environmentRank(a) - environmentRank(b) || a.localeCompare(b))
   const chosen = envs.filter((e) => !off.includes(e))
   const repoNames = (repositories.data ?? []).filter((r) => (!r.type || r.type === 'git') && r.name !== config.data?.name).map((r) => r.name)
+
+  const host = image.trim() ? hostOf(image) : ''
+  const registry = (registries.data ?? []).find((r) => r.host === host && r.projects.includes(project))
 
   const shared = (toParams(values) ?? []).map((p) => paramName(p.path))
 
@@ -118,6 +129,22 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
       </fieldset>
       <label className="check"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /><span>{t('managed.follow')}</span></label>
       {follow && text(t('managed.policy'), semver, setSemver, '>=0.0.0', false, t('managed.policyHint'))}
+      {follow && host && registries.data && (
+        <p className="muted">{registry ? t('managed.registryUsed', { registry: registry.name }) : t('managed.registryNone', { host })}</p>
+      )}
+      {chosen.length > 0 && (
+        <div className="upcoming">
+          <p>{t('managed.pipelineComing', { name: name.trim() || '…' })}</p>
+          <ol className="upcoming__route">
+            {chosen.map((e, i) => (
+              <Fragment key={e}>
+                {i > 0 && <li className="upcoming__gate"><Icon name="lock" size={13} />{t('pipelines.approvalRequired')}</li>}
+                <li className="upcoming__port"><Icon name="anchor" size={14} />{e}</li>
+              </Fragment>
+            ))}
+          </ol>
+        </div>
+      )}
       <label className="check"><input type="checkbox" checked={automated} onChange={(e) => setAutomated(e.target.checked)} /><span>{t('managed.automated')}</span></label>
     </Dialog>
   )

@@ -235,6 +235,7 @@ export interface ProjectRole {
 export interface Project {
   metadata: Meta
   spec: {
+    notifications?: ProjectNotification[]
     description?: string
     sourceRepositories?: string[]
     /** Image repositories that pipelines may watch; a trailing * matches anything. None when empty. */
@@ -354,6 +355,43 @@ export interface ServiceValues {
 }
 
 /** What installs the agent of a cluster. */
+export interface Registry {
+  name: string
+  host: string
+  projects: string[]
+}
+
+export interface RegistryInput {
+  name?: string
+  host: string
+  projects: string[]
+  username?: string
+  password?: string
+}
+
+export type ChannelType = 'slack' | 'telegram' | 'email'
+export type NotificationEvent = 'approval' | 'failure' | 'deployed'
+
+export interface Channel {
+  name: string
+  type: ChannelType
+  language: string
+  projects: string[]
+  clusterAlerts: boolean
+  chatID?: string
+  from?: string
+  to?: string[]
+  lastSentAt?: string
+  lastError?: string
+}
+
+export type ChannelInput = Omit<Channel, 'name' | 'lastSentAt' | 'lastError'> & { name?: string; token?: string }
+
+export interface ProjectNotification {
+  channel: string
+  events: NotificationEvent[]
+}
+
 export interface AgentInstall {
   ready: boolean
   /** The address of the hub in the manifest; empty while nobody has said it. */

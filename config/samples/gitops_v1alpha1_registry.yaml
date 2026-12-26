@@ -1,0 +1,10 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: Registry
+metadata:
+  name: gitlab
+  namespace: proacd-system
+spec:
+  host: registry.gitlab.com
+  projects: [shop]
+  secretRef:
+    name: gitlab-registry-credential

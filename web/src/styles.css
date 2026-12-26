@@ -977,3 +977,11 @@ input.shimmer { min-height: 2.4rem; }
 .pipe .flow__icon--boat { color: var(--brand); animation: bob 1.8s ease-in-out infinite; }
 .pipe .flow__link--gate { color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .pipe .flow__icon--boat { animation: none; } }
+
+/* The pipeline a new application gets, in small. */
+.upcoming { display: flex; flex-direction: column; gap: 0.4rem; }
+.upcoming p { margin: 0; }
+.upcoming__route { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; padding: 0; }
+.upcoming__port, .upcoming__gate { display: flex; align-items: center; gap: 0.35rem; }
+.upcoming__port { padding: 0.35rem 0.75rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-2); }
+.upcoming__gate { font-size: 0.8rem; color: var(--warn); }

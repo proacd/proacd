@@ -18,7 +18,8 @@
     "repositories": "Repositories",
     "environments": "Environments",
     "collapse": "Collapse menu",
-    "expand": "Expand menu"
+    "expand": "Expand menu",
+    "registries": "Registries"
   },
   "common": {
     "loading": "Loading…",
@@ -171,7 +172,8 @@
     "resumed": "Automatic sync of {{name}} resumed",
     "syncEnv": "Sync {{environment}}",
     "version": "Version",
-    "loadingApp": "Loading application…"
+    "loadingApp": "Loading application…",
+    "viewPipeline": "See pipeline"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -734,7 +736,10 @@
     "folder": "Folder of the templates",
     "follow": "Take new images and commits to the first environment by itself",
     "policy": "Image versions to follow",
-    "policyHint": "A range of versions, for example >=1.0.0 <2.0.0. Any version when empty."
+    "policyHint": "A range of versions, for example >=1.0.0 <2.0.0. Any version when empty.",
+    "pipelineComing": "The pipeline {{name}} is created with it:",
+    "registryUsed": "New versions are looked for with the credential of the registry {{registry}}.",
+    "registryNone": "No registry is registered for {{host}} in this project. If the image is private, register it under Registries."
   },
   "newApp": {
     "managed": "Managed by ProaCD",
@@ -831,5 +836,73 @@
       "image_repository": "Image"
     },
     "loading": "Reading the settings from Git…"
+  },
+  "registries": {
+    "title": "Registries",
+    "new": "New registry",
+    "noneYet": "No registry yet",
+    "noneYetHint": "Register a private registry once, and the pipelines of the projects you choose use its credential to look for new images.",
+    "name": "Name",
+    "host": "Address",
+    "hostHint": "The host as it starts the image name, such as registry.gitlab.com.",
+    "username": "User name",
+    "token": "Token",
+    "tokenKept": "Saved: leave empty to keep it",
+    "tokenHint": "A token that can only read the registry. In GitLab, a deploy token with read_registry.",
+    "projects": "Projects that may use it",
+    "projectsHint": "A project that may use it can list the tags of any image this token reaches.",
+    "noProject": "None",
+    "editTitle": "Edit {{name}}",
+    "delete": "Delete registry",
+    "deleteText": "Delete {{name}}? Pipelines that relied on it can no longer look for new images."
+  },
+  "notify": {
+    "title": "Notifications",
+    "new": "New channel",
+    "noneYet": "No channel yet",
+    "noneYetHint": "Add a Slack, Telegram or email channel and choose which projects may use it. Each project then picks what it wants to be told.",
+    "name": "Name",
+    "type": "Kind",
+    "language": "Language of the messages",
+    "token": {
+      "slack": "Webhook address",
+      "telegram": "Bot token",
+      "email": "Resend API key"
+    },
+    "tokenHint": {
+      "slack": "In Slack, create an Incoming Webhook for the channel and paste its address.",
+      "telegram": "Create a bot with @BotFather and add it to the chat.",
+      "email": "In Resend, an API key that may only send."
+    },
+    "tokenKept": "Saved: leave empty to keep it",
+    "chat": "Chat ID",
+    "chatHint": "The number of the chat or group, or @name of a public channel.",
+    "from": "Sender",
+    "fromHint": "An address of a domain verified in Resend.",
+    "to": "Recipients",
+    "projects": "Projects that may use it",
+    "projectsHint": "Their administrators choose what this channel is told.",
+    "clusterAlerts": "Also warn here when a cluster agent disconnects",
+    "noProject": "None",
+    "lastSent": "Last message",
+    "test": "Send test",
+    "testSent": "Test sent",
+    "editTitle": "Edit {{name}}",
+    "delete": "Delete channel",
+    "deleteText": "Delete {{name}}? It stops receiving messages.",
+    "saved": "Notifications saved",
+    "onlyAdmins": "Only administrators of the project choose its notifications.",
+    "noChannel": "No channel for this project yet",
+    "noChannelHint": "Ask an administrator of the hub to allow this project on a channel, under Notifications.",
+    "event": {
+      "approval": "Waiting for approval",
+      "failure": "Failures",
+      "deployed": "Deployments"
+    },
+    "eventHint": {
+      "approval": "A version stopped at an environment that asks for approval.",
+      "failure": "An application or pipeline stopped working, and when it works again.",
+      "deployed": "A new version is running healthy."
+    }
   }
 }

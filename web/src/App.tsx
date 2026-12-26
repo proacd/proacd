@@ -10,12 +10,15 @@ import { ApplicationDetail } from './pages/ApplicationDetail'
 import { Applications } from './pages/Applications'
 import { ApplicationValues } from './pages/ApplicationValues'
 import { Clusters } from './pages/Clusters'
+import { Notifications } from './pages/Notifications'
 import { Overview } from './pages/Overview'
 import { PipelineEditor } from './pages/PipelineEditor'
 import { Pipelines } from './pages/Pipelines'
 import { ProjectDetail, ProjectOverview } from './pages/ProjectDetail'
+import { ProjectNotifications } from './pages/ProjectNotifications'
 import { ProjectEnvironments, ProjectPipelines } from './pages/ProjectTabs'
 import { Projects } from './pages/Projects'
+import { Registries } from './pages/Registries'
 import { Repositories } from './pages/Repositories'
 import { Groups } from './pages/Groups'
 import { Users } from './pages/Users'
@@ -65,9 +68,12 @@ export function App() {
           <Route index element={<ProjectOverview />} />
           <Route path="environments" element={<ProjectEnvironments />} />
           <Route path="pipelines" element={<ProjectPipelines />} />
+          <Route path="notifications" element={<ProjectNotifications />} />
         </Route>
         <Route path="clusters" element={<Clusters />} />
         <Route path="repositories" element={<Repositories />} />
+        <Route path="registries" element={<Registries />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="users" element={<Users />} />
         <Route path="groups" element={<Groups />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />

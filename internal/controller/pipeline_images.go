@@ -7,8 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -97,7 +100,15 @@ func (r *PipelineReconciler) imageSource(ctx context.Context, p *gitopsv1alpha1.
 		return src, fmt.Errorf("the project %q does not allow the image %s: add it to allowedImages", project.Name, repository)
 	}
 	src = imageupdate.Source{Repository: repository, PlainHTTP: img.PlainHTTP}
-	if ref := img.SecretRef; ref != nil {
+	if ref := img.SecretRef; ref == nil {
+		// The credential of a registered registry, never sent without TLS.
+		if !img.PlainHTTP {
+			src.Credential, err = r.registryCredential(ctx, p.Spec.Project, imageupdate.Host(repository))
+			if err != nil {
+				return src, err
+			}
+		}
+	} else {
 		var secret corev1.Secret
 		if err := r.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: ref.Name}, &secret); err != nil {
 			if apierrors.IsNotFound(err) {
@@ -281,4 +292,29 @@ func (r *PipelineReconciler) writeImages(run *pipelineRun, changes []imageChange
 	}
 	report("", true)
 	logf.FromContext(run.ctx).Info("Updated images", "pipeline", run.p.Name, "images", strings.Join(what, ", "), "commit", short(commit))
+}
+
+// registryCredential is the credential of the Registry that serves a host and allows the project, or none.
+func (r *PipelineReconciler) registryCredential(ctx context.Context, project, host string) (imageupdate.Credential, error) {
+	var none imageupdate.Credential
+	var list gitopsv1alpha1.RegistryList
+	if err := r.List(ctx, &list, client.InNamespace(HubNamespace)); err != nil {
+		return none, fmt.Errorf("listing the registries: %w", err)
+	}
+	slices.SortFunc(list.Items, func(a, b gitopsv1alpha1.Registry) int { return strings.Compare(a.Name, b.Name) })
+	for _, reg := range list.Items {
+		if imageupdate.NormalizeHost(reg.Spec.Host) != host || !slices.Contains(reg.Spec.Projects, project) {
+			continue
+		}
+		var secret corev1.Secret
+		if err := r.Get(ctx, types.NamespacedName{Namespace: reg.Namespace, Name: reg.Spec.SecretRef.Name}, &secret); err != nil {
+			return none, fmt.Errorf("reading the credential of the registry %q: %w", reg.Name, err)
+		}
+		cred, err := imageupdate.CredentialFor(secret.Data[corev1.DockerConfigJsonKey], host)
+		if err != nil {
+			return none, fmt.Errorf("the registry %q: %w", reg.Name, err)
+		}
+		return cred, nil
+	}
+	return none, nil
 }

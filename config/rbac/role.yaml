@@ -46,8 +46,10 @@ rules:
   - applications
   - clusters
   - environments
+  - notificationchannels
   - pipelines
   - projects
+  - registries
   - repositories
   - users
   verbs:
@@ -74,6 +76,7 @@ rules:
   resources:
   - applications/status
   - clusters/status
+  - notificationchannels/status
   - pipelines/status
   - projects/status
   - repositories/status

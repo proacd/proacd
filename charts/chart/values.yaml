@@ -13,6 +13,7 @@ manager:
   ##
   enabled: true
 
+  ## Only one replica: the hub is not ready to run more, and the chart refuses it.
   replicas: 1
 
   image:
@@ -205,6 +206,10 @@ ingress:
   host: ""
   tls:
     secretName: ""
+
+## Address people reach the interface at, used in the links of notifications.
+## Empty uses the host of the ingress, when there is one.
+externalURL: ""
 
 ## Image of the agent, offered in the install command of a new cluster.
 ##

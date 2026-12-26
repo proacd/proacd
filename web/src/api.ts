@@ -1,6 +1,6 @@
 import { withApprovals } from './units'
 import { endSession, idToken } from './auth'
-import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges } from './types'
+import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -74,6 +74,17 @@ export const api = {
   enableSecrets: (cluster: string) => call<{ application: string }>('POST', `/api/v1/clusters/${seg(cluster)}/addons/external-secrets`),
   disableSecrets: (cluster: string) => call<void>('DELETE', `/api/v1/clusters/${seg(cluster)}/addons/external-secrets`),
   deleteRepository: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`),
+  registries: async () => (await call<{ items: Registry[] }>('GET', '/api/v1/registries')).items,
+  createRegistry: (body: RegistryInput) => call<Registry>('POST', '/api/v1/registries', body),
+  updateRegistry: (name: string, body: RegistryInput) => call<Registry>('PUT', `/api/v1/registries/${seg(name)}`, body),
+  deleteRegistry: (name: string) => call<void>('DELETE', `/api/v1/registries/${seg(name)}`),
+  channels: async () => (await call<{ items: Channel[] }>('GET', '/api/v1/notification-channels')).items,
+  createChannel: (body: ChannelInput) => call<Channel>('POST', '/api/v1/notification-channels', body),
+  updateChannel: (name: string, body: ChannelInput) => call<Channel>('PUT', `/api/v1/notification-channels/${seg(name)}`, body),
+  deleteChannel: (name: string) => call<void>('DELETE', `/api/v1/notification-channels/${seg(name)}`),
+  testChannel: (name: string) => call<void>('POST', `/api/v1/notification-channels/${seg(name)}/test`),
+  updateProjectNotifications: (ns: string, name: string, notifications: ProjectNotification[]) =>
+    call<unknown>('PUT', `/api/v1/namespaces/${seg(ns)}/projects/${seg(name)}/notifications`, { notifications }),
   repositories: async () => (await call<{ items: RepositoryRef[] }>('GET', '/api/v1/repositories')).items,
   createPipeline: (ns: string, body: PipelineInput) => call<Pipeline>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines`, body),
   updatePipeline: (ns: string, name: string, body: PipelineInput) =>

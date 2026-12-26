@@ -1,0 +1,133 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: notificationchannels.gitops.proacd.io
+spec:
+  group: gitops.proacd.io
+  names:
+    kind: NotificationChannel
+    listKind: NotificationChannelList
+    plural: notificationchannels
+    singular: notificationchannel
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.type
+      name: Type
+      type: string
+    - jsonPath: .status.lastError
+      name: Error
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: NotificationChannel is a place where the hub tells people what
+          happens in the projects that may use it.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the channel
+            properties:
+              chatID:
+                description: chatID is the Telegram chat, group or channel that receives
+                  the messages.
+                type: string
+              clusterAlerts:
+                description: clusterAlerts also sends to this channel when an agent
+                  disconnects or comes back.
+                type: boolean
+              from:
+                description: from is the sender of the email, on a domain verified
+                  in Resend.
+                type: string
+              language:
+                default: en
+                description: language of the messages.
+                enum:
+                - en
+                - pt-BR
+                - es
+                type: string
+              projects:
+                description: projects are the projects that may send their events
+                  to this channel.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+              secretRef:
+                description: secretRef names the Secret whose key "token" holds the
+                  Slack webhook address, the Telegram bot token or the Resend API
+                  key.
+                properties:
+                  key:
+                    description: key is the key inside the Secret.
+                    type: string
+                  name:
+                    description: name is the Secret name.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              to:
+                description: to are the addresses that receive the email.
+                items:
+                  type: string
+                maxItems: 50
+                type: array
+                x-kubernetes-list-type: set
+              type:
+                description: type is the service that delivers the messages; email
+                  is sent through Resend.
+                enum:
+                - slack
+                - telegram
+                - email
+                type: string
+            required:
+            - secretRef
+            - type
+            type: object
+          status:
+            description: status is how the last message went
+            properties:
+              lastError:
+                description: lastError is why the last message was not delivered;
+                  empty when it was.
+                type: string
+              lastSentAt:
+                description: lastSentAt is when a message was last delivered.
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+{{- end }}

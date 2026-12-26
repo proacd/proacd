@@ -1,3 +1,6 @@
+{{- if gt (int .Values.manager.replicas) 1 }}
+{{- fail "manager.replicas must be 0 or 1: the API, the interface and the agents are served by one replica only, so more replicas would refuse part of the requests" }}
+{{- end }}
 {{- if or (not (hasKey .Values.manager "enabled")) (.Values.manager.enabled) }}
 apiVersion: apps/v1
 kind: Deployment
@@ -86,6 +89,11 @@ spec:
         - --health-probe-bind-address=:8081
         - --agent-image={{ .Values.agent.image.repository }}:{{ .Values.agent.image.tag | default .Chart.AppVersion }}
         - --agent-chart-version={{ .Chart.Version }}
+        {{- if .Values.externalURL }}
+        - --external-url={{ .Values.externalURL }}
+        {{- else if and .Values.ingress.enabled .Values.ingress.host }}
+        - --external-url={{ if .Values.ingress.tls.secretName }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}
+        {{- end }}
         {{- if and .Values.agentIngress.enabled .Values.agentIngress.host }}
         - --agent-public-url={{ if .Values.agentIngress.tls.secretName }}https{{ else }}http{{ end }}://{{ .Values.agentIngress.host }}
         {{- end }}

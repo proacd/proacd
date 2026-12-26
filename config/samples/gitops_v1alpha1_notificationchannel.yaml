@@ -1,0 +1,11 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: NotificationChannel
+metadata:
+  name: team-slack
+  namespace: proacd-system
+spec:
+  type: slack
+  language: en
+  projects: [shop]
+  secretRef:
+    name: team-slack-notification-credential

@@ -102,6 +102,33 @@ spec:
                     pattern: ^https://[^\s]+$
                     type: string
                 type: object
+              notifications:
+                description: notifications are the events of this project sent to
+                  notification channels that allow it.
+                items:
+                  description: ProjectNotification is the events of a project that
+                    one channel receives.
+                  properties:
+                    channel:
+                      description: channel names a NotificationChannel.
+                      type: string
+                    events:
+                      description: events sent to it.
+                      items:
+                        enum:
+                        - approval
+                        - failure
+                        - deployed
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                  required:
+                  - channel
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - channel
+                x-kubernetes-list-type: map
               roles:
                 description: roles map user groups to permissions inside the project.
                 items:

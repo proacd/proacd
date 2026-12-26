@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
@@ -59,11 +59,16 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [order, setOrder] = useProjectOrder()
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const mayCreate = project ? administers(me.data, project.name) : Boolean(me.data?.admin || me.data?.projects.some((x) => x.permissions.includes('admin')))
   const q = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
   const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications })
+  // Coming from an application, its pipeline is brought into view.
+  const wanted = q.data ? decodeURIComponent(hash.slice(1)) : ''
+  useEffect(() => {
+    if (wanted) document.getElementById(wanted)?.scrollIntoView?.({ block: 'center' })
+  }, [wanted])
   // A pipeline with everything in order is shown in short, until somebody asks for more.
   const [opened, setOpened] = useState<string[]>([])
   const versionIn = (p: Pipeline, environment?: string) => {
@@ -123,7 +128,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
     const stopped = p.spec.stages.findIndex((s) => versionIn(p, s.environment) !== newest)
     const boat = newest === '–' ? -1 : (stopped < 0 ? p.spec.stages.length : stopped) - 1
     return (
-      <article key={`${p.metadata.namespace}/${p.metadata.name}`} className={`panel pipe pipe--${w}${short ? ' pipe--short' : ''}`}>
+      <article key={`${p.metadata.namespace}/${p.metadata.name}`} id={key} className={`panel pipe pipe--${w}${short ? ' pipe--short' : ''}`}>
         <header className="pipe__head">
           <ProjectIcon name={p.spec.project} size={34} />
           <div className="pipe__id">

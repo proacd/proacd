@@ -23,6 +23,7 @@ import (
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
 	"github.com/proacd/proacd/internal/controller"
+	"github.com/proacd/proacd/internal/notify"
 )
 
 const (
@@ -49,6 +50,8 @@ type Server struct {
 	AgentPublicURL string
 	// AgentImage is the image of the agent in the install manifest. Empty keeps the one of the manifest.
 	// AgentChartVersion is the version of the chart of the agent offered to new clusters. Empty is the latest.
+	// Notifier delivers test messages; nil uses the real services.
+	Notifier          *notify.Sender
 	AgentChartVersion string
 	AgentImage        string
 	// Clusters, when set, lets the API read the live resources of applications.
@@ -96,6 +99,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/projects/{name}", s.updateProject)
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/projects/{name}", s.deleteProject)
 	mux.HandleFunc("GET /api/v1/repositories", s.listRepositories)
+	mux.HandleFunc("GET /api/v1/notification-channels", s.listChannels)
+	mux.HandleFunc("POST /api/v1/notification-channels", s.createChannel)
+	mux.HandleFunc("PUT /api/v1/notification-channels/{name}", s.updateChannel)
+	mux.HandleFunc("DELETE /api/v1/notification-channels/{name}", s.deleteChannel)
+	mux.HandleFunc("POST /api/v1/notification-channels/{name}/test", s.testChannel)
+	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/projects/{name}/notifications", s.updateProjectNotifications)
+	mux.HandleFunc("GET /api/v1/registries", s.listRegistries)
+	mux.HandleFunc("POST /api/v1/registries", s.createRegistry)
+	mux.HandleFunc("PUT /api/v1/registries/{name}", s.updateRegistry)
+	mux.HandleFunc("DELETE /api/v1/registries/{name}", s.deleteRegistry)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/repositories", s.createRepository)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/repositories/{name}", s.updateRepository)
 	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/repositories/{name}", s.deleteRepository)

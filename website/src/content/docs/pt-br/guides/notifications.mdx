@@ -1,0 +1,34 @@
+---
+title: Notificações
+description: Avise no Slack, Telegram ou email o que acontece nos seus projetos.
+---
+
+O hub pode mandar mensagem no **Slack**, no **Telegram** ou por **email** (pelo [Resend](https://resend.com)) quando algo pede atenção.
+
+## 1. Adicionar um canal
+
+Um administrador do hub abre **Notificações**, adiciona um canal e escolhe os **projetos** que podem usá-lo.
+
+| Tipo | O que é preciso |
+|---|---|
+| Slack | O endereço de um [Incoming Webhook](https://api.slack.com/messaging/webhooks) |
+| Telegram | O token de um bot criado no @BotFather, já no chat, e o ID do chat |
+| Email | Uma API key do Resend, um remetente de domínio verificado e os destinatários |
+
+**Enviar teste** manda uma mensagem na hora e mostra o que o serviço respondeu quando falha.
+
+## 2. Escolher os eventos do projeto
+
+No projeto, na aba **Notificações**, os administradores marcam o que cada canal recebe:
+
+- **Esperando aprovação**: uma versão parou em um ambiente que exige aprovação.
+- **Falhas**: uma aplicação ou pipeline parou de funcionar, e quando volta.
+- **Deploys**: uma versão nova está rodando saudável.
+
+Um canal marcado para avisar sobre clusters também é avisado quando um agente desconecta ou volta.
+
+## O que esperar
+
+O hub olha a cada 15 segundos e só conta o que mudou. Uma falha é avisada quando aparece duas vezes seguidas. Uma mensagem recusada pelo serviço não é reenviada: o canal mostra o motivo.
+
+Os links das mensagens usam o host do ingress. Defina `externalURL` nos values do chart se as pessoas acessam o hub por outro endereço.

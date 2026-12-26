@@ -18,7 +18,8 @@
     "repositories": "Repositórios",
     "environments": "Ambientes",
     "collapse": "Recolher menu",
-    "expand": "Expandir menu"
+    "expand": "Expandir menu",
+    "registries": "Registries"
   },
   "common": {
     "loading": "Carregando…",
@@ -171,7 +172,8 @@
     "resumed": "Sync automático de {{name}} retomado",
     "syncEnv": "Sincronizar {{environment}}",
     "version": "Versão",
-    "loadingApp": "Carregando aplicação…"
+    "loadingApp": "Carregando aplicação…",
+    "viewPipeline": "Ver pipeline"
   },
   "pipelines": {
     "title": "Pipelines",
@@ -734,7 +736,10 @@
     "folder": "Pasta dos templates",
     "follow": "Levar imagem nova e commit novo sozinho ao primeiro ambiente",
     "policy": "Versões de imagem a seguir",
-    "policyHint": "Uma faixa de versões, por exemplo >=1.0.0 <2.0.0. Vazio aceita qualquer versão."
+    "policyHint": "Uma faixa de versões, por exemplo >=1.0.0 <2.0.0. Vazio aceita qualquer versão.",
+    "pipelineComing": "A pipeline {{name}} será criada junto:",
+    "registryUsed": "As versões novas serão procuradas com a credencial do registry {{registry}}.",
+    "registryNone": "Nenhum registry cadastrado para {{host}} neste projeto. Se a imagem for privada, cadastre em Registries."
   },
   "newApp": {
     "managed": "Gerenciada pelo ProaCD",
@@ -831,5 +836,73 @@
       "image_repository": "Imagem"
     },
     "loading": "Lendo as configurações do Git…"
+  },
+  "registries": {
+    "title": "Registries",
+    "new": "Novo registry",
+    "noneYet": "Nenhum registry ainda",
+    "noneYetHint": "Cadastre um registry privado uma vez, e as pipelines dos projetos que você escolher usam a credencial para procurar imagens novas.",
+    "name": "Nome",
+    "host": "Endereço",
+    "hostHint": "O host como aparece no começo do nome da imagem, como registry.gitlab.com.",
+    "username": "Usuário",
+    "token": "Token",
+    "tokenKept": "Salvo: deixe vazio para manter",
+    "tokenHint": "Um token que só leia o registry. No GitLab, um deploy token com read_registry.",
+    "projects": "Projetos que podem usar",
+    "projectsHint": "Um projeto liberado consegue listar as tags de qualquer imagem que este token alcance.",
+    "noProject": "Nenhum",
+    "editTitle": "Editar {{name}}",
+    "delete": "Excluir registry",
+    "deleteText": "Excluir {{name}}? As pipelines que dependiam dele deixam de procurar imagens novas."
+  },
+  "notify": {
+    "title": "Notificações",
+    "new": "Novo canal",
+    "noneYet": "Nenhum canal ainda",
+    "noneYetHint": "Adicione um canal de Slack, Telegram ou email e escolha quais projetos podem usá-lo. Cada projeto escolhe o que quer receber.",
+    "name": "Nome",
+    "type": "Tipo",
+    "language": "Idioma das mensagens",
+    "token": {
+      "slack": "Endereço do webhook",
+      "telegram": "Token do bot",
+      "email": "API key do Resend"
+    },
+    "tokenHint": {
+      "slack": "No Slack, crie um Incoming Webhook para o canal e cole o endereço.",
+      "telegram": "Crie um bot no @BotFather e adicione ao chat.",
+      "email": "No Resend, uma API key que só envie."
+    },
+    "tokenKept": "Salvo: deixe vazio para manter",
+    "chat": "ID do chat",
+    "chatHint": "O número do chat ou grupo, ou @nome de um canal público.",
+    "from": "Remetente",
+    "fromHint": "Um endereço de um domínio verificado no Resend.",
+    "to": "Destinatários",
+    "projects": "Projetos que podem usar",
+    "projectsHint": "Os administradores deles escolhem o que este canal recebe.",
+    "clusterAlerts": "Avisar aqui também quando o agente de um cluster desconectar",
+    "noProject": "Nenhum",
+    "lastSent": "Última mensagem",
+    "test": "Enviar teste",
+    "testSent": "Teste enviado",
+    "editTitle": "Editar {{name}}",
+    "delete": "Excluir canal",
+    "deleteText": "Excluir {{name}}? Ele deixa de receber mensagens.",
+    "saved": "Notificações salvas",
+    "onlyAdmins": "Só administradores do projeto escolhem as notificações.",
+    "noChannel": "Nenhum canal para este projeto ainda",
+    "noChannelHint": "Peça a um administrador do hub para liberar este projeto em um canal, em Notificações.",
+    "event": {
+      "approval": "Esperando aprovação",
+      "failure": "Falhas",
+      "deployed": "Deploys"
+    },
+    "eventHint": {
+      "approval": "Uma versão parou em um ambiente que exige aprovação.",
+      "failure": "Uma aplicação ou pipeline parou de funcionar, e quando voltar.",
+      "deployed": "Uma versão nova está rodando saudável."
+    }
   }
 }

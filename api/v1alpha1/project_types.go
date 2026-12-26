@@ -60,6 +60,25 @@ type ProjectSpec struct {
 	// +listMapKey=name
 	// +optional
 	Roles []ProjectRole `json:"roles,omitempty"`
+
+	// notifications are the events of this project sent to notification channels that allow it.
+	// +listType=map
+	// +listMapKey=channel
+	// +optional
+	Notifications []ProjectNotification `json:"notifications,omitempty"`
+}
+
+// ProjectNotification is the events of a project that one channel receives.
+type ProjectNotification struct {
+	// channel names a NotificationChannel.
+	// +required
+	Channel string `json:"channel"`
+
+	// events sent to it.
+	// +listType=set
+	// +kubebuilder:validation:items:Enum=approval;failure;deployed
+	// +optional
+	Events []string `json:"events,omitempty"`
 }
 
 // ProjectDisplay is the look of a project in the UI. Nothing here is uploaded:

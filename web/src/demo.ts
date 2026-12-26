@@ -370,6 +370,10 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   if (tree) return demoTree(tree[1])
   if (path === '/api/v1/applications') return { items: applications }
   if (path === '/api/v1/pipelines') return { items: pipelines }
+  if (path === '/api/v1/registries') return { items: [{ name: 'ghcr', host: 'ghcr.io', projects: ['shop'] }] }
+  if (path === '/api/v1/notification-channels') return { items: [
+    { name: 'team-slack', type: 'slack', language: 'en', projects: ['shop'], clusterAlerts: true, lastSentAt: new Date(Date.now() - 600_000).toISOString() },
+  ] }
   if (path === '/api/v1/clusters') return { items: clusters }
   if (path === '/api/v1/projects') return { items: projects }
   if (path === '/api/v1/groups') {

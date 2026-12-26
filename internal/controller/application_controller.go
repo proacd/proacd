@@ -37,6 +37,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -80,8 +81,11 @@ const (
 	appRetryInterval  = time.Minute
 	// appSettlingInterval is how often an application that is still rolling out is checked.
 	appSettlingInterval = 15 * time.Second
-	fetchTimeout        = 2 * time.Minute
-	maxReasons          = 5
+	// appWorkers is how many applications are reconciled at once. Each one may hold a checkout and a rendered
+	// chart in memory, which is what keeps this number small.
+	appWorkers   = 4
+	fetchTimeout = 2 * time.Minute
+	maxReasons   = 5
 )
 
 // SourceFetcher downloads a revision of a repository.
@@ -816,6 +820,8 @@ func (r *ApplicationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(connectionChanged())).
 		// An environment that moves takes its applications with it.
 		Watches(&gitopsv1alpha1.Environment{}, handler.EnqueueRequestsFromMapFunc(r.applicationsOfEnvironment)).
+		// Comparing one application with Git does not wait for the others: a slow source or cluster holds only one worker.
+		WithOptions(ctrlcontroller.Options{MaxConcurrentReconciles: appWorkers}).
 		Named("application").
 		Complete(r)
 }

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
@@ -145,7 +146,12 @@ func renderDirectory(dir string) ([]*unstructured.Unstructured, error) {
 	return objs, err
 }
 
+var kustomizeBuild sync.Mutex
+
 func renderKustomize(dir string) ([]*unstructured.Unstructured, error) {
+	// Kustomize keeps the schemas it knows in global variables, which two builds at once would corrupt.
+	kustomizeBuild.Lock()
+	defer kustomizeBuild.Unlock()
 	k := krusty.MakeKustomizer(krusty.MakeDefaultOptions())
 	resMap, err := k.Run(filesys.MakeFsOnDisk(), dir)
 	if err != nil {
