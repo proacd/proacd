@@ -303,6 +303,7 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   if ((method === 'POST' || method === 'PUT') && /\/repositories(\/[^/]+)?$/.test(path)) {
     return { namespace: 'proacd-system', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
   }
+  if (method === 'POST' && /\/applications\/[^/]+\/environments$/.test(path)) return { application: 'new-application' }
   if ((method === 'POST' || method === 'PUT') && /\/environments(\/[^/]+)?$/.test(path)) {
     return { metadata: inProject('shop', 'new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
   }

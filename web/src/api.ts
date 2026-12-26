@@ -62,6 +62,8 @@ export const api = {
   configRepository: () => call<ConfigRepository>('GET', '/api/v1/config-repository'),
   connectConfigRepository: (body: ConfigRepositoryInput) => call<ConfigRepository>('POST', '/api/v1/config-repository', body),
   createService: (body: ServiceInput) => call<{ applications: string[] }>('POST', '/api/v1/config-repository/applications', body),
+  addEnvironment: (ns: string, name: string, body: { environment: string; after?: string; values: string }) =>
+    call<{ application: string }>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/environments`, body),
   values: (ns: string, name: string) => call<ServiceValues>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/values`),
   saveValues: (ns: string, name: string, body: ServiceValues) =>
     call<ServiceValues>('PUT', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/values`, body),

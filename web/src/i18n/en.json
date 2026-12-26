@@ -776,7 +776,17 @@
     "viewingEnvironment": "Environment",
     "viewing": "Viewing",
     "images": "Images running",
-    "commit": "Commit running"
+    "commit": "Commit running",
+    "addEnvironment": "Add environment",
+    "addTitle": "Add an environment to {{name}}",
+    "add": "Add",
+    "environment": "Environment",
+    "chooseEnvironment": "Choose an environment",
+    "place": "Place in the promotion",
+    "placeFirst": "First",
+    "placeAfter": "After {{stage}}",
+    "startsWith": "It starts with the version that {{environment}} has now, and is deployed there with the same sync settings. Later versions arrive through the pipeline, with approval.",
+    "added": "{{name}} was added to {{environment}}"
   },
   "values": {
     "mode": "How to edit: {{label}}",

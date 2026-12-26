@@ -300,3 +300,54 @@ func TestPipelineChanges(t *testing.T) {
 		t.Fatalf("the first stage: %d", code)
 	}
 }
+
+func TestAddingAnEnvironment(t *testing.T) {
+	h, remote := configHub(t)
+	admin, owner, dev := h.as(t, "admin"), h.as(t, "pam"), h.as(t, "dana")
+	h.do(t, "POST", configPath, admin, map[string]any{"url": "https://git.example.com/acme/config.git"})
+	if code, out := h.do(t, "POST", configPath+"/applications", owner, newAPI("dev")); code != http.StatusCreated {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	path := "/api/v1/namespaces/" + shopNS + "/applications/api-dev/environments"
+	stg := map[string]any{"environment": "stg", "after": "dev", "values": "replicas: 3"}
+	if code, _ := h.do(t, "POST", path, dev, stg); code != http.StatusForbidden {
+		t.Fatalf("a developer: %d", code)
+	}
+	for name, bad := range map[string]map[string]any{
+		"the one it is in":  {"environment": "dev"},
+		"an unknown one":    {"environment": "nowhere"},
+		"an unknown stage":  {"environment": "stg", "after": "qa"},
+		"values that break": {"environment": "stg", "after": "dev", "values": "broken: true\n"},
+	} {
+		if code, out := h.do(t, "POST", path, owner, bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %v", name, code, out)
+		}
+	}
+	if code, out := h.do(t, "POST", path, owner, stg); code != http.StatusCreated {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	var app gitopsv1alpha1.Application
+	if err := h.c.Get(t.Context(), client.ObjectKey{Namespace: shopNS, Name: "api-stg"}, &app); err != nil {
+		t.Fatal(err)
+	}
+	if app.Spec.Environment != "stg" || app.Spec.Destination.Namespace != "shop-stg" || app.Spec.Source.Values.Files[2] != "stg/release.yaml" {
+		t.Fatalf("spec = %+v", app.Spec)
+	}
+	if got := remote.read(t, "projects/shop/apps/api/stg/release.yaml"); got != remote.read(t, "projects/shop/apps/api/dev/release.yaml") {
+		t.Fatalf("it starts with the version of dev: %q", got)
+	}
+	if got := remote.read(t, "projects/shop/apps/api/stg/values.yaml"); got != "replicas: 3\n" {
+		t.Fatalf("values = %q", got)
+	}
+	var pipeline gitopsv1alpha1.Pipeline
+	if err := h.c.Get(t.Context(), client.ObjectKey{Namespace: shopNS, Name: "api"}, &pipeline); err != nil {
+		t.Fatal(err)
+	}
+	stages := pipeline.Spec.Stages
+	if len(stages) != 2 || stages[1].Name != "stg" || stages[1].Approval == nil || !stages[1].Approval.Required {
+		t.Fatalf("stages = %+v", stages)
+	}
+	if code, _ := h.do(t, "POST", path, owner, stg); code != http.StatusBadRequest {
+		t.Fatalf("twice: %d", code)
+	}
+}

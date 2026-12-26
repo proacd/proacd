@@ -93,3 +93,7 @@ Um projeto só usa a própria pasta, `projects/<projeto>/`. Nunca coloque segred
 ## Ainda não
 
 O ProaCD não cria o repositório de configuração para você, e seguir templates não funciona com pull request.
+
+## Adicionar um ambiente depois
+
+Um ambiente criado depois da aplicação não entra nela sozinho. Abra a aplicação, escolha **Adicionar ambiente** e a posição na promoção. Ele começa com a versão da etapa anterior (a da primeira etapa, quando entra no início) e é implantado com a mesma sincronização; as próximas versões chegam pelo pipeline, com aprovação.

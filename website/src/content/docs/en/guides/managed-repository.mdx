@@ -93,3 +93,7 @@ A project can only use its own folder, `projects/<project>/`. Never put secrets 
 ## Not yet
 
 ProaCD does not create the configuration repository for you, and following templates does not work with pull requests.
+
+## Adding an environment later
+
+An environment created after the application is not included in it by itself. Open the application and choose **Add environment**, then where it goes in the promotion. It starts with the version of the stage before it (of the first stage, when it goes first) and is deployed with the same sync settings; later versions arrive through the pipeline, with approval.

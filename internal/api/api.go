@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/config-repository/applications", s.createManagedApplication)
 	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/applications/{name}/values", s.getValues)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/applications/{name}/values", s.putValues)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/environments", s.addApplicationEnvironment)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications", s.createApplication)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/environments", s.createEnvironment)
 	mux.HandleFunc("PUT /api/v1/namespaces/{namespace}/environments/{name}", s.updateEnvironment)
@@ -646,6 +647,8 @@ func (s *Server) deny(w http.ResponseWriter, id auth.Identity, action, target st
 
 // fieldStatus is the key of the answer that says what was done.
 const fieldStatus = "status"
+
+const fieldApplication = "application"
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", jsonType)

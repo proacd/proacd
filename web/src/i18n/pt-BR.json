@@ -776,7 +776,17 @@
     "viewingEnvironment": "Ambiente",
     "viewing": "Vendo agora",
     "images": "Imagens em execução",
-    "commit": "Commit em execução"
+    "commit": "Commit em execução",
+    "addEnvironment": "Adicionar ambiente",
+    "addTitle": "Adicionar um ambiente a {{name}}",
+    "add": "Adicionar",
+    "environment": "Ambiente",
+    "chooseEnvironment": "Escolha um ambiente",
+    "place": "Posição na promoção",
+    "placeFirst": "Primeiro",
+    "placeAfter": "Depois de {{stage}}",
+    "startsWith": "Começa com a versão que está em {{environment}} agora, com a mesma sincronização. As próximas versões chegam pelo pipeline, com aprovação.",
+    "added": "{{name}} foi adicionada a {{environment}}"
   },
   "values": {
     "mode": "Como editar: {{label}}",

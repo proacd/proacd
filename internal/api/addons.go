@@ -184,14 +184,14 @@ func (s *Server) enableExternalSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Client.Create(ctx, app); err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "installing", "application": app.Name})
+			writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "installing", fieldApplication: app.Name})
 			return
 		}
 		failed(w, err, "the application of the add-on")
 		return
 	}
 	s.audit(r, "Enabled External Secrets", "cluster", name)
-	writeJSON(w, http.StatusCreated, map[string]string{fieldStatus: "installing", "application": app.Name})
+	writeJSON(w, http.StatusCreated, map[string]string{fieldStatus: "installing", fieldApplication: app.Name})
 }
 
 // disableExternalSecrets makes ProaCD stop keeping the operator. It stays in the cluster: removing it would remove

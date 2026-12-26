@@ -109,7 +109,7 @@ export function ApplicationDetail() {
       </div>
 
       {section === 'envs' && (<>
-      <UnitEnvironments unit={unit} current={a} canEdit={canEdit} />
+      <UnitEnvironments unit={unit} current={a} canEdit={canEdit} managed={managed} />
       {problems.map((c) => (
         <div key={c.type} className="alert alert--bad" role="alert">
           <p>{c.message ?? c.reason}</p>

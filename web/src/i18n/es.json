@@ -776,7 +776,17 @@
     "viewingEnvironment": "Entorno",
     "viewing": "Viendo ahora",
     "images": "Imágenes en ejecución",
-    "commit": "Commit en ejecución"
+    "commit": "Commit en ejecución",
+    "addEnvironment": "Añadir entorno",
+    "addTitle": "Añadir un entorno a {{name}}",
+    "add": "Añadir",
+    "environment": "Entorno",
+    "chooseEnvironment": "Elige un entorno",
+    "place": "Posición en la promoción",
+    "placeFirst": "Primero",
+    "placeAfter": "Después de {{stage}}",
+    "startsWith": "Empieza con la versión que tiene {{environment}} ahora, con la misma sincronización. Las siguientes versiones llegan por el pipeline, con aprobación.",
+    "added": "{{name}} se añadió a {{environment}}"
   },
   "values": {
     "mode": "Cómo editar: {{label}}",

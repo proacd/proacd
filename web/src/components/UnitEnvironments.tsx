@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import type { Application, Stage } from '../types'
 import { appKey, environmentLabel, type Unit, imageVersion } from '../units'
+import { AddEnvironmentDialog } from './AddEnvironmentDialog'
 import { ActivityChip } from './ActivityChip'
 import { ApproveDialog, type Pending } from './ApproveDialog'
 import { Badge } from './Badge'
@@ -12,13 +13,18 @@ import { Icon } from './Icon'
 import { useToast } from './Toast'
 
 /** The environments of an application side by side, and how a change goes from one to the next. */
-export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; current: Application; canEdit: boolean }) {
+export function UnitEnvironments({ unit, current, canEdit, managed }: { unit: Unit; current: Application; canEdit: boolean; managed: boolean }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
   const [pending, setPending] = useState<Pending | null>(null)
   const { pathname } = useLocation()
   const pipeline = unit.pipeline
+  const [adding, setAdding] = useState(false)
+  const environments = useQuery({ queryKey: ['environments'], queryFn: api.environments, enabled: canEdit && managed })
+  // Those of the project the application is not in yet.
+  const available = (environments.data ?? []).filter((e) => e.spec.project === unit.project && !unit.apps.some((a) => a.spec.environment === e.metadata.name))
+    .map((e) => e.metadata.name)
   const approve = useMutation({
     mutationFn: (p: Pending) => api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? '', p.commit),
     onSuccess: (_, p) => {
@@ -68,6 +74,12 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
           )
         })}
       </ol>
+      {canEdit && managed && available.length > 0 && (
+        <div>
+          <button type="button" className="btn btn--small" onClick={() => setAdding(true)}><Icon name="plus" size={14} />{t('unit.addEnvironment')}</button>
+        </div>
+      )}
+      {adding && <AddEnvironmentDialog unit={unit} current={current} available={available} onClose={() => setAdding(false)} />}
       {unit.apps.length > 1 && (
         <section className="panel rules" aria-label={t('unit.rules')}>
           <div>
