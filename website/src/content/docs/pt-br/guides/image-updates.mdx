@@ -121,6 +121,8 @@ A credencial é usada só para ler o registry daquela imagem, incluindo o servi�
 
 ## Quais tags são aceitas
 
+Uma tag conta como versão quando começa pelo menos com `maior.menor` (`1.4`, `v3.37.1`). Um número solto, como o id de uma pipeline de CI, é ignorado.
+
 **`semver`** recebe uma faixa e escolhe a maior versão dentro dela:
 
 | Faixa | Aceita |

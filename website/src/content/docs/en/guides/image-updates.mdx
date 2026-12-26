@@ -121,6 +121,8 @@ The credential is used only to read the registry of that image, including the to
 
 ## Which tags are accepted
 
+A tag counts as a version when it starts with at least `major.minor` (`1.4`, `v3.37.1`). A bare number, such as the id of a CI pipeline, is ignored.
+
 **`semver`** takes a range and picks the highest version in it:
 
 | Range | Accepts |

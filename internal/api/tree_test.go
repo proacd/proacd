@@ -25,6 +25,14 @@ func (f resolver) Resolve(context.Context, string, string) (*controller.TargetCl
 	return f()
 }
 
+// namespaces records where each cluster was looked for.
+type namespaces []string
+
+func (n *namespaces) Resolve(_ context.Context, namespace, _ string) (*controller.TargetCluster, error) {
+	*n = append(*n, namespace)
+	return nil, errors.New("not connected")
+}
+
 func TestApplicationTree(t *testing.T) {
 	svc := schema.GroupVersionKind{Version: "v1", Kind: "Service"}
 	mapper := meta.NewDefaultRESTMapper(nil)
@@ -79,6 +87,14 @@ func TestApplicationTreeCannotBeSeenWithoutAccess(t *testing.T) {
 }
 
 func TestApplicationTreeFailures(t *testing.T) {
+	// Clusters live with the hub, not in the namespace of the project of the application.
+	var looked namespaces
+	elsewhere := newHubWith(t, &looked)
+	elsewhere.do(t, "GET", "/api/v1/namespaces/proj-shop/applications/web/tree", elsewhere.as(t, "dana"), nil)
+	if len(looked) != 1 || looked[0] != controller.HubNamespace {
+		t.Errorf("the cluster was looked for in %v, want %q", looked, controller.HubNamespace)
+	}
+
 	down := newHubWith(t, resolver(func() (*controller.TargetCluster, error) { return nil, errors.New("agent not connected") }))
 	if code, out := down.do(t, "GET", "/api/v1/namespaces/proj-shop/applications/web/tree", down.as(t, "dana"), nil); code != http.StatusBadGateway {
 		t.Errorf("an unreachable cluster: %d %v", code, out)

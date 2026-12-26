@@ -121,6 +121,8 @@ La credencial se usa solo para leer el registry de esa imagen, incluido el servi
 
 ## Qué etiquetas se aceptan
 
+Una etiqueta cuenta como versión cuando empieza al menos por `mayor.menor` (`1.4`, `v3.37.1`). Un número suelto, como el id de un pipeline de CI, se ignora.
+
 **`semver`** recibe un rango y elige la versión más alta dentro de él:
 
 | Rango | Acepta |

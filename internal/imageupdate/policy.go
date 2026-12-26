@@ -15,6 +15,18 @@ type Policy struct {
 	Pattern string
 }
 
+// version tells a tag that names a version from a number that only looks like one: a CI pipeline
+// id such as 34042994 would otherwise be the version 34042994.0.0, newer than any release.
+var version = regexp.MustCompile(`^v?\d+\.\d+`)
+
+func parseVersion(tag string) (*semver.Version, bool) {
+	if !version.MatchString(tag) {
+		return nil, false
+	}
+	v, err := semver.NewVersion(tag)
+	return v, err == nil
+}
+
 // Selector is a checked Policy.
 type Selector struct {
 	constraint *semver.Constraints
@@ -49,8 +61,8 @@ func (s *Selector) rank(tag string) (v *semver.Version, n *big.Int, ok bool) {
 		return nil, nil, false
 	}
 	if s.constraint != nil {
-		v, err := semver.NewVersion(tag)
-		return v, nil, err == nil && s.constraint.Check(v)
+		v, ok := parseVersion(tag)
+		return v, nil, ok && s.constraint.Check(v)
 	}
 	m := s.pattern.FindStringSubmatch(tag)
 	if m == nil {
@@ -82,8 +94,8 @@ func (s *Selector) Newer(candidate, current string) bool {
 		return false
 	}
 	if s.constraint != nil {
-		old, err := semver.NewVersion(current)
-		if err != nil {
+		old, ok := parseVersion(current)
+		if !ok {
 			return true
 		}
 		if cv.Equal(old) {

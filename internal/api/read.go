@@ -135,7 +135,7 @@ func (s *Server) applicationTarget(w http.ResponseWriter, r *http.Request) (*git
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), treeTimeout)
 	defer cancel()
-	target, err := s.Clusters.Resolve(ctx, app.Namespace, app.Spec.Destination.Cluster)
+	target, err := s.Clusters.Resolve(ctx, controller.HubNamespace, app.Spec.Destination.Cluster)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the cluster is not reachable: "+err.Error())
 		return nil, nil

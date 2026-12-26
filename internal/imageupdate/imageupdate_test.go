@@ -44,6 +44,14 @@ func TestSelector(t *testing.T) {
 	if sem.Newer("1.2.0", "1.9.0") || !sem.Newer("1.10.0", "latest") {
 		t.Error("semver must not lower a version, and replaces latest")
 	}
+	// The id of a CI pipeline is not a version: it is never chosen, and one already written is replaced.
+	ci, _ := NewSelector(Policy{Semver: ">=v1.0.0"})
+	if got, _ := ci.Newest([]string{"v3.37.1", "34042994", "v3.4"}); got != "v3.37.1" {
+		t.Errorf("newest beside a pipeline id = %q", got)
+	}
+	if !ci.Newer("v3.37.1", "34042994") {
+		t.Error("a pipeline id written before must be replaced by a version")
+	}
 	pat, _ := NewSelector(Policy{Pattern: `^main-(\d+)$`})
 	if got, _ := pat.Newest(tags); got != "main-10" {
 		t.Errorf("pattern newest = %q", got)
