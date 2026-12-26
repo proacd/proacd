@@ -48,7 +48,9 @@ type Server struct {
 	// AgentPublicURL is the address agents of other clusters reach the hub at, when it is known.
 	AgentPublicURL string
 	// AgentImage is the image of the agent in the install manifest. Empty keeps the one of the manifest.
-	AgentImage string
+	// AgentChartVersion is the version of the chart of the agent offered to new clusters. Empty is the latest.
+	AgentChartVersion string
+	AgentImage        string
 	// Clusters, when set, lets the API read the live resources of applications.
 	Clusters controller.ClusterResolver
 	// Local, when set, lets the User resources of the hub sign in with a password.

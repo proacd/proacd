@@ -364,11 +364,12 @@
     "useAddress": "Generate command",
     "plainHTTP": "Over http the token of the agent travels unencrypted. Use https outside of tests.",
     "preparing": "Preparing the token of the cluster…",
-    "run": "Run this with kubectl pointing at the new cluster:",
+    "run": "Run this against the new cluster:",
     "copy": "Copy command",
     "copied": "Command copied",
     "installNote": "The command holds the token of this cluster: treat it as a password. The agent is installed with cluster-admin; narrow its role to limit what can be deployed.",
-    "waitingAgent": "Waiting for the agent to connect…"
+    "waitingAgent": "Waiting for the agent to connect…",
+    "tool": "Install with"
   },
   "status": {
     "Synced": "Synced",

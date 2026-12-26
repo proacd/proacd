@@ -72,7 +72,7 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
-	var agentPublicURL, agentImage string
+	var agentPublicURL, agentImage, agentChartVersion string
 	var agentAddr, agentCertFile, agentKeyFile string
 	var apiAddr, oidcIssuer, oidcClientID, oidcGroupsClaim, adminGroups, usersNamespace string
 	var localUsers bool
@@ -104,6 +104,8 @@ func main() {
 		"The address agents of other clusters reach the hub at, offered when a cluster is added.")
 	flag.StringVar(&agentImage, "agent-image", "",
 		"The image of the agent offered when a cluster is added. Empty uses the latest release.")
+	flag.StringVar(&agentChartVersion, "agent-chart-version", "",
+		"The version of the chart of the agent offered when a cluster is added. Empty uses the latest release.")
 	flag.StringVar(&agentCertFile, "agent-cert-file", "",
 		"The TLS certificate of the agent endpoint. Leave empty to serve plain HTTP behind a TLS-terminating proxy.")
 	flag.StringVar(&agentKeyFile, "agent-key-file", "", "The TLS key of the agent endpoint.")
@@ -282,6 +284,8 @@ func main() {
 
 			AgentPublicURL: agentPublicURL,
 			AgentImage:     agentImage,
+
+			AgentChartVersion: agentChartVersion,
 
 			OIDCIssuer:   oidcIssuer,
 			OIDCClientID: oidcClientID,

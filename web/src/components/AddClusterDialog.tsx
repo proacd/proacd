@@ -9,8 +9,8 @@ import { useToast } from './Toast'
 
 const addressKey = 'proacd.hub.agents'
 
-/** The command that installs the agent: the whole manifest, piped into kubectl. */
-const command = (manifest: string) => `kubectl apply -f - <<'EOF'\n${manifest}EOF`
+/** The command that installs the agent with kubectl: the whole manifest, piped into it. */
+const apply = (manifest: string) => `kubectl apply -f - <<'EOF'\n${manifest}EOF`
 
 /** How to install the agent of a cluster, and whether it has arrived. */
 function Install({ name }: { name: string }) {
@@ -18,6 +18,7 @@ function Install({ name }: { name: string }) {
   const toast = useToast()
   const [address, setAddress] = useState(() => localStorage.getItem(addressKey) ?? '')
   const [draft, setDraft] = useState<string>()
+  const [tool, setTool] = useState<'helm' | 'kubectl'>('helm')
   const install = useQuery({
     queryKey: ['agent', name, address],
     queryFn: () => api.agentInstall(name, address),
@@ -34,8 +35,9 @@ function Install({ name }: { name: string }) {
     localStorage.setItem(addressKey, next)
     setAddress(next)
   }
+  const command = data?.manifest ? (tool === 'helm' && data.helm ? data.helm : apply(data.manifest)) : ''
   const copy = () => {
-    void navigator.clipboard?.writeText(command(data!.manifest!)).then(() => toast(t('clusters.copied')))
+    void navigator.clipboard?.writeText(command).then(() => toast(t('clusters.copied')))
   }
 
   return (
@@ -54,10 +56,15 @@ function Install({ name }: { name: string }) {
       {data && !data.ready && data.hubURL && <p className="muted" role="status">{t('clusters.preparing')}</p>}
       {data?.manifest && (
         <>
+          <div className="tabs" role="group" aria-label={t('clusters.tool')}>
+            {(['helm', 'kubectl'] as const).map((x) => (
+              <button key={x} type="button" className="tab" aria-pressed={tool === x} onClick={() => setTool(x)}>{x === 'helm' ? 'Helm' : 'kubectl'}</button>
+            ))}
+          </div>
           <p>{t('clusters.run')}</p>
           <div className="install">
             {/* The token stays off the screen; the copy carries it. */}
-            <pre className="install__code">{command(data.manifest.replace(data.token ?? '', '••••••••'))}</pre>
+            <pre className="install__code">{data.token ? command.replace(data.token, '••••••••') : command}</pre>
             <button type="button" className="btn btn--primary install__copy" onClick={copy}>
               <Icon name="copy" size={14} />{t('clusters.copy')}
             </button>

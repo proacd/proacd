@@ -3,7 +3,8 @@
 #   - the proa command line, as archives for Linux, macOS and Windows, with SHA256SUMS
 #   - the hub and the agent as images, for linux/amd64 and linux/arm64, on GitHub Container Registry and Docker Hub
 #   - the Homebrew formula of proa, in the tap proacd/homebrew-tap
-#   - the Helm chart, as an OCI artifact on ghcr.io (oci://ghcr.io/proacd/charts/proacd) and as a file of the release
+#   - the Helm charts of the hub and of the agent, as OCI artifacts on ghcr.io (oci://ghcr.io/proacd/charts/proacd
+#     and .../proacd-agent) and as files of the release
 #   - the install manifest (proacd-install.yaml) and the GitHub release with its notes
 #
 # Try it without publishing anything: make release-snapshot

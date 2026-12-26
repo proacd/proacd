@@ -45,13 +45,22 @@ El clúster llamado `in-cluster` es siempre donde corre el hub y no necesita age
    </TabItem>
    </Tabs>
 
-2. **Instala el agente en el clúster de trabajo.** Crea el Secret del token y aplica `config/agent/agent.yaml` del repositorio, definiendo `--hub-url`, `--namespace` (el namespace del hub) y `--cluster` (el nombre de arriba):
+   En **Clusters → Añadir clúster**, los administradores del hub reciben además un comando listo, con **Helm** (por defecto) o con `kubectl`.
+
+2. **Instala el agente en el clúster de trabajo.** Con Helm, crea el Secret del token e instala el chart, indicando la dirección del hub, el namespace del hub y el nombre de arriba:
 
    ```bash
    kubectl create namespace proacd-agent
    kubectl -n proacd-agent create secret generic proacd-agent-token --from-literal=token=<token>
-   kubectl apply -f config/agent/agent.yaml
+   helm upgrade --install proacd-agent oci://ghcr.io/proacd/charts/proacd-agent \
+     --namespace proacd-agent \
+     --set hubURL=https://agents.example.com/connect \
+     --set clusterNamespace=proacd-system \
+     --set cluster=dev \
+     --set existingSecret=proacd-agent-token
    ```
+
+   Un agente instalado con `kubectl` puede pasar a manos de Helm añadiendo `--take-ownership` al comando (Helm 3.17 o más nuevo). Sin el chart, aplica `config/agent/agent.yaml` del repositorio, definiendo `--hub-url`, `--namespace` y `--cluster`.
 
 3. **Comprueba.** El clúster aparece como **Connected** en la interfaz, o:
 

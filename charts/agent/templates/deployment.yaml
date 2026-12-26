@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proacd-agent
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: proacd-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: proacd-agent
+      {{- if not .Values.existingSecret }}
+      annotations:
+        # A new token restarts the agent.
+        checksum/token: {{ .Values.token | sha256sum }}
+      {{- end }}
+    spec:
+      serviceAccountName: proacd-agent
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --hub-url={{ required "hubURL is required" .Values.hubURL }}
+            - --namespace={{ .Values.clusterNamespace }}
+            - --cluster={{ required "cluster is required" .Values.cluster }}
+            - --token-file=/var/run/proacd/token
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: token
+              mountPath: /var/run/proacd
+              readOnly: true
+      volumes:
+        - name: token
+          secret:
+            secretName: {{ .Values.existingSecret | default "proacd-agent-token" }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

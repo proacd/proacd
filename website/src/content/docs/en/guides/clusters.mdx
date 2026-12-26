@@ -22,7 +22,7 @@ The cluster named `in-cluster` is always the one the hub runs in and needs no ag
    <Tabs syncKey="mode">
    <TabItem label="UI">
 
-   In **Clusters**, hub administrators click **Add cluster**, give it a name, and get one `kubectl apply` command that installs the agent with its address and token already filled in (which covers step 2 too). The window shows when the agent connects, and a disconnected cluster has **Install the agent** to see the command again. The hub offers the address of `agentIngress` (`--agent-public-url`); you can type another.
+   In **Clusters**, hub administrators click **Add cluster**, give it a name and get one command that installs the agent with the address and the token already filled in (it covers step 2 too), with **Helm** (the default) or with `kubectl`. The window shows when the agent connects, and a disconnected cluster has **Install the agent** to see the command again. The hub suggests the address of `agentIngress` (`--agent-public-url`); you can type another one.
 
    </TabItem>
    <TabItem label="Manifests">
@@ -45,13 +45,20 @@ The cluster named `in-cluster` is always the one the hub runs in and needs no ag
    </TabItem>
    </Tabs>
 
-2. **Install the agent in the workload cluster.** Create the token Secret and apply `config/agent/agent.yaml` from the repository, setting `--hub-url`, `--namespace` (the hub namespace) and `--cluster` (the name above):
+2. **Install the agent in the workload cluster.** With Helm, create the token Secret and install the chart, giving the address of the hub, the namespace of the hub and the name above:
 
    ```bash
    kubectl create namespace proacd-agent
    kubectl -n proacd-agent create secret generic proacd-agent-token --from-literal=token=<token>
-   kubectl apply -f config/agent/agent.yaml
+   helm upgrade --install proacd-agent oci://ghcr.io/proacd/charts/proacd-agent \
+     --namespace proacd-agent \
+     --set hubURL=https://agents.example.com/connect \
+     --set clusterNamespace=proacd-system \
+     --set cluster=dev \
+     --set existingSecret=proacd-agent-token
    ```
+
+   An agent that was installed with `kubectl` can be handed over to Helm with `--take-ownership` (Helm 3.17 or newer) added to the command. Without the chart, apply `config/agent/agent.yaml` from the repository, setting `--hub-url`, `--namespace` and `--cluster`.
 
 3. **Check.** The cluster shows as **Connected** in the UI, or:
 

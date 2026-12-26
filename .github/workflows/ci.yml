@@ -137,3 +137,5 @@ jobs:
         run: |
           helm lint charts/chart
           helm template proacd charts/chart --namespace proacd-system > /dev/null
+          helm lint charts/agent --set hubURL=https://hub.example.com/connect --set cluster=dev --set token=x
+          helm template proacd-agent charts/agent --set hubURL=https://hub.example.com/connect --set cluster=dev --set token=x > /dev/null

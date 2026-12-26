@@ -364,11 +364,12 @@
     "useAddress": "Gerar comando",
     "plainHTTP": "Com http o token do agente trafega sem criptografia. Fora de testes, use https.",
     "preparing": "Preparando o token do cluster…",
-    "run": "Rode isto com o kubectl apontando para o novo cluster:",
+    "run": "Rode isto apontando para o novo cluster:",
     "copy": "Copiar comando",
     "copied": "Comando copiado",
     "installNote": "O comando leva o token deste cluster: trate como uma senha. O agente é instalado com cluster-admin; reduza o papel dele para limitar o que pode ser implantado.",
-    "waitingAgent": "Aguardando o agente conectar…"
+    "waitingAgent": "Aguardando o agente conectar…",
+    "tool": "Instalar com"
   },
   "status": {
     "Synced": "Sincronizado",

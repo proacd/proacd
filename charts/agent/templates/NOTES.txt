@@ -1,0 +1,4 @@
+The agent of the cluster "{{ .Values.cluster }}" connects to {{ .Values.hubURL }}.
+Follow it with:
+
+  kubectl -n {{ .Release.Namespace }} logs deploy/proacd-agent

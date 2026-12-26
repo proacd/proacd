@@ -85,6 +85,7 @@ spec:
         {{- end }}
         - --health-probe-bind-address=:8081
         - --agent-image={{ .Values.agent.image.repository }}:{{ .Values.agent.image.tag | default .Chart.AppVersion }}
+        - --agent-chart-version={{ .Chart.Version }}
         {{- if and .Values.agentIngress.enabled .Values.agentIngress.host }}
         - --agent-public-url={{ if .Values.agentIngress.tls.secretName }}https{{ else }}http{{ end }}://{{ .Values.agentIngress.host }}
         {{- end }}

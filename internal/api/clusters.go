@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -26,6 +27,9 @@ const (
 
 // agentPath is where the hub serves agents.
 const agentPath = "/connect"
+
+// agentChart is where the releases publish the chart of the agent.
+const agentChart = "oci://ghcr.io/proacd/charts/proacd-agent"
 
 // hubAddress is strict on purpose: the address goes into a manifest that people run in their clusters.
 var hubAddress = regexp.MustCompile(`^https?://[A-Za-z0-9.\-]+(:[0-9]{1,5})?(/[A-Za-z0-9._\-/]*)?$`)
@@ -68,6 +72,8 @@ type agentInstall struct {
 	Ready bool `json:"ready"`
 	// HubURL is the address of the hub in the manifest, or the one it is set up to give to agents.
 	HubURL string `json:"hubURL"`
+	// Helm is the command that installs the agent with its chart. It holds the token of the cluster.
+	Helm string `json:"helm,omitempty"`
 	// Manifest installs the agent. It holds the token of the cluster.
 	Manifest string `json:"manifest,omitempty"`
 	// Token is in the manifest too; apart so that the interface can hide it.
@@ -116,6 +122,7 @@ func (s *Server) agentManifest(w http.ResponseWriter, r *http.Request) {
 
 	out.Ready, out.Token = true, string(secret.Data[key])
 	out.Manifest = s.installManifest(&cluster, address, out.Token)
+	out.Helm = s.helmCommand(&cluster, address, out.Token)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
 }
@@ -143,4 +150,20 @@ metadata:
 stringData:
   token: "` + token + `"
 `
+}
+
+// helmCommand installs the agent of one cluster with its chart. The values go through the standard
+// input, so that the token is not in the arguments of a process.
+func (s *Server) helmCommand(c *gitopsv1alpha1.Cluster, address, token string) string {
+	version := ""
+	if s.AgentChartVersion != "" {
+		version = " --version " + s.AgentChartVersion
+	}
+	values := fmt.Sprintf("hubURL: %q\ncluster: %q\nclusterNamespace: %q\ntoken: %q\n", address, c.Name, c.Namespace, token)
+	// A hub set up with its own image of the agent, such as one in a private registry.
+	if i := strings.LastIndex(s.AgentImage, ":"); i > strings.LastIndex(s.AgentImage, "/") {
+		values += fmt.Sprintf("image:\n  repository: %q\n  tag: %q\n", s.AgentImage[:i], s.AgentImage[i+1:])
+	}
+	return "helm upgrade --install proacd-agent " + agentChart + version +
+		" \\\n  --namespace proacd-agent --create-namespace -f - <<'EOF'\n" + values + "EOF"
 }

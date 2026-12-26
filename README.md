@@ -124,7 +124,7 @@ Helm charts are rendered against the target cluster, so a chart's `kubeVersion` 
 
 The hub never holds credentials for a workload cluster. An agent in that cluster dials the hub, so the cluster only needs outbound access. The hub then sends the Kubernetes API calls it needs over that connection, and the agent runs them with its own service account.
 
-In the UI, hub administrators can do the three steps below from **Clusters → Add cluster**, which gives one command with the address and the token filled in. By hand:
+In the UI, hub administrators can do the three steps below from **Clusters → Add cluster**, which gives one command (Helm or `kubectl`) with the address and the token filled in. By hand:
 
 1. In the hub, create a `Cluster`. The controller creates the Secret `<name>-agent-token` with a random token (or use `spec.agentTokenSecretRef` to bring your own).
 
@@ -133,12 +133,17 @@ In the UI, hub administrators can do the three steps below from **Clusters → A
    kubectl get secret dev-agent-token -o jsonpath='{.data.token}' | base64 -d
    ```
 
-2. In the workload cluster, create the token Secret and install the agent from [`config/agent/agent.yaml`](config/agent/agent.yaml), setting `--hub-url`, `--namespace` and `--cluster`.
+2. In the workload cluster, create the token Secret and install the chart of the agent ([`charts/agent`](charts/agent)). An agent installed with `kubectl` before can be handed over to it with `--take-ownership`.
 
    ```bash
    kubectl create namespace proacd-agent
    kubectl -n proacd-agent create secret generic proacd-agent-token --from-literal=token=<token>
-   kubectl apply -f config/agent/agent.yaml
+   helm upgrade --install proacd-agent oci://ghcr.io/proacd/charts/proacd-agent \
+     --namespace proacd-agent \
+     --set hubURL=https://agents.example.com/connect \
+     --set clusterNamespace=proacd-system \
+     --set cluster=dev \
+     --set existingSecret=proacd-agent-token
    ```
 
 3. `kubectl get cluster` shows `Connected` once the agent is up. Environments and applications can then use that cluster.

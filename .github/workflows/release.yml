@@ -57,6 +57,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-      # Not a GoReleaser publisher: a publisher also receives the files of the release, and helm only takes the chart.
-      - name: Push the Helm chart to ghcr.io
-        run: helm push build/proacd-*.tgz oci://ghcr.io/proacd/charts
+      # Not a GoReleaser publisher: a publisher also receives the files of the release, and helm only takes the charts.
+      - name: Push the Helm charts to ghcr.io
+        run: for chart in build/proacd-*.tgz; do helm push "$chart" oci://ghcr.io/proacd/charts; done

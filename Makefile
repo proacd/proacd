@@ -279,9 +279,10 @@ release-manifest: manifests generate kustomize ## Write build/proacd-install.yam
 	"$(KUSTOMIZE)" build config/default | sed 's#image: controller:latest#image: $(RELEASE_IMG):$(RELEASE_VERSION)#' > build/proacd-install.yaml
 
 .PHONY: release-chart
-release-chart: ## Package the Helm chart for RELEASE_VERSION into build/.
+release-chart: ## Package the Helm charts for RELEASE_VERSION into build/.
 	mkdir -p build
 	$(HELM) package charts/chart --version $(RELEASE_VERSION) --app-version $(RELEASE_VERSION) --destination build
+	$(HELM) package charts/agent --version $(RELEASE_VERSION) --app-version $(RELEASE_VERSION) --destination build
 
 .PHONY: release-snapshot
 release-snapshot: ## Try the whole release locally (nothing is published).

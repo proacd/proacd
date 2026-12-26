@@ -1,0 +1,38 @@
+## Where the agent reaches the hub, with the path /connect. Required.
+hubURL: ""
+
+## Name of the Cluster registered in the hub. Required.
+cluster: ""
+
+## Namespace of that Cluster resource in the hub.
+clusterNamespace: proacd-system
+
+## The token of the cluster, which the hub shows under Clusters. It is kept in a Secret.
+token: ""
+
+## Or a Secret of your own, in the release namespace, with the key "token". "token" is then not used.
+existingSecret: ""
+
+image:
+  repository: ghcr.io/proacd/proacd-agent
+  ## Empty follows the version of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+## What ProaCD may do in this cluster is exactly what this ClusterRole allows.
+## cluster-admin is the simple default; name a narrower role to limit what can be deployed.
+rbac:
+  clusterRole: cluster-admin
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

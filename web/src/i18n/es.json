@@ -364,11 +364,12 @@
     "useAddress": "Generar comando",
     "plainHTTP": "Con http el token del agente viaja sin cifrar. Fuera de pruebas, usa https.",
     "preparing": "Preparando el token del clúster…",
-    "run": "Ejecuta esto con kubectl apuntando al nuevo clúster:",
+    "run": "Ejecuta esto contra el clúster nuevo:",
     "copy": "Copiar comando",
     "copied": "Comando copiado",
     "installNote": "El comando lleva el token de este clúster: trátalo como una contraseña. El agente se instala con cluster-admin; reduce su rol para limitar lo que se puede desplegar.",
-    "waitingAgent": "Esperando a que el agente se conecte…"
+    "waitingAgent": "Esperando a que el agente se conecte…",
+    "tool": "Instalar con"
   },
   "status": {
     "Synced": "Sincronizado",

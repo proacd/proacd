@@ -1,0 +1,19 @@
+apiVersion: v2
+name: proacd-agent
+description: The ProaCD agent. Install it in each cluster a ProaCD hub deploys to.
+type: application
+home: https://github.com/proacd/proacd
+sources:
+  - https://github.com/proacd/proacd
+icon: https://raw.githubusercontent.com/proacd/proacd/main/docs/assets/app-icon-rounded-1024.png
+
+# Both are set to the release version when the chart is packaged (see .goreleaser.yaml).
+version: 1.5.0
+appVersion: "1.5.0"
+
+keywords:
+  - gitops
+  - continuous-delivery
+maintainers:
+  - name: ProaCD
+    url: https://github.com/proacd

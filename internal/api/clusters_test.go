@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -46,6 +48,7 @@ func TestAddingAClusterAndItsAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.s.AgentImage = "registry.acme.dev/agent:1.0.0"
+	h.s.AgentChartVersion = "1.5.0"
 	code, out := h.do(t, "GET", at, admin, nil)
 	manifest, _ := out["manifest"].(string)
 	if code != http.StatusOK || out["ready"] != true || out["token"] != "s3cr3t" {
@@ -62,5 +65,22 @@ func TestAddingAClusterAndItsAgent(t *testing.T) {
 	// An address that would break out of the manifest is refused.
 	if code, _ := h.do(t, "GET", path+"?hubURL=https://a.dev%0A-%20evil", admin, nil); code != http.StatusBadRequest {
 		t.Fatalf("bad address: %d", code)
+	}
+}
+
+func TestHelmCommandOfTheAgent(t *testing.T) {
+	cluster := &gitopsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "eu-west", Namespace: hubNS}}
+	s := &Server{AgentImage: "registry.acme.dev:5000/agent:1.0.0", AgentChartVersion: "1.5.0"}
+	got := s.helmCommand(cluster, "https://agents.acme.dev/connect", "s3cr3t")
+	for _, want := range []string{
+		"oci://ghcr.io/proacd/charts/proacd-agent --version 1.5.0", `hubURL: "https://agents.acme.dev/connect"`,
+		`cluster: "eu-west"`, `token: "s3cr3t"`, `repository: "registry.acme.dev:5000/agent"`, `tag: "1.0.0"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the command is missing %q:\n%s", want, got)
+		}
+	}
+	if first, _, _ := strings.Cut(got, "<<'EOF'"); strings.Contains(first, "s3cr3t") {
+		t.Error("the token must not be in the arguments of helm")
 	}
 }

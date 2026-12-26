@@ -358,6 +358,7 @@ export interface AgentInstall {
   ready: boolean
   /** The address of the hub in the manifest; empty while nobody has said it. */
   hubURL: string
+  helm?: string
   manifest?: string
   token?: string
 }
