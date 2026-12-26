@@ -66,6 +66,8 @@ kubectl -n proacd-system get secret admin-password -o jsonpath='{.data.password}
 kubectl -n proacd-system port-forward svc/proacd-hub 8082:8082
 ```
 
+Con el CLI, en una máquina cuyo kubeconfig apunte a ese clúster, `proa admin password` hace lo mismo, sin iniciar sesión.
+
 Abre <http://localhost:8082> e inicia sesión como `admin`. Lo primero es crear tu propio usuario (**Users → New user**, en un grupo de administradores) y después cambiar o eliminar la contraseña de `admin`. El usuario `admin` solo se crea cuando el hub **no encuentra ningún usuario**, así que eliminarlo después no lo trae de vuelta.
 
 ## Instalar la línea de comandos `proa`

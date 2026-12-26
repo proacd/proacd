@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 )
@@ -32,6 +33,8 @@ type Env struct {
 	Open func(url string) error
 	// ReadPassword asks for a password without showing it. Nil reads it from the terminal.
 	ReadPassword func(prompt string) (string, error)
+	// Cluster reads the cluster of a kubeconfig context, and says which one. Nil uses the kubeconfig of the user.
+	Cluster func(kubeconfig, context string) (client.Reader, string, error)
 }
 
 // DefaultEnv uses the saved session of the current user.
@@ -87,7 +90,7 @@ func NewRootCommand(e *Env, version string) *cobra.Command {
 	root.PersistentFlags().StringVarP(&f.project, "project", "p", "", "Only the resources of this project (also tells apart two with the same name)")
 	root.PersistentFlags().StringVarP(&f.output, "output", "o", "table", "Output format: table or json")
 
-	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e), configRepoCmd(e))
+	root.AddCommand(loginCmd(e), logoutCmd(e), whoamiCmd(e, f), appCmd(e, f), pipelineCmd(e, f), clusterCmd(e, f), importCmd(e), configRepoCmd(e), adminCmd(e))
 	return root
 }
 
