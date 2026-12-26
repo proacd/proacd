@@ -22,14 +22,14 @@ kubectl apply -f https://github.com/proacd/proacd/releases/latest/download/proac
 kubectl -n proacd-system rollout status deploy/proacd-controller-manager
 ```
 
-Use o manifesto de uma versão específica (`.../releases/download/v1.4.0/proacd-install.yaml`) em tudo que importa, para que atualizar seja uma decisão e não uma surpresa. As imagens são publicadas no GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) e no Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), para linux/amd64 e linux/arm64.
+Use o manifesto de uma versão específica (`.../releases/download/v1.5.0/proacd-install.yaml`) em tudo que importa, para que atualizar seja uma decisão e não uma surpresa. As imagens são publicadas no GitHub Container Registry (`ghcr.io/proacd/proacd`, `ghcr.io/proacd/proacd-agent`) e no Docker Hub (`proacd/proacd`, `proacd/proacd-agent`), para linux/amd64 e linux/arm64.
 
 ### Com Helm
 
 O chart é um artefato OCI e instala o mesmo que o manifesto (CRDs, RBAC, o hub, seu Service e as políticas de admissão):
 
 ```bash
-helm install proacd oci://ghcr.io/proacd/charts/proacd --version 1.4.0 \
+helm install proacd oci://ghcr.io/proacd/charts/proacd --version 1.5.0 \
   --namespace proacd-system --create-namespace
 ```
 
@@ -108,7 +108,7 @@ agentIngress:           # só para clusters diferentes do cluster do hub
 ```
 
 ```bash
-helm upgrade --install proacd oci://ghcr.io/proacd/charts/proacd --version 1.4.0 \
+helm upgrade --install proacd oci://ghcr.io/proacd/charts/proacd --version 1.5.0 \
   --namespace proacd-system --create-namespace -f values.yaml
 ```
 
