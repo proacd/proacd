@@ -20,7 +20,7 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
   const { pathname } = useLocation()
   const pipeline = unit.pipeline
   const approve = useMutation({
-    mutationFn: (p: Pending) => api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? ''),
+    mutationFn: (p: Pending) => api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? '', p.commit),
     onSuccess: (_, p) => {
       toast(t('pipelines.approved', { pipeline: p.pipeline.metadata.name, stage: p.stage }))
       setPending(null)
@@ -84,7 +84,7 @@ export function UnitEnvironments({ unit, current, canEdit }: { unit: Unit; curre
         </section>
       )}
       {pending && (
-        <ApproveDialog pending={pending} busy={approve.isPending} error={approve.error} onCancel={() => setPending(null)} onConfirm={() => approve.mutate(pending)} />
+        <ApproveDialog pending={pending} busy={approve.isPending} error={approve.error} onCancel={() => setPending(null)} onConfirm={(commit) => approve.mutate({ ...pending, commit })} />
       )}
     </>
   )

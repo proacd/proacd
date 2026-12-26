@@ -50,6 +50,9 @@ type Server struct {
 	AgentPublicURL string
 	// AgentImage is the image of the agent in the install manifest. Empty keeps the one of the manifest.
 	// AgentChartVersion is the version of the chart of the agent offered to new clusters. Empty is the latest.
+	// Tagger and Images create the release tag of an approval; nil uses Git and the registries.
+	Tagger Tagger
+	Images ImageReader
 	// Notifier delivers test messages; nil uses the real services.
 	Notifier          *notify.Sender
 	AgentChartVersion string
@@ -131,6 +134,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/sync", s.sync)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/rollback", s.rollback)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/applications/{name}/pause", s.pauseApplication)
+	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/release", s.pipelineRelease)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/promote", s.promoteNow)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/pause", s.pause)
@@ -422,6 +426,8 @@ func (s *Server) pauseApplication(w http.ResponseWriter, r *http.Request) {
 
 type approveRequest struct {
 	Proposal string `json:"proposal"`
+	// Commit is asked for only when the stage creates a tag and its image does not say which commit built it.
+	Commit string `json:"commit,omitempty"`
 }
 
 // approve approves the pending promotion into a stage.
@@ -481,6 +487,16 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The tag comes first: without it the approval is not recorded, so nothing is promoted without its release.
+	tag, err := s.createRelease(ctx, &p, project, stageName, body.Commit, id.Display())
+	if err != nil {
+		s.rejected(w, err)
+		return
+	}
+	if tag != "" {
+		s.audit(r, "Created a release tag", "pipeline", key.String(), "stage", stageName, "tag", tag)
+	}
+
 	orig := p.DeepCopy()
 	if p.Annotations == nil {
 		p.Annotations = map[string]string{}
@@ -491,7 +507,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not record the approval")
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{fieldStatus: "approved", "by": id.Display(), "proposal": body.Proposal})
+	answer := map[string]string{fieldStatus: "approved", "by": id.Display(), "proposal": body.Proposal}
+	if tag != "" {
+		answer["tag"] = tag
+	}
+	writeJSON(w, http.StatusAccepted, answer)
 }
 
 // promoteNow skips the wait (promoteAfter) of the change pending for a stage.

@@ -214,7 +214,23 @@ type PullRequestSettings struct {
 	SecretRef *SecretReference `json:"secretRef,omitempty"`
 }
 
+// StageTag creates a Git tag in the repository of the code when the change of a stage is approved.
+type StageTag struct {
+	// repository is the Repository, of the hub, where the tag is created: the one with the code of the image.
+	// Its credential must be allowed to push tags.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Repository string `json:"repository"`
+
+	// image, without a tag, names the tag: the Git tag gets the same name as the tag of this image that is being
+	// promoted. Its label org.opencontainers.image.revision says which commit is tagged.
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Image string `json:"image"`
+}
+
 // Stage is one step of a Pipeline.
+// +kubebuilder:validation:XValidation:rule="!has(self.createTag) || (has(self.approval) && has(self.approval.required) && self.approval.required)",message="createTag needs the stage to require approval"
 type Stage struct {
 	// name identifies the stage inside the pipeline.
 	// +kubebuilder:validation:MinLength=1
@@ -235,6 +251,11 @@ type Stage struct {
 	// approval configures manual approval before promoting into this stage.
 	// +optional
 	Approval *Approval `json:"approval,omitempty"`
+
+	// createTag creates a Git tag when the change into this stage is approved. The stage must require approval, and
+	// cannot be the first, which nothing is promoted into.
+	// +optional
+	CreateTag *StageTag `json:"createTag,omitempty"`
 
 	// promoteAfter makes the change wait before it is promoted into this stage: it must have been healthy in the
 	// previous stage for this long. The wait starts when the previous stage runs exactly this change and is healthy,

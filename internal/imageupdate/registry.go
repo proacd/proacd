@@ -3,8 +3,12 @@ package imageupdate
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"strings"
+
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"oras.land/oras-go/v2"
 
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -73,6 +77,50 @@ func (c Client) Tags(ctx context.Context, s Source) ([]string, error) {
 		return nil
 	})
 	return all, err
+}
+
+// revisionLabel is where a build writes the commit an image was built from.
+const revisionLabel = "org.opencontainers.image.revision"
+
+// Revision is the commit an image says it was built from, or empty when it does not say.
+func (c Client) Revision(ctx context.Context, s Source, tag string) (string, error) {
+	repo, err := c.open(s)
+	if err != nil {
+		return "", err
+	}
+	desc, data, err := oras.FetchBytes(ctx, repo, tag, oras.DefaultFetchBytesOptions)
+	if err != nil {
+		return "", err
+	}
+	var doc struct {
+		Manifests   []ocispec.Descriptor `json:"manifests"`
+		Config      ocispec.Descriptor   `json:"config"`
+		Annotations map[string]string    `json:"annotations"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return "", fmt.Errorf("reading the manifest %s: %w", desc.Digest, err)
+	}
+	if v := doc.Annotations[revisionLabel]; v != "" {
+		return v, nil
+	}
+	// An image for several platforms: any of them was built from the same commit.
+	for _, m := range doc.Manifests {
+		if m.Platform == nil || m.Platform.OS != "unknown" {
+			return c.Revision(ctx, s, m.Digest.String())
+		}
+	}
+	if doc.Config.Digest == "" {
+		return "", nil
+	}
+	_, data, err = oras.FetchBytes(ctx, repo.Blobs(), doc.Config.Digest.String(), oras.DefaultFetchBytesOptions)
+	if err != nil {
+		return "", err
+	}
+	var config ocispec.Image
+	if err := json.Unmarshal(data, &config); err != nil {
+		return "", fmt.Errorf("reading the configuration of the image: %w", err)
+	}
+	return config.Config.Labels[revisionLabel], nil
 }
 
 // Digest is the digest a tag points at.

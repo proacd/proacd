@@ -250,7 +250,8 @@
       "promotion": "How it promotes",
       "advanced": "Advanced",
       "watched_one": "{{count}} image watched",
-      "watched_other": "{{count}} images watched"
+      "watched_other": "{{count}} images watched",
+      "chooseRepository": "Choose a repository"
     },
     "promoteNow": "Promote now",
     "promoteIn": "Promotes in {{time}}",
@@ -330,6 +331,13 @@
       "tide": "Wait",
       "tideHint": "healthy for a while first",
       "boatHere": "Version {{version}} is here"
+    },
+    "tag": {
+      "title": "Release tags",
+      "hint": "Approving the change into a stage can create a Git tag in the repository of the code, with the same name as the image being promoted. Only stages that ask for approval can.",
+      "create": "Create a tag when {{stage}} is approved",
+      "repository": "Repository of the code",
+      "image": "Image that names the tag"
     }
   },
   "clusters": {
@@ -802,7 +810,10 @@
     "templatesSame": "The templates do not change.",
     "warning": "The templates could not be compared: {{error}}",
     "files_one": "{{count}} file changes",
-    "files_other": "{{count}} files change"
+    "files_other": "{{count}} files change",
+    "tag": "Approving creates the tag {{tag}} in {{repository}}",
+    "commit": "Commit to tag",
+    "commitHint": "The image does not say which commit built it. Give the full commit (40 characters)."
   },
   "settings": {
     "title": "Settings",

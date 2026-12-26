@@ -250,7 +250,8 @@
       "promotion": "Como promove",
       "advanced": "Avançado",
       "watched_one": "{{count}} imagem monitorada",
-      "watched_other": "{{count}} imagens monitoradas"
+      "watched_other": "{{count}} imagens monitoradas",
+      "chooseRepository": "Escolha um repositório"
     },
     "promoteNow": "Promover agora",
     "promoteIn": "Promove em {{time}}",
@@ -330,6 +331,13 @@
       "tide": "Espera",
       "tideHint": "um tempo saudável antes",
       "boatHere": "A versão {{version}} está aqui"
+    },
+    "tag": {
+      "title": "Tags de release",
+      "hint": "Aprovar a mudança de uma etapa pode criar uma tag Git no repositório do código, com o mesmo nome da imagem promovida. Só etapas que exigem aprovação podem.",
+      "create": "Criar uma tag quando {{stage}} for aprovada",
+      "repository": "Repositório do código",
+      "image": "Imagem que dá o nome à tag"
     }
   },
   "clusters": {
@@ -802,7 +810,10 @@
     "templatesSame": "Os templates não mudam.",
     "warning": "Não foi possível comparar os templates: {{error}}",
     "files_one": "{{count}} arquivo muda",
-    "files_other": "{{count}} arquivos mudam"
+    "files_other": "{{count}} arquivos mudam",
+    "tag": "Aprovar cria a tag {{tag}} em {{repository}}",
+    "commit": "Commit que recebe a tag",
+    "commitHint": "A imagem não diz qual commit a gerou. Informe o commit completo (40 caracteres)."
   },
   "settings": {
     "title": "Configurações",

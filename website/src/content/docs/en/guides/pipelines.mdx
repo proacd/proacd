@@ -184,3 +184,17 @@ New images and new templates are not written with `PullRequest`: a pipeline that
 ## Phases of a stage
 
 `Idle` (nothing to do yet), `Healthy` (up to date and healthy), `Promoting` (a commit or pull request is in progress), `WaitingApproval`, `Scheduled` (waiting for its time) and `Failed`. A paused pipeline says so in the message of its stages.
+
+## Tag the release on approval
+
+A stage that asks for approval can create a Git tag when it is approved. In the pipeline, under **Release tags**, mark the stage and choose the **repository of the code** and the **image** that names the tag.
+
+When someone approves the promotion, the tag gets the same name as the tag of that image running in the previous stage (`v1.2.0`), on the commit the image was built from. The tag is created before the approval is recorded: if it cannot be created, nothing is promoted. A tag that already exists on another commit is never moved.
+
+The hub reads the commit from the label `org.opencontainers.image.revision` of the image, so have your build write it:
+
+```bash
+docker build --label org.opencontainers.image.revision=$CI_COMMIT_SHA .
+```
+
+Without the label, whoever approves gives the full commit (`proa pipeline approve NAME STAGE --commit <sha>`). The repository must be one the project allows, the image must be in its `allowedImages`, and the credential of the repository must be allowed to push tags (protected tags in GitLab may ask for a higher role).

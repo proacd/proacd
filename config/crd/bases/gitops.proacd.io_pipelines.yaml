@@ -191,6 +191,27 @@ spec:
                           description: required turns the approval gate on.
                           type: boolean
                       type: object
+                    createTag:
+                      description: |-
+                        createTag creates a Git tag when the change into this stage is approved. The stage must require approval, and
+                        cannot be the first, which nothing is promoted into.
+                      properties:
+                        image:
+                          description: |-
+                            image, without a tag, names the tag: the Git tag gets the same name as the tag of this image that is being
+                            promoted. Its label org.opencontainers.image.revision says which commit is tagged.
+                          minLength: 1
+                          type: string
+                        repository:
+                          description: |-
+                            repository is the Repository, of the hub, where the tag is created: the one with the code of the image.
+                            Its credential must be allowed to push tags.
+                          minLength: 1
+                          type: string
+                      required:
+                      - image
+                      - repository
+                      type: object
                     environment:
                       description: environment is the name of the Environment resource.
                       minLength: 1
@@ -223,6 +244,10 @@ spec:
                   - name
                   - path
                   type: object
+                  x-kubernetes-validations:
+                  - message: createTag needs the stage to require approval
+                    rule: '!has(self.createTag) || (has(self.approval) && has(self.approval.required)
+                      && self.approval.required)'
                 minItems: 1
                 type: array
                 x-kubernetes-list-map-keys:

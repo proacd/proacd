@@ -400,6 +400,62 @@ func (c *Client) BranchExists(ctx context.Context, o Options, branch string) (bo
 	return false, nil
 }
 
+// CreateTag creates an annotated tag on a commit and pushes it. A tag that already is on that commit is left as
+// it is; one that is elsewhere is never moved.
+func (c *Client) CreateTag(ctx context.Context, o Options, name, commit, message, author string) error {
+	ref := plumbing.NewTagReferenceName(name)
+	if err := ref.Validate(); err != nil || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("%q is not a valid tag name", name)
+	}
+	if !shaPattern.MatchString(commit) {
+		return fmt.Errorf("%q is not a commit", commit)
+	}
+	am, err := o.auth()
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "proacd-tag-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	repo, err := gogit.PlainCloneContext(ctx, dir, true, &gogit.CloneOptions{
+		URL: o.URL, Auth: am, InsecureSkipTLS: o.InsecureSkipTLSVerify, Tags: gogit.AllTags,
+	})
+	if err != nil {
+		return fmt.Errorf("cloning %s: %w", o.URL, explain(err))
+	}
+	hash, err := repo.ResolveRevision(plumbing.Revision(commit))
+	if err != nil {
+		return fmt.Errorf("the commit %s is not in %s", commit, o.URL)
+	}
+	if at, err := repo.ResolveRevision(plumbing.Revision(ref + "^{commit}")); err == nil {
+		if *at != *hash {
+			return fmt.Errorf("the tag %s already exists on another commit (%s)", name, at.String()[:7])
+		}
+		return nil
+	}
+	if author == "" {
+		author = "ProaCD"
+	}
+	if _, err := repo.CreateTag(name, *hash, &gogit.CreateTagOptions{
+		Tagger:  &object.Signature{Name: author, Email: "noreply@proacd.io", When: time.Now()},
+		Message: message,
+	}); err != nil {
+		return fmt.Errorf("creating the tag %s: %w", name, err)
+	}
+	err = repo.PushContext(ctx, &gogit.PushOptions{
+		RemoteName:      remoteName,
+		RefSpecs:        []config.RefSpec{config.RefSpec(ref + ":" + ref)},
+		Auth:            am,
+		InsecureSkipTLS: o.InsecureSkipTLSVerify,
+	})
+	if err != nil {
+		return fmt.Errorf("pushing the tag %s: %w", name, explain(err))
+	}
+	return nil
+}
+
 // CommitOptions describe a change that is written to Git.
 type CommitOptions struct {
 	// BaseBranch is the branch the change starts from.

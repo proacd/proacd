@@ -184,3 +184,17 @@ Imagens e templates novos não são gravados com `PullRequest`: um pipeline que 
 ## Fases de uma etapa
 
 `Idle` (nada a fazer ainda), `Healthy` (atualizada e saudável), `Promoting` (um commit ou pull request em andamento), `WaitingApproval`, `Scheduled` (esperando o prazo) e `Failed`. Um pipeline pausado diz isso na mensagem das etapas.
+
+## Criar a tag da release na aprovação
+
+Uma etapa que exige aprovação pode criar uma tag Git quando é aprovada. No pipeline, em **Tags de release**, marque a etapa e escolha o **repositório do código** e a **imagem** que dá o nome à tag.
+
+Quando alguém aprova a promoção, a tag recebe o mesmo nome da tag dessa imagem que roda na etapa anterior (`v1.2.0`), no commit que gerou a imagem. A tag é criada antes de a aprovação ser registrada: se não puder ser criada, nada é promovido. Uma tag que já existe em outro commit nunca é movida.
+
+O hub lê o commit no rótulo `org.opencontainers.image.revision` da imagem, então faça o seu build gravá-lo:
+
+```bash
+docker build --label org.opencontainers.image.revision=$CI_COMMIT_SHA .
+```
+
+Sem o rótulo, quem aprova informa o commit completo (`proa pipeline approve NOME ETAPA --commit <sha>`). O repositório precisa ser permitido no projeto, a imagem precisa estar em `allowedImages`, e a credencial do repositório precisa poder criar tags (tags protegidas no GitLab podem exigir um papel maior).

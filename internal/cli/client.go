@@ -181,9 +181,13 @@ func (c *Client) Pipeline(ctx context.Context, namespace, name string) (*gitopsv
 }
 
 // Approve approves the pending change of a stage.
-func (c *Client) Approve(ctx context.Context, namespace, name, stage, proposal string) error {
+func (c *Client) Approve(ctx context.Context, namespace, name, stage, proposal, commit string) error {
 	path := fmt.Sprintf("/api/v1/namespaces/%s/pipelines/%s/stages/%s/approve", esc(namespace), esc(name), esc(stage))
-	return c.do(ctx, http.MethodPost, path, map[string]string{"proposal": proposal}, nil)
+	body := map[string]string{"proposal": proposal}
+	if commit != "" {
+		body["commit"] = commit
+	}
+	return c.do(ctx, http.MethodPost, path, body, nil)
 }
 
 // PromoteNow skips the wait before a stage receives its pending change.

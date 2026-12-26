@@ -1,6 +1,6 @@
 import { withApprovals } from './units'
 import { endSession, idToken } from './auth'
-import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification } from './types'
+import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification, ReleasePlan } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -97,9 +97,11 @@ export const api = {
   pipelines: async () => (await call<{ items: Pipeline[] }>('GET', '/api/v1/pipelines')).items.map(withApprovals),
   stageChanges: (ns: string, name: string, stage: string) =>
     call<StageChanges>('GET', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/changes`),
-  approve: (ns: string, name: string, stage: string, proposal: string) =>
+  release: (ns: string, name: string, stage: string) =>
+    call<ReleasePlan>('GET', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/release`),
+  approve: (ns: string, name: string, stage: string, proposal: string, commit?: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/approve`, {
-      proposal,
+      proposal, commit,
     }),
   promoteNow: (ns: string, name: string, stage: string, proposal: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/promote`, { proposal }),

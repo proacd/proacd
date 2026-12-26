@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import { SelectInput } from './SelectInput'
 
 export interface StageForm {
+  createTag?: { repository: string; image: string }
   name: string
   environment: string
   path: string

@@ -112,12 +112,28 @@ export interface RepositoryInput {
   resourceVersion?: string
 }
 
+export interface StageTag {
+  /** The Repository, of the hub, with the code of the image. */
+  repository: string
+  /** The image, without a tag, whose tag names the Git tag. */
+  image: string
+}
+
+export interface ReleasePlan {
+  repository: string
+  tag: string
+  /** Absent when the image does not say which commit built it. */
+  commit?: string
+}
+
 export interface Stage {
   name: string
   environment: string
   /** The release.yaml of the application in this environment, in the configuration repository. */
   path?: string
   approval?: { required?: boolean; groups?: string[] }
+  /** The Git tag created when the change into this stage is approved. */
+  createTag?: StageTag
   /** How long what is promoted must have been healthy in the previous stage, as a Go duration: "72h0m0s". */
   promoteAfter?: string
   requireHealthy?: boolean

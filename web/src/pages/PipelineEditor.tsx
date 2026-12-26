@@ -29,7 +29,7 @@ const fromStage = (s: Stage): StageForm => {
   const seconds = durationSeconds(s.promoteAfter)
   const days = seconds > 0 && seconds % 86400 === 0
   return {
-    name: s.name, environment: s.environment, path: s.path ?? '', required: Boolean(s.approval?.required), groups: s.approval?.groups ?? [],
+    name: s.name, environment: s.environment, path: s.path ?? '', required: Boolean(s.approval?.required), groups: s.approval?.groups ?? [], createTag: s.createTag,
     wait: seconds > 0 ? String(days ? seconds / 86400 : Math.ceil(seconds / 3600)) : '', unit: days || seconds === 0 ? 'd' : 'h',
   }
 }
@@ -74,6 +74,7 @@ export function PipelineForm({ pipeline: current, project: initialProject, onClo
   const [images, setImages] = useState<ImageForm[]>((spec?.images ?? []).map(fromImage))
   const [interval, setCheckInterval] = useState(minutesOf(spec?.imageCheckInterval))
   const [serviceChoice, setService] = useState(serviceOf(spec?.stages[0]?.path))
+  const repositories = useQuery({ queryKey: ['repositories'], queryFn: api.repositories })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [incomplete, setIncomplete] = useState<number>()
 
@@ -96,6 +97,13 @@ export function PipelineForm({ pipeline: current, project: initialProject, onClo
       .map((e) => ({ name: e, environment: e, path: '', required: environmentRank(e) === environmentRank('prod'), groups: [], wait: '', unit: 'd' })))
     if (!name) setName(dir.slice(dir.lastIndexOf('/') + 1))
   }
+  // The images the service runs, to choose the one that names a release tag.
+  const running = [...new Set([
+    ...images.map((f) => f.image.repository.trim()),
+    ...own.filter((a) => serviceOf(a.spec.source.values?.path) === service).flatMap((a) => (a.status?.images ?? []).map((x) => x.split('@')[0].replace(/:[^:/]*$/, ''))),
+  ].filter(Boolean))].sort()
+  const codeRepositories = (repositories.data ?? []).filter((r) => (!r.type || r.type === 'git') && r.name !== config.data?.name).map((r) => r.name)
+  const setTag = (i: number, createTag?: StageForm['createTag']) => setStages(stages.map((s, j) => (j === i ? { ...s, createTag } : s)))
   const groupNames = [...new Set([
     ...(accounts.data ?? []).flatMap((u) => u.groups),
     ...(projects.data ?? []).flatMap((p) => (p.spec.roles ?? []).flatMap((r) => r.groups ?? [])),
@@ -123,6 +131,8 @@ export function PipelineForm({ pipeline: current, project: initialProject, onClo
         environment: s.environment,
         path: `${service}/${s.environment}/release.yaml`,
         approval: s.required || s.groups.length > 0 ? { required: s.required, groups: s.groups } : undefined,
+        // A tag is created on approval, so only a promotion that is approved has one.
+        createTag: i > 0 && s.required && s.createTag?.repository ? { repository: s.createTag.repository, image: s.createTag.image.trim() } : undefined,
         // The first stage receives no promotion, so it has no wait.
         promoteAfter: i > 0 ? promoteAfter(s) : undefined,
       })),
@@ -204,6 +214,36 @@ const noStages = stages.length === 0
           ready={Boolean(service)} focus={incomplete}
         />
       </div>
+      {stages.some((s, i) => i > 0 && s.required) && (
+        <fieldset className="field field--group">
+          <legend>{t('pipelines.tag.title')}</legend>
+          <small className="muted">{t('pipelines.tag.hint')}</small>
+          <datalist id="tag-images">{running.map((x) => <option key={x} value={x} />)}</datalist>
+          {stages.map((s, i) => i > 0 && s.required && (
+            <div key={i} className="field">
+              <label className="check">
+                <input type="checkbox" checked={Boolean(s.createTag)} onChange={(e) => setTag(i, e.target.checked ? { repository: '', image: running[0] ?? '' } : undefined)} />
+                <span>{t('pipelines.tag.create', { stage: s.name })}</span>
+              </label>
+              {s.createTag && (
+                <div className="fields fields--2">
+                  <div className="field">
+                    <span>{t('pipelines.tag.repository')}</span>
+                    <SelectInput label={t('pipelines.tag.repository')} value={s.createTag.repository} required
+                      onChange={(v) => setTag(i, { ...s.createTag!, repository: v })} placeholder={t('pipelines.form.chooseRepository')}
+                      options={codeRepositories.map((r) => ({ value: r, label: r }))} />
+                  </div>
+                  <label className="field">
+                    <span>{t('pipelines.tag.image')}</span>
+                    <input list="tag-images" value={s.createTag.image} required spellCheck={false} autoCapitalize="none"
+                      onChange={(e) => setTag(i, { ...s.createTag!, image: e.target.value })} />
+                  </label>
+                </div>
+              )}
+            </div>
+          ))}
+        </fieldset>
+      )}
           </div>
         </section>
         {/* A required field kept closed could not say what it misses. */}

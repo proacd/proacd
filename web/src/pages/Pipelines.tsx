@@ -78,7 +78,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
   }
   const approve = useMutation({
     mutationFn: (p: Pending) =>
-      api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? ''),
+      api.approve(p.pipeline.metadata.namespace, p.pipeline.metadata.name, p.stage, p.status.proposal ?? '', p.commit),
     onSuccess: (_, p) => {
       toast(t('pipelines.approved', { pipeline: p.pipeline.metadata.name, stage: p.stage }))
       setPending(null)
@@ -260,7 +260,7 @@ export function Pipelines({ project }: { project?: ProjectRef } = {}) {
           busy={approve.isPending}
           error={approve.error}
           onCancel={() => { approve.reset(); setPending(null) }}
-          onConfirm={() => approve.mutate(pending)}
+          onConfirm={(commit) => approve.mutate({ ...pending, commit })}
         />
       )}
     </Page>
