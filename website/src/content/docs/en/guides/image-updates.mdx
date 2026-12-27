@@ -210,3 +210,20 @@ proa pipeline get api
 | `… was written before and Git was changed since` | Someone reverted it; publish a newer tag or edit Git yourself |
 
 For a test registry without TLS, set `plainHTTP: true` on the image. The credential then travels in clear, so never use it with a real one.
+
+## Let your CI announce the version
+
+Instead of watching the registry, ProaCD can be told. Open the application, then **Configuration → CI webhook → Generate webhook**. The screen shows the address, the token (only once) and what to add to GitHub Actions and GitLab CI.
+
+```bash
+curl -fsS -X POST "$PROACD_WEBHOOK" \
+  -H "Authorization: Bearer $PROACD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"tag":"a04989e4","commit":"a04989e44f425a5a2fe7be9463fe5903fbb9f5d2"}'
+```
+
+- `tag` is required and must be the one the image was pushed with. ProaCD checks that it exists before writing it.
+- `commit` is optional: it comes filled in when a release tag is created on approval.
+- `image` is only needed when the pipeline watches more than one image.
+
+Any tag works, commit hashes included. While the webhook exists, the registry is not watched. The version goes to the **first stage** only; the others follow the promotion rules. The token can do nothing else. An older job that finishes later announces an older version: in GitLab, `resource_group` prevents it.

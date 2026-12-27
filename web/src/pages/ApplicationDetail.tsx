@@ -6,6 +6,7 @@ import { api, ApiError } from '../api'
 import { ActivityChip } from '../components/ActivityChip'
 import { ApplicationDialog } from '../components/ApplicationDialog'
 import { Badge } from '../components/Badge'
+import { CiWebhookDialog } from '../components/CiWebhookDialog'
 import { EnvironmentSwitch } from '../components/EnvironmentSwitch'
 import { HistoryPanel } from '../components/HistoryPanel'
 import { Icon } from '../components/Icon'
@@ -53,6 +54,7 @@ export function ApplicationDetail() {
   })
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   const [editing, setEditing] = useState(false)
+  const [webhook, setWebhook] = useState(false)
   const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
   const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
@@ -158,12 +160,18 @@ export function ApplicationDetail() {
               <Icon name="edit" size={20} /><strong>{t('managed.values')}</strong><span className="muted">{t('unit.valuesText')}</span>
             </Link>
           )}
+          {pipeline && (
+            <button type="button" className="choice" onClick={() => setWebhook(true)}>
+              <Icon name="pipelines" size={20} /><strong>{t('ci.title')}</strong><span className="muted">{t('ci.choice')}</span>
+            </button>
+          )}
           <button type="button" className="choice" onClick={() => setEditing(true)}>
             <Icon name="edit" size={20} /><strong>{t('unit.settings')}</strong><span className="muted">{t('unit.settingsText')}</span>
           </button>
         </div>
       )}
       {section === 'history' && <HistoryPanel key={appKey(a)} app={a} canRollback={canSync} />}
+      {webhook && pipeline && <CiWebhookDialog pipeline={pipeline} onClose={() => setWebhook(false)} />}
       {editing && <ApplicationDialog application={a} onClose={() => setEditing(false)} />}
     </Page>
   )

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -22,6 +23,13 @@ type fakeImages string
 
 func (f fakeImages) Revision(context.Context, imageupdate.Source, string) (string, error) {
 	return string(f), nil
+}
+
+func (f fakeImages) Digest(_ context.Context, _ imageupdate.Source, tag string) (string, error) {
+	if tag == "missing" {
+		return "", errors.New("not found")
+	}
+	return "sha256:" + strings.Repeat("a", 64), nil
 }
 
 type fakeTagger struct {

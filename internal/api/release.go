@@ -34,6 +34,7 @@ type Tagger interface {
 // ImageReader says which commit an image was built from.
 type ImageReader interface {
 	Revision(ctx context.Context, s imageupdate.Source, tag string) (string, error)
+	Digest(ctx context.Context, s imageupdate.Source, tag string) (string, error)
 }
 
 // releasePlan is the tag an approval will create.
@@ -68,6 +69,9 @@ func (s *Server) planRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, st
 		switch {
 		case commitPattern.MatchString(commit):
 			plan.Commit = commit
+		case announcedCommit(p, tag) != "":
+			// What the CI said, when the image itself does not.
+			plan.SuggestedCommit = announcedCommit(p, tag)
 		case shortCommit.MatchString(tag):
 			plan.SuggestedCommit = tag
 		}

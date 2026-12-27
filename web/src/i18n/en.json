@@ -926,5 +926,25 @@
       "failure": "An application or pipeline stopped working, and when it works again.",
       "deployed": "A new version is running healthy."
     }
+  },
+  "ci": {
+    "title": "CI webhook",
+    "choice": "Your CI tells ProaCD when there is a new version.",
+    "intro": "After publishing an image, your CI sends its tag here and it goes to {{environment}} at once. While the webhook exists, ProaCD does not watch the registry for this application. The token can do nothing else, and the other environments still follow the promotion rules.",
+    "url": "Address",
+    "token": "Token",
+    "once": "Copy it now: it is not shown again.",
+    "last": "Last version received: {{tag}}, {{when}}.",
+    "how": "How to configure your CI",
+    "secret": {
+      "github": "Keep the token in Settings → Secrets and variables → Actions, as PROACD_TOKEN. File:",
+      "gitlab": "Keep the token in Settings → CI/CD → Variables, as PROACD_TOKEN, masked and protected. File:"
+    },
+    "copy": "Copy",
+    "copied": "Copied",
+    "create": "Generate webhook",
+    "renew": "Generate a new token",
+    "remove": "Remove webhook",
+    "removed": "Webhook removed: the registry is watched again."
   }
 }

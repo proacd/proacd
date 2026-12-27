@@ -112,6 +112,17 @@ export interface RepositoryInput {
   resourceVersion?: string
 }
 
+export interface DeployWebhook {
+  enabled: boolean
+  /** Where the CI sends the new version, on the address of the hub. */
+  path: string
+  /** The environment that receives it. */
+  environment: string
+  /** Only right after it is made. */
+  token?: string
+  last?: { tag: string; commit?: string; at: string }
+}
+
 export interface StageTag {
   /** The Repository, of the hub, with the code of the image. */
   repository: string

@@ -1,6 +1,6 @@
 import { withApprovals } from './units'
 import { endSession, idToken } from './auth'
-import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification, ReleasePlan } from './types'
+import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification, ReleasePlan, DeployWebhook } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -62,6 +62,12 @@ export const api = {
   configRepository: () => call<ConfigRepository>('GET', '/api/v1/config-repository'),
   connectConfigRepository: (body: ConfigRepositoryInput) => call<ConfigRepository>('POST', '/api/v1/config-repository', body),
   createService: (body: ServiceInput) => call<{ applications: string[] }>('POST', '/api/v1/config-repository/applications', body),
+  deployWebhook: (ns: string, name: string) =>
+    call<DeployWebhook>('GET', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/deploy-webhook`),
+  createDeployWebhook: (ns: string, name: string) =>
+    call<DeployWebhook>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/deploy-webhook`),
+  deleteDeployWebhook: (ns: string, name: string) =>
+    call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/deploy-webhook`),
   addEnvironment: (ns: string, name: string, body: { environment: string; after?: string; values: string }) =>
     call<{ application: string }>('POST', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/environments`, body),
   values: (ns: string, name: string) => call<ServiceValues>('GET', `/api/v1/namespaces/${seg(ns)}/applications/${seg(name)}/values`),

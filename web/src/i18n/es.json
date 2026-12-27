@@ -926,5 +926,25 @@
       "failure": "Una aplicación o pipeline dejó de funcionar, y cuando vuelve.",
       "deployed": "Una versión nueva se está ejecutando sana."
     }
+  },
+  "ci": {
+    "title": "Webhook del CI",
+    "choice": "Tu CI avisa a ProaCD cuando hay una versión nueva.",
+    "intro": "Después de publicar la imagen, tu CI envía su tag aquí y va al momento a {{environment}}. Mientras exista el webhook, ProaCD no consulta el registry de esta aplicación. El token no sirve para nada más, y los demás entornos siguen las reglas de promoción.",
+    "url": "Dirección",
+    "token": "Token",
+    "once": "Cópialo ahora: no se vuelve a mostrar.",
+    "last": "Última versión recibida: {{tag}}, {{when}}.",
+    "how": "Cómo configurar tu CI",
+    "secret": {
+      "github": "Guarda el token en Settings → Secrets and variables → Actions, como PROACD_TOKEN. Archivo:",
+      "gitlab": "Guarda el token en Settings → CI/CD → Variables, como PROACD_TOKEN, enmascarado y protegido. Archivo:"
+    },
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "create": "Generar webhook",
+    "renew": "Generar un token nuevo",
+    "remove": "Quitar webhook",
+    "removed": "Webhook quitado: se vuelve a consultar el registry."
   }
 }

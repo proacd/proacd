@@ -139,12 +139,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/approve", s.approve)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/stages/{stage}/promote", s.promoteNow)
 	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/pause", s.pause)
+	mux.HandleFunc("GET /api/v1/namespaces/{namespace}/pipelines/{name}/deploy-webhook", s.getDeployWebhook)
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pipelines/{name}/deploy-webhook", s.createDeployWebhook)
+	mux.HandleFunc("DELETE /api/v1/namespaces/{namespace}/pipelines/{name}/deploy-webhook", s.deleteDeployWebhook)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/config", s.config)
 	root.HandleFunc("POST /api/v1/login", s.login)
 	// The Git hosts have no session: what they send is checked against the secret of the webhook.
 	root.HandleFunc("POST "+webhookPathPrefix+"{namespace}/{name}", s.receiveWebhook)
+	// Neither has a CI: the token of the pipeline is all it may use.
+	root.HandleFunc("POST "+deployPathPrefix+"{namespace}/{name}", s.receiveDeploy)
 	root.Handle("/api/", s.authenticate(mux))
 	if s.UI != nil {
 		root.Handle("/", spa(s.UI))

@@ -46,6 +46,11 @@ type imageChange struct {
 // go through the pipeline like any other change. The outcome of each image is kept in the status of the pipeline.
 func (r *PipelineReconciler) updateImages(run *pipelineRun) {
 	p := run.p
+	// A CI announces the versions: the registry is not watched.
+	if p.Annotations[DeployTokenAnnotation] != "" {
+		p.Status.Images = nil
+		return
+	}
 	old := map[string]gitopsv1alpha1.ImageStatus{}
 	for _, s := range p.Status.Images {
 		old[s.Name] = s

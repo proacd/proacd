@@ -303,6 +303,11 @@ export async function demoCall(method: string, path: string): Promise<unknown> {
   if ((method === 'POST' || method === 'PUT') && /\/repositories(\/[^/]+)?$/.test(path)) {
     return { namespace: 'proacd-system', name: 'new-repository', url: 'https://example.com/new.git', hasCredentials: false, applications: 0 }
   }
+  const hook = /^\/api\/v1\/namespaces\/([^/]+)\/pipelines\/([^/]+)\/deploy-webhook$/.exec(path)
+  if (hook) {
+    const view = { enabled: method === 'POST', path: `/api/v1/deploy/${hook[1]}/${hook[2]}`, environment: 'shop-dev' }
+    return method === 'POST' ? { ...view, token: 'proa_demo0f3c9a7e51b24d8c9e6a1f40b7d2c385' } : view
+  }
   if (method === 'POST' && /\/applications\/[^/]+\/environments$/.test(path)) return { application: 'new-application' }
   if ((method === 'POST' || method === 'PUT') && /\/environments(\/[^/]+)?$/.test(path)) {
     return { metadata: inProject('shop', 'new-environment'), spec: { project: 'shop', cluster: 'eu-west' } }
