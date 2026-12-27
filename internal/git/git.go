@@ -570,3 +570,24 @@ func initRepository(dir, url, branch string) (*gogit.Repository, error) {
 	_, err = repo.CreateRemote(&config.RemoteConfig{Name: remoteName, URLs: []string{url}})
 	return repo, err
 }
+
+// Tags lists the names of the tags of a repository, without cloning it.
+func (c *Client) Tags(ctx context.Context, o Options) ([]string, error) {
+	am, err := o.auth()
+	if err != nil {
+		return nil, err
+	}
+	remote := gogit.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: remoteName, URLs: []string{o.URL}})
+	refs, err := remote.ListContext(ctx, &gogit.ListOptions{Auth: am, InsecureSkipTLS: o.InsecureSkipTLSVerify})
+	if err != nil {
+		return nil, fmt.Errorf("listing the tags of %s: %w", o.URL, explain(err))
+	}
+	var tags []string
+	for _, ref := range refs {
+		// An annotated tag is listed twice: by itself and, ending in ^{}, by its commit.
+		if name := ref.Name(); name.IsTag() && !strings.HasSuffix(name.String(), "^{}") {
+			tags = append(tags, name.Short())
+		}
+	}
+	return tags, nil
+}

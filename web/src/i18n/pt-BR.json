@@ -824,7 +824,12 @@
     "commit": "Commit que recebe a tag",
     "commitHint": "A imagem não diz qual commit a gerou. Informe o hash dele (pelo menos 7 caracteres).",
     "tagName": "Tag do Git que será criada",
-    "tagHint": "Criada em {{repository}} antes de a mudança ser enviada."
+    "tagHint": "Criada em {{repository}} antes de a mudança ser enviada.",
+    "latest": "Última tag: {{tag}}",
+    "nextVersion": "Próxima versão",
+    "patch": "Correção",
+    "minor": "Melhoria",
+    "major": "Versão grande"
   },
   "settings": {
     "title": "Configurações",

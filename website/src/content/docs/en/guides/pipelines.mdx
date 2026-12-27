@@ -189,7 +189,7 @@ New images and new templates are not written with `PullRequest`: a pipeline that
 
 A stage that asks for approval can create a Git tag when it is approved. In the pipeline, under **Release tags**, mark the stage and choose the **repository of the code** and the **image** that names the tag.
 
-When someone approves the promotion, whoever approves types the name of the tag (it comes filled in when the image tag is a version, such as `v1.2.0`), and it is created on the commit the image was built from. The tag is created before the approval is recorded: if it cannot be created, nothing is promoted. A tag that already exists on another commit is never moved.
+When someone approves the promotion, whoever approves types the name of the tag (it comes filled in with the image tag when that is a version, such as `v1.2.0`; otherwise with the version after the highest tag of the repository, with buttons for a fix, a feature or a major version), and it is created on the commit the image was built from. The tag is created before the approval is recorded: if it cannot be created, nothing is promoted. A tag that already exists on another commit is never moved.
 
 The hub reads the commit from the label `org.opencontainers.image.revision` of the image, so have your build write it:
 

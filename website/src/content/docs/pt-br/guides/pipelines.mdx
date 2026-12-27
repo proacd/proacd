@@ -189,7 +189,7 @@ Imagens e templates novos não são gravados com `PullRequest`: um pipeline que 
 
 Uma etapa que exige aprovação pode criar uma tag Git quando é aprovada. No pipeline, em **Tags de release**, marque a etapa e escolha o **repositório do código** e a **imagem** que dá o nome à tag.
 
-Quando alguém aprova a promoção, quem aprova digita o nome da tag (ele já vem preenchido quando a tag da imagem é uma versão, como `v1.2.0`), e ela é criada no commit que gerou a imagem. A tag é criada antes de a aprovação ser registrada: se não puder ser criada, nada é promovido. Uma tag que já existe em outro commit nunca é movida.
+Quando alguém aprova a promoção, quem aprova digita o nome da tag (ele vem preenchido com a tag da imagem quando ela é uma versão, como `v1.2.0`; senão, com a versão seguinte à maior tag do repositório, com botões para correção, melhoria ou versão grande), e ela é criada no commit que gerou a imagem. A tag é criada antes de a aprovação ser registrada: se não puder ser criada, nada é promovido. Uma tag que já existe em outro commit nunca é movida.
 
 O hub lê o commit no rótulo `org.opencontainers.image.revision` da imagem, então faça o seu build gravá-lo:
 

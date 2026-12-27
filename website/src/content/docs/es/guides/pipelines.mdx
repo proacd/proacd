@@ -189,7 +189,7 @@ Las imágenes y plantillas nuevas no se escriben con `PullRequest`: un pipeline 
 
 Una etapa que exige aprobación puede crear un tag Git cuando se aprueba. En el pipeline, en **Tags de release**, marca la etapa y elige el **repositorio del código** y la **imagen** que da nombre al tag.
 
-Cuando alguien aprueba la promoción, quien aprueba escribe el nombre del tag (viene rellenado cuando el tag de la imagen es una versión, como `v1.2.0`), y se crea en el commit que generó la imagen. El tag se crea antes de registrar la aprobación: si no se puede crear, no se promueve nada. Un tag que ya existe en otro commit nunca se mueve.
+Cuando alguien aprueba la promoción, quien aprueba escribe el nombre del tag (viene rellenado con el tag de la imagen cuando es una versión, como `v1.2.0`; si no, con la versión siguiente al tag más alto del repositorio, con botones para corrección, mejora o versión mayor), y se crea en el commit que generó la imagen. El tag se crea antes de registrar la aprobación: si no se puede crear, no se promueve nada. Un tag que ya existe en otro commit nunca se mueve.
 
 El hub lee el commit en la etiqueta `org.opencontainers.image.revision` de la imagen, así que haz que tu build la escriba:
 

@@ -137,6 +137,8 @@ export interface ReleasePlan {
   commit?: string
   /** The image tag, when it looks like the commit that built it. */
   suggestedCommit?: string
+  /** The highest version the repository already has a tag of. */
+  latest?: string
 }
 
 export interface Stage {

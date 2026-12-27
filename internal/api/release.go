@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	gitopsv1alpha1 "github.com/proacd/proacd/api/v1alpha1"
 	"github.com/proacd/proacd/internal/auth"
@@ -26,9 +27,10 @@ var (
 	shortCommit = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 )
 
-// Tagger creates tags in Git repositories.
+// Tagger creates and lists the tags of Git repositories.
 type Tagger interface {
 	CreateTag(ctx context.Context, o git.Options, name, commit, message, author string) error
+	Tags(ctx context.Context, o git.Options) ([]string, error)
 }
 
 // ImageReader says which commit an image was built from.
@@ -46,6 +48,8 @@ type releasePlan struct {
 	Commit string `json:"commit,omitempty"`
 	// SuggestedCommit is the image tag, when it looks like a commit and the image does not say which one built it.
 	SuggestedCommit string `json:"suggestedCommit,omitempty"`
+	// Latest is the highest version the repository already has a tag of, so the next one is not typed from nothing.
+	Latest string `json:"latest,omitempty"`
 }
 
 func (s *Server) planRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, stageName string) (*releasePlan, error) {
@@ -114,7 +118,42 @@ func (s *Server) pipelineRelease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "this stage creates no tag")
 		return
 	}
+	plan.Latest = s.latestTag(ctx, project, plan.Repository)
 	writeJSON(w, http.StatusOK, plan)
+}
+
+func (s *Server) tagger() Tagger {
+	if s.Tagger != nil {
+		return s.Tagger
+	}
+	return &git.Client{}
+}
+
+// latestTag is the highest version tagged in a repository, or nothing. It only helps to choose the next name, so
+// what goes wrong here does not stop an approval: creating the tag will say it.
+func (s *Server) latestTag(ctx context.Context, project *gitopsv1alpha1.Project, name string) string {
+	if project == nil || !controller.RepositoryAllowed(project, name) {
+		return ""
+	}
+	var repo gitopsv1alpha1.Repository
+	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: name}, &repo); err != nil {
+		return ""
+	}
+	opts, err := s.gitOptions(ctx, &repo)
+	if err != nil {
+		return ""
+	}
+	tags, err := s.tagger().Tags(ctx, opts)
+	if err != nil {
+		logf.FromContext(ctx).Info("Could not list the tags of Repository", "repository", name, "error", err.Error())
+		return ""
+	}
+	versions, err := imageupdate.NewSelector(imageupdate.Policy{Semver: ">=0.0.0"})
+	if err != nil {
+		return ""
+	}
+	latest, _ := versions.Newest(tags)
+	return latest
 }
 
 // createRelease creates the tag of a stage that asks for one, before its approval is recorded. It returns the
@@ -152,12 +191,8 @@ func (s *Server) createRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, 
 	if err != nil {
 		return "", &fieldError{err.Error()}
 	}
-	var tagger Tagger = &git.Client{}
-	if s.Tagger != nil {
-		tagger = s.Tagger
-	}
 	message := fmt.Sprintf("Release %s\n\nPipeline %s, stage %s, approved by %s.\n", plan.Tag, p.Name, stage, approver)
-	err = tagger.CreateTag(ctx, git.Options{URL: repo.Spec.URL, Auth: gitAuth, InsecureSkipTLSVerify: repo.Spec.InsecureSkipTLSVerify},
+	err = s.tagger().CreateTag(ctx, git.Options{URL: repo.Spec.URL, Auth: gitAuth, InsecureSkipTLSVerify: repo.Spec.InsecureSkipTLSVerify},
 		plan.Tag, plan.Commit, message, approver)
 	if err != nil {
 		return "", &fieldError{err.Error()}

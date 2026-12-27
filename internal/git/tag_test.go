@@ -1,6 +1,7 @@
 package git
 
 import (
+	"slices"
 	"testing"
 
 	gogit "github.com/go-git/go-git/v5"
@@ -42,6 +43,9 @@ func TestCreateTagNeverMovesOne(t *testing.T) {
 	}
 	if err := c.CreateTag(t.Context(), o, "v1.0.0", second, "Release", "ana"); err == nil {
 		t.Fatal("a tag must not move")
+	}
+	if tags, err := c.Tags(t.Context(), o); err != nil || !slices.Contains(tags, "v1.0.0") || !slices.Contains(tags, "v1.1.0") || len(tags) != 2 {
+		t.Fatalf("tags: %v %v", tags, err)
 	}
 	if err := c.CreateTag(t.Context(), o, "bad name", first, "Release", "ana"); err == nil {
 		t.Fatal("the name must be checked")

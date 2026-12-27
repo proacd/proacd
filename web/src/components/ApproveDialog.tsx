@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../api'
+import { nextVersions } from '../versions'
 import { shortRevision } from '../format'
 import { around, lineDiff } from '../lineDiff'
 import type { Pipeline, StageChanges, StageStatus } from '../types'
@@ -36,8 +37,9 @@ export function ApproveDialog({ pending, busy, error, onCancel, onConfirm }: {
   const [typedCommit, setCommit] = useState<string>()
   const [typedTag, setTag] = useState<string>()
   const commit = typedCommit ?? release.data?.suggestedCommit ?? ''
-  // An image named after a version names the tag too; one named after its commit leaves the name to be given.
-  const tag = typedTag ?? (/^v?\d+\.\d+/.test(release.data?.tag ?? '') ? release.data!.tag : '')
+  const next = nextVersions(release.data?.latest)
+  // An image named after a version names the tag too; for one named after its commit, the next version is offered.
+  const tag = typedTag ?? (/^v?\d+\.\d+/.test(release.data?.tag ?? '') ? release.data!.tag : (next[0]?.tag ?? ''))
   // What is shown must be what is approved.
   const stale = Boolean(q.data && q.data.proposal !== pending.status.proposal)
 
@@ -55,6 +57,16 @@ export function ApproveDialog({ pending, busy, error, onCancel, onConfirm }: {
           <input value={tag} onChange={(e) => setTag(e.target.value)} required placeholder="v1.0.0" spellCheck={false} autoCapitalize="none" />
           <small className="muted">{t('approve.tagHint', { repository: release.data.repository })}{release.data.commit && <span className="mono"> ({shortRevision(release.data.commit)})</span>}</small>
         </label>
+      )}
+      {next.length > 0 && (
+        <div className="field">
+          <span className="muted">{t('approve.latest', { tag: release.data!.latest })}</span>
+          <div className="tabs" role="group" aria-label={t('approve.nextVersion')}>
+            {next.map((n) => (
+              <button key={n.kind} type="button" className="tab" aria-pressed={tag === n.tag} onClick={() => setTag(n.tag)}>{t(`approve.${n.kind}`)} · {n.tag}</button>
+            ))}
+          </div>
+        </div>
       )}
       {release.data && !release.data.commit && (
         <label className="field">

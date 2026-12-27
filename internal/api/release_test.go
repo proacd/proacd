@@ -33,6 +33,7 @@ func (f fakeImages) Digest(_ context.Context, _ imageupdate.Source, tag string) 
 }
 
 type fakeTagger struct {
+	tags []string
 	fail bool
 	made []string
 }
@@ -45,10 +46,12 @@ func (f *fakeTagger) CreateTag(_ context.Context, _ git.Options, name, commit, _
 	return nil
 }
 
+func (f *fakeTagger) Tags(context.Context, git.Options) ([]string, error) { return f.tags, nil }
+
 func TestApprovingCreatesTheTagFirst(t *testing.T) {
 	h := newHub(t)
 	admin := h.as(t, "admin")
-	tagger := &fakeTagger{fail: true}
+	tagger := &fakeTagger{fail: true, tags: []string{"v1.9.0", "v1.10.0", "v2.0.0-rc.1", "nightly"}}
 	h.s.Tagger, h.s.Images = tagger, fakeImages(builtFrom)
 
 	stage := func(name string) gitopsv1alpha1.Stage {
@@ -99,7 +102,7 @@ func TestApprovingCreatesTheTagFirst(t *testing.T) {
 		}
 		return got.Annotations[controller.ApprovalAnnotationPrefix+"prod"] != ""
 	}
-	if _, out := h.do(t, "GET", path+"release", admin, nil); out["tag"] != "v1.2.0" || out["commit"] != builtFrom {
+	if _, out := h.do(t, "GET", path+"release", admin, nil); out["tag"] != "v1.2.0" || out["commit"] != builtFrom || out["latest"] != "v1.10.0" {
 		t.Fatalf("plan: %v", out)
 	}
 	if code, out := h.do(t, "POST", path+"approve", admin, map[string]any{"proposal": "p1"}); code == http.StatusAccepted || approved() {
