@@ -34,6 +34,12 @@ func TestCreateTagNeverMovesOne(t *testing.T) {
 	if err := c.CreateTag(t.Context(), o, "v1.0.0", first, "Release", "ana"); err != nil {
 		t.Fatalf("the same tag again: %v", err)
 	}
+	if err := c.CreateTag(t.Context(), o, "v1.1.0", second[:8], "Release", "ana"); err != nil {
+		t.Fatalf("a short commit: %v", err)
+	}
+	if got, err := repo.ResolveRevision(plumbing.Revision("refs/tags/v1.1.0^{commit}")); err != nil || got.String() != second {
+		t.Fatalf("tag of a short commit: %v %v", got, err)
+	}
 	if err := c.CreateTag(t.Context(), o, "v1.0.0", second, "Release", "ana"); err == nil {
 		t.Fatal("a tag must not move")
 	}

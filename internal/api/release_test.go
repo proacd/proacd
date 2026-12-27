@@ -98,11 +98,11 @@ func TestApprovingCreatesTheTagFirst(t *testing.T) {
 		t.Fatalf("no tag, no approval: %d %v", code, out)
 	}
 	tagger.fail = false
-	code, out := h.do(t, "POST", path+"approve", admin, map[string]any{"proposal": "p1"})
-	if code != http.StatusAccepted || out["tag"] != "v1.2.0" || !approved() {
+	code, out := h.do(t, "POST", path+"approve", admin, map[string]any{"proposal": "p1", "tag": "v2.0.0", "commit": builtFrom[:8]})
+	if code != http.StatusAccepted || out["tag"] != "v2.0.0" || !approved() {
 		t.Fatalf("approve: %d %v", code, out)
 	}
-	if len(tagger.made) != 1 || tagger.made[0] != "v1.2.0@"+builtFrom {
+	if len(tagger.made) != 1 || tagger.made[0] != "v2.0.0@"+builtFrom {
 		t.Fatalf("tags: %v", tagger.made)
 	}
 }

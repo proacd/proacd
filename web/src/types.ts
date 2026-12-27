@@ -124,6 +124,8 @@ export interface ReleasePlan {
   tag: string
   /** Absent when the image does not say which commit built it. */
   commit?: string
+  /** The image tag, when it looks like the commit that built it. */
+  suggestedCommit?: string
 }
 
 export interface Stage {

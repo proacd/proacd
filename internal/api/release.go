@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -19,7 +20,11 @@ import (
 
 const releaseTimeout = 2 * time.Minute
 
-var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var (
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// shortCommit is what a person types, or what an image tag looks like when it is named after its commit.
+	shortCommit = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+)
 
 // Tagger creates tags in Git repositories.
 type Tagger interface {
@@ -34,9 +39,12 @@ type ImageReader interface {
 // releasePlan is the tag an approval will create.
 type releasePlan struct {
 	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
+	// Tag is the name of the image tag being promoted: whoever approves may give another one.
+	Tag string `json:"tag"`
 	// Commit is empty when the image does not say which commit built it: whoever approves gives it.
 	Commit string `json:"commit,omitempty"`
+	// SuggestedCommit is the image tag, when it looks like a commit and the image does not say which one built it.
+	SuggestedCommit string `json:"suggestedCommit,omitempty"`
 }
 
 func (s *Server) planRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, stageName string) (*releasePlan, error) {
@@ -56,10 +64,14 @@ func (s *Server) planRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, st
 		if err != nil {
 			return nil, &fieldError{"could not read the image " + src.Repository + ":" + tag + " in its registry: " + err.Error()}
 		}
-		if !commitPattern.MatchString(commit) {
-			commit = ""
+		plan := &releasePlan{Repository: stage.CreateTag.Repository, Tag: tag}
+		switch {
+		case commitPattern.MatchString(commit):
+			plan.Commit = commit
+		case shortCommit.MatchString(tag):
+			plan.SuggestedCommit = tag
 		}
-		return &releasePlan{Repository: stage.CreateTag.Repository, Tag: tag, Commit: commit}, nil
+		return plan, nil
 	}
 	return nil, nil
 }
@@ -103,21 +115,27 @@ func (s *Server) pipelineRelease(w http.ResponseWriter, r *http.Request) {
 
 // createRelease creates the tag of a stage that asks for one, before its approval is recorded. It returns the
 // name of the tag, or empty when the stage creates none.
-func (s *Server) createRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, project *gitopsv1alpha1.Project, stage, typedCommit, approver string) (string, error) {
+func (s *Server) createRelease(ctx context.Context, p *gitopsv1alpha1.Pipeline, project *gitopsv1alpha1.Project, stage, typedTag, typedCommit, approver string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, releaseTimeout)
 	defer cancel()
 	plan, err := s.planRelease(ctx, p, stage)
 	if err != nil || plan == nil {
 		return "", err
 	}
+	if name := strings.TrimSpace(typedTag); name != "" {
+		plan.Tag = name
+	}
 	typedCommit = strings.ToLower(strings.TrimSpace(typedCommit))
+	if typedCommit != "" && !shortCommit.MatchString(typedCommit) {
+		return "", &fieldError{"the commit must have from 7 to 40 characters of its hash"}
+	}
 	switch {
-	case plan.Commit == "" && !commitPattern.MatchString(typedCommit):
-		return "", &fieldError{"the image does not say which commit built it (label org.opencontainers.image.revision): give the full commit"}
-	case plan.Commit == "":
-		plan.Commit = typedCommit
-	case typedCommit != "" && typedCommit != plan.Commit:
+	case plan.Commit != "" && !strings.HasPrefix(plan.Commit, typedCommit):
 		return "", &fieldError{"the image was built from the commit " + plan.Commit + ", not from the one given"}
+	case plan.Commit == "":
+		if plan.Commit = cmp.Or(typedCommit, plan.SuggestedCommit); plan.Commit == "" {
+			return "", &fieldError{"the image does not say which commit built it (label org.opencontainers.image.revision): give the commit"}
+		}
 	}
 	if project == nil || !controller.RepositoryAllowed(project, plan.Repository) {
 		return "", &fieldError{fmt.Sprintf("the project does not allow the repository %q", plan.Repository)}

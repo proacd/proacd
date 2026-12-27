@@ -821,9 +821,10 @@
     "warning": "No se pudieron comparar las plantillas: {{error}}",
     "files_one": "{{count}} archivo cambia",
     "files_other": "{{count}} archivos cambian",
-    "tag": "Aprobar crea el tag {{tag}} en {{repository}}",
     "commit": "Commit que recibe el tag",
-    "commitHint": "La imagen no dice qué commit la generó. Indica el commit completo (40 caracteres)."
+    "commitHint": "La imagen no dice qué commit la generó. Indica su hash (al menos 7 caracteres).",
+    "tagName": "Tag de Git que se creará",
+    "tagHint": "Se crea en {{repository}} antes de enviar el cambio."
   },
   "settings": {
     "title": "Configuración",

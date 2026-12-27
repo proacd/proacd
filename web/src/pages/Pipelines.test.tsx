@@ -119,7 +119,7 @@ describe('Pipelines', () => {
     expect(approve).not.toHaveBeenCalled()
 
     await userEvent.click(screen.getByRole('button', { name: 'Approve and send to prod' }))
-    await waitFor(() => expect(approve).toHaveBeenCalledWith('default', 'shop', 'prod', 'abc123def456', undefined))
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('default', 'shop', 'prod', 'abc123def456', undefined, undefined))
   })
 
   it('can be cancelled without approving', async () => {

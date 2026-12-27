@@ -15,6 +15,8 @@ export interface Pending {
   status: StageStatus
   /** Given with the approval, for a tag whose commit the image does not say. */
   commit?: string
+  /** The name of the Git tag to create. */
+  tag?: string
 }
 
 /** Says what an approval changes, before it is given: the version first, then the files line by line. */
@@ -23,35 +25,41 @@ export function ApproveDialog({ pending, busy, error, onCancel, onConfirm }: {
   busy: boolean
   error: unknown
   onCancel: () => void
-  /** The commit is given only when a tag is created and the image does not say which one built it. */
-  onConfirm: (commit?: string) => void
+  /** The tag and the commit are given only when the stage creates a tag. */
+  onConfirm: (commit?: string, tag?: string) => void
 }) {
   const { t } = useTranslation()
   const { namespace, name } = pending.pipeline.metadata
   const q = useQuery({ queryKey: ['stage-changes', namespace, name, pending.stage, pending.status.proposal], queryFn: () => api.stageChanges(namespace, name, pending.stage), refetchInterval: false })
   const tagged = Boolean(pending.pipeline.spec.stages.find((s) => s.name === pending.stage)?.createTag)
   const release = useQuery({ queryKey: ['stage-release', namespace, name, pending.stage, pending.status.proposal], queryFn: () => api.release(namespace, name, pending.stage), enabled: tagged, refetchInterval: false, retry: false })
-  const [commit, setCommit] = useState('')
+  const [typedCommit, setCommit] = useState<string>()
+  const [typedTag, setTag] = useState<string>()
+  const commit = typedCommit ?? release.data?.suggestedCommit ?? ''
+  // An image named after a version names the tag too; one named after its commit leaves the name to be given.
+  const tag = typedTag ?? (/^v?\d+\.\d+/.test(release.data?.tag ?? '') ? release.data!.tag : '')
   // What is shown must be what is approved.
   const stale = Boolean(q.data && q.data.proposal !== pending.status.proposal)
 
   return (
     <Dialog wide title={t('approve.title', { app: name, stage: pending.stage })} onClose={onCancel} busy={busy || q.isLoading || stale || (tagged && !release.data)} error={error}
-      onSubmit={() => onConfirm(release.data?.commit ? undefined : commit.trim() || undefined)} submitLabel={t('approve.submit', { stage: pending.stage })}>
+      onSubmit={() => onConfirm(release.data && !release.data.commit ? commit.trim() || undefined : undefined, tag.trim() || undefined)} submitLabel={t('approve.submit', { stage: pending.stage })}>
       {q.isLoading && <Loading />}
       {q.isError && <ErrorBox error={q.error} onRetry={() => void q.refetch()} />}
       {stale && <div className="alert alert--warn" role="alert"><p>{t('approve.stale')}</p></div>}
       {q.data && <Changes changes={q.data} />}
       {release.isError && <ErrorBox error={release.error} onRetry={() => void release.refetch()} />}
       {release.data && (
-        <div className="alert alert--warn">
-          <p>{t('approve.tag', { tag: release.data.tag, repository: release.data.repository })}{release.data.commit && <span className="mono"> ({shortRevision(release.data.commit)})</span>}</p>
-        </div>
+        <label className="field">
+          <span>{t('approve.tagName')}</span>
+          <input value={tag} onChange={(e) => setTag(e.target.value)} required placeholder="v1.0.0" spellCheck={false} autoCapitalize="none" />
+          <small className="muted">{t('approve.tagHint', { repository: release.data.repository })}{release.data.commit && <span className="mono"> ({shortRevision(release.data.commit)})</span>}</small>
+        </label>
       )}
       {release.data && !release.data.commit && (
         <label className="field">
           <span>{t('approve.commit')}</span>
-          <input value={commit} onChange={(e) => setCommit(e.target.value)} required pattern="[0-9a-fA-F]{40}" spellCheck={false} />
+          <input value={commit} onChange={(e) => setCommit(e.target.value)} required pattern="[0-9a-fA-F]{7,40}" spellCheck={false} />
           <small className="muted">{t('approve.commitHint')}</small>
         </label>
       )}

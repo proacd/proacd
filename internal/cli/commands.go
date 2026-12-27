@@ -683,7 +683,7 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 
 	var proposal string
 	var yes bool
-	var commit string
+	var tag, commit string
 	approve := &cobra.Command{
 		Use:   "approve NAME STAGE",
 		Short: "Approve the pending change of a stage",
@@ -715,7 +715,7 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 				}
 				proposal = s.Proposal
 			}
-			if err := c.Approve(cmd.Context(), found.Namespace, name, stage, proposal, commit); err != nil {
+			if err := c.Approve(cmd.Context(), found.Namespace, name, stage, proposal, tag, commit); err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(e.Out, "Approved %s for stage %s of %s\n", proposal, stage, name)
@@ -724,7 +724,8 @@ func pipelineCmd(e *Env, f *flags) *cobra.Command {
 	}
 	approve.Flags().StringVar(&proposal, "proposal", "", "Id of the change to approve (default: the pending one, after asking)")
 	approve.Flags().BoolVarP(&yes, "yes", "y", false, "Do not ask for confirmation")
-	approve.Flags().StringVar(&commit, "commit", "", "Full commit to tag, for a stage that creates a tag from an image that does not say it")
+	approve.Flags().StringVar(&commit, "commit", "", "Commit to tag, for a stage that creates a tag from an image that does not say it")
+	approve.Flags().StringVar(&tag, "tag", "", "Name of the Git tag to create (default: the name of the image tag)")
 
 	promote := &cobra.Command{
 		Use:   "promote NAME STAGE",

@@ -189,7 +189,7 @@ New images and new templates are not written with `PullRequest`: a pipeline that
 
 A stage that asks for approval can create a Git tag when it is approved. In the pipeline, under **Release tags**, mark the stage and choose the **repository of the code** and the **image** that names the tag.
 
-When someone approves the promotion, the tag gets the same name as the tag of that image running in the previous stage (`v1.2.0`), on the commit the image was built from. The tag is created before the approval is recorded: if it cannot be created, nothing is promoted. A tag that already exists on another commit is never moved.
+When someone approves the promotion, whoever approves types the name of the tag (it comes filled in when the image tag is a version, such as `v1.2.0`), and it is created on the commit the image was built from. The tag is created before the approval is recorded: if it cannot be created, nothing is promoted. A tag that already exists on another commit is never moved.
 
 The hub reads the commit from the label `org.opencontainers.image.revision` of the image, so have your build write it:
 
@@ -197,4 +197,4 @@ The hub reads the commit from the label `org.opencontainers.image.revision` of t
 docker build --label org.opencontainers.image.revision=$CI_COMMIT_SHA .
 ```
 
-Without the label, whoever approves gives the full commit (`proa pipeline approve NAME STAGE --commit <sha>`). The repository must be one the project allows, the image must be in its `allowedImages`, and the credential of the repository must be allowed to push tags (protected tags in GitLab may ask for a higher role).
+Without the label, whoever approves gives the commit, short or full; an image tag that is a commit hash comes filled in (`proa pipeline approve NAME STAGE --tag v1.2.0 --commit <sha>`). The repository must be one the project allows, the image must be in its `allowedImages`, and the credential of the repository must be allowed to push tags (protected tags in GitLab may ask for a higher role).

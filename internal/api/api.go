@@ -427,6 +427,8 @@ func (s *Server) pauseApplication(w http.ResponseWriter, r *http.Request) {
 
 type approveRequest struct {
 	Proposal string `json:"proposal"`
+	// Tag names the Git tag of a stage that creates one; without it, it has the name of the image tag.
+	Tag string `json:"tag,omitempty"`
 	// Commit is asked for only when the stage creates a tag and its image does not say which commit built it.
 	Commit string `json:"commit,omitempty"`
 }
@@ -489,7 +491,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The tag comes first: without it the approval is not recorded, so nothing is promoted without its release.
-	tag, err := s.createRelease(ctx, &p, project, stageName, body.Commit, id.Display())
+	tag, err := s.createRelease(ctx, &p, project, stageName, body.Tag, body.Commit, id.Display())
 	if err != nil {
 		s.rejected(w, err)
 		return

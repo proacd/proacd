@@ -181,9 +181,12 @@ func (c *Client) Pipeline(ctx context.Context, namespace, name string) (*gitopsv
 }
 
 // Approve approves the pending change of a stage.
-func (c *Client) Approve(ctx context.Context, namespace, name, stage, proposal, commit string) error {
+func (c *Client) Approve(ctx context.Context, namespace, name, stage, proposal, tag, commit string) error {
 	path := fmt.Sprintf("/api/v1/namespaces/%s/pipelines/%s/stages/%s/approve", esc(namespace), esc(name), esc(stage))
 	body := map[string]string{"proposal": proposal}
+	if tag != "" {
+		body["tag"] = tag
+	}
 	if commit != "" {
 		body["commit"] = commit
 	}

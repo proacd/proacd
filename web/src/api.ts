@@ -101,9 +101,9 @@ export const api = {
     call<StageChanges>('GET', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/changes`),
   release: (ns: string, name: string, stage: string) =>
     call<ReleasePlan>('GET', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/release`),
-  approve: (ns: string, name: string, stage: string, proposal: string, commit?: string) =>
+  approve: (ns: string, name: string, stage: string, proposal: string, commit?: string, tag?: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/approve`, {
-      proposal, commit,
+      proposal, commit, tag,
     }),
   promoteNow: (ns: string, name: string, stage: string, proposal: string) =>
     call<void>('POST', `/api/v1/namespaces/${seg(ns)}/pipelines/${seg(name)}/stages/${seg(stage)}/promote`, { proposal }),
