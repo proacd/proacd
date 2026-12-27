@@ -69,9 +69,45 @@ func TestWatcherTellsOnlyWhatChanged(t *testing.T) {
 	look("Degraded")
 	look("Progressing")
 	look("Healthy")
-	if len(got) != 2 || !strings.Contains(got[0], "web is failing") || !strings.Contains(got[1], "healthy again") ||
+	if len(got) != 2 || !strings.Contains(got[0], "<code>web</code> is failing") || !strings.Contains(got[1], "healthy again") ||
 		!strings.Contains(got[0], "https://proacd.example/applications/proj-shop/web") {
 		t.Fatalf("messages: %q", got)
+	}
+}
+
+func TestEachServiceShowsNamesAsCode(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}))
+	defer server.Close()
+	s := NewSender()
+	s.TelegramAPI, s.ResendAPI = server.URL, server.URL
+	m := Event{
+		Kind: Deployed, Name: "api", Version: "54088e43", Project: "shop", Cluster: "prod", Namespace: "web",
+		Detail: "a <b> detail",
+	}.Message("pt-BR", "")
+	send := func(kind string) {
+		t.Helper()
+		if err := s.Send(t.Context(), gitopsv1alpha1.NotificationChannelSpec{Type: kind}, "made-up", m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const plain = "🚀 api está rodando 54088e43\nProjeto: shop\nCluster: prod\nNamespace: web\na <b> detail"
+
+	send(gitopsv1alpha1.ChannelTelegram)
+	want := "🚀 <code>api</code> está rodando <code>54088e43</code>\nProjeto: <code>shop</code>\n" +
+		"Cluster: <code>prod</code>\nNamespace: <code>web</code>\na &lt;b&gt; detail"
+	if body["text"] != want || body["parse_mode"] != "HTML" {
+		t.Fatalf("telegram: %q", body)
+	}
+	send(gitopsv1alpha1.ChannelEmail)
+	if body["text"] != plain || body["subject"] != "🚀 api está rodando 54088e43" ||
+		body["html"] != strings.ReplaceAll(want, "\n", "<br>") {
+		t.Fatalf("email: %q", body)
+	}
+	if got := backticks.Replace(m.Title); got != "🚀 `api` está rodando `54088e43`" {
+		t.Fatalf("slack: %q", got)
 	}
 }
 

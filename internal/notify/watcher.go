@@ -181,7 +181,10 @@ func (w *Watcher) cluster(l *look, c *gitopsv1alpha1.Cluster) {
 func (w *Watcher) application(l *look, a *gitopsv1alpha1.Application) {
 	id := a.Namespace + "/" + a.Name
 	event := func(kind Kind, detail, version string) Event {
-		return Event{Kind: kind, Name: a.Name, Detail: short(detail), Version: version, Path: "/applications/" + id}
+		return Event{
+			Kind: kind, Name: a.Name, Detail: short(detail), Version: version, Path: "/applications/" + id,
+			Project: a.Spec.Project, Cluster: a.Spec.Destination.Cluster, Namespace: a.Spec.Destination.Namespace,
+		}
 	}
 	ready := meta.FindStatusCondition(a.Status.Conditions, "Ready")
 	// An unreachable cluster is told once, for the cluster, and not for each of its applications.
@@ -200,7 +203,7 @@ func (w *Watcher) application(l *look, a *gitopsv1alpha1.Application) {
 	l.after[key] = l.before[key]
 	if version := versionOf(a); healthy && version != "" && version != l.before[key] {
 		l.after[key] = version
-		l.add(a.Spec.Project, gitopsv1alpha1.EventDeployed, event(Deployed, a.Spec.Destination.Cluster+" / "+a.Spec.Destination.Namespace, version))
+		l.add(a.Spec.Project, gitopsv1alpha1.EventDeployed, event(Deployed, "", version))
 	}
 }
 
@@ -233,6 +236,7 @@ func (w *Watcher) pipeline(l *look, p *gitopsv1alpha1.Pipeline) {
 			l.after[key] = stage.Revision
 			l.add(p.Spec.Project, gitopsv1alpha1.EventApproval, Event{
 				Kind: WaitingApproval, Name: p.Name, Stage: stage.Name, Version: stage.Revision[:min(len(stage.Revision), 40)], Path: path,
+				Project: p.Spec.Project,
 			})
 		}
 	}
@@ -244,10 +248,10 @@ func (w *Watcher) pipeline(l *look, p *gitopsv1alpha1.Pipeline) {
 	}
 	w.health(l, "pipeline/"+id, broken, ready != nil && !broken,
 		func() {
-			l.add(p.Spec.Project, gitopsv1alpha1.EventFailure, Event{Kind: PipelineFailing, Name: p.Name, Detail: short(detail), Path: path})
+			l.add(p.Spec.Project, gitopsv1alpha1.EventFailure, Event{Kind: PipelineFailing, Name: p.Name, Detail: short(detail), Path: path, Project: p.Spec.Project})
 		},
 		func() {
-			l.add(p.Spec.Project, gitopsv1alpha1.EventFailure, Event{Kind: PipelineOK, Name: p.Name, Path: path})
+			l.add(p.Spec.Project, gitopsv1alpha1.EventFailure, Event{Kind: PipelineOK, Name: p.Name, Path: path, Project: p.Spec.Project})
 		})
 }
 

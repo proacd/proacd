@@ -11,6 +11,8 @@ type Event struct {
 	Kind Kind
 	// Name is the application, pipeline or cluster; Stage and Version only where they mean something.
 	Name, Stage, Version, Detail string
+	// Project, Cluster and Namespace say where it happened, each on its own line when known.
+	Project, Cluster, Namespace string
 	// Path is the page of the hub that shows it.
 	Path string
 }
@@ -67,15 +69,35 @@ var titles = map[string]map[Kind]string{
 	},
 }
 
+// namespaceWord is not translated in any of the languages.
+const namespaceWord = "Namespace"
+
+// labels name the lines that say where something happened: project, cluster and namespace.
+var labels = map[string][3]string{
+	"en":    {"Project", "Cluster", namespaceWord},
+	"pt-BR": {"Projeto", "Cluster", namespaceWord},
+	"es":    {"Proyecto", "Clúster", namespaceWord},
+}
+
 // Message says an event in a language, with a link when the address of the hub is known.
 func (e Event) Message(language, hubURL string) Message {
 	words, ok := titles[language]
 	if !ok {
-		words = titles["en"]
+		language, words = "en", titles["en"]
+	}
+	var lines []string
+	for i, value := range []string{e.Project, e.Cluster, e.Namespace} {
+		if value != "" {
+			lines = append(lines, labels[language][i]+": "+code(value))
+		}
+	}
+	if e.Detail != "" {
+		lines = append(lines, unmarked.Replace(e.Detail))
 	}
 	m := Message{
-		Title: strings.NewReplacer("{name}", e.Name, "{stage}", e.Stage, "{version}", e.Version).Replace(words[e.Kind]),
-		Body:  e.Detail,
+		Title: strings.NewReplacer("{name}", code(e.Name), "{stage}", code(e.Stage), "{version}", code(e.Version)).
+			Replace(words[e.Kind]),
+		Body: strings.Join(lines, "\n"),
 	}
 	if hubURL != "" && e.Path != "" {
 		m.URL = fmt.Sprintf("%s%s", strings.TrimRight(hubURL, "/"), e.Path)

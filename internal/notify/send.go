@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -24,6 +25,23 @@ const (
 	slackHost = "hooks.slack.com"
 	timeout   = 10 * time.Second
 )
+
+// The names and versions of a message are marked, so each service can show them as code.
+const (
+	codeStart = "\x02"
+	codeEnd   = "\x03"
+)
+
+var (
+	unmarked  = strings.NewReplacer(codeStart, "", codeEnd, "")
+	backticks = strings.NewReplacer(codeStart, "`", codeEnd, "`")
+	codeTags  = strings.NewReplacer(codeStart, "<code>", codeEnd, "</code>")
+)
+
+func code(value string) string { return codeStart + unmarked.Replace(value) + codeEnd }
+
+// asHTML writes a text for the services that read HTML.
+func asHTML(text string) string { return codeTags.Replace(html.EscapeString(text)) }
 
 // Message is what is sent: a title, the details, and where to look in the hub.
 type Message struct {
@@ -71,13 +89,16 @@ func (s *Sender) Send(ctx context.Context, spec gitopsv1alpha1.NotificationChann
 			return err
 		}
 		escape := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-		return s.post(ctx, "Slack", token, "", map[string]any{keyText: escape.Replace(m.text())})
+		return s.post(ctx, "Slack", token, "", map[string]any{keyText: backticks.Replace(escape.Replace(m.text()))})
 	case gitopsv1alpha1.ChannelTelegram:
 		return s.post(ctx, "Telegram", s.TelegramAPI+"/bot"+url.PathEscape(token)+"/sendMessage", "",
-			map[string]any{"chat_id": spec.ChatID, keyText: m.text()})
+			map[string]any{"chat_id": spec.ChatID, keyText: asHTML(m.text()), "parse_mode": "HTML"})
 	case gitopsv1alpha1.ChannelEmail:
 		return s.post(ctx, "Resend", s.ResendAPI+"/emails", token,
-			map[string]any{"from": spec.From, "to": spec.To, "subject": m.Title, keyText: m.text()})
+			map[string]any{
+				"from": spec.From, "to": spec.To, "subject": unmarked.Replace(m.Title),
+				keyText: unmarked.Replace(m.text()), "html": strings.ReplaceAll(asHTML(m.text()), "\n", "<br>"),
+			})
 	default:
 		return fmt.Errorf("unknown kind of channel %q", spec.Type)
 	}
