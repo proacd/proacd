@@ -59,6 +59,14 @@ kubectl -n proacd-system create secret generic shop-config-credentials \
 </TabItem>
 </Tabs>
 
+## Reutilizar uma chave SSH
+
+Uma chave privada usada em vários repositórios é salva uma vez, em **Credenciais → Nova chave SSH** (administradores do hub). Em cada repositório com endereço SSH, escolha-a em **Chave salva**. Também dá para criar a chave sem sair do formulário do repositório.
+
+- A chave privada nunca é mostrada de novo. A tela mostra a **chave pública**, para cadastrar como deploy key no seu servidor Git.
+- Trocar a chave em **Credenciais** vale para todos os repositórios que a usam.
+- Uma chave não pode ser excluída enquanto um repositório a usar.
+
 ## SSH
 
 Por SSH o hub sempre verifica o servidor. Ele nunca confia na primeira chave que vê e nunca recorre a um agente SSH. Ele confia, nesta ordem, em:

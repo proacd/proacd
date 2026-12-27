@@ -6,6 +6,8 @@ import type { RepositoryInput, RepositoryRef } from '../types'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
 import { SelectInput } from './SelectInput'
+import { SSHKeyDialog } from './SSHKeyDialog'
+import { SSHKeyField } from './SSHKeyField'
 import { useToast } from './Toast'
 import { WebhookPanel } from './WebhookPanel'
 
@@ -13,6 +15,8 @@ interface Props {
   /** The repository being edited; without it the dialog creates one. */
   repository?: RepositoryRef
   namespace?: string
+  /** Told the repository that was just created, by a form that opened this dialog to have one more to choose. */
+  onCreated?: (created: RepositoryRef) => void
   onClose: () => void
 }
 
@@ -20,7 +24,7 @@ interface Props {
 export const isSSH = (url: string) => /^ssh:\/\//i.test(url.trim()) || /^[\w.-]+@[\w.-]+:[^\s/]/.test(url.trim()) || /^[\w.-]+@[\w.-]+:\//.test(url.trim())
 
 /** Creates a repository, or changes its address, host and credentials. The saved credentials are never shown. */
-export function RepositoryDialog({ repository, namespace = 'default', onClose }: Props) {
+export function RepositoryDialog({ repository, namespace = 'default', onCreated, onClose }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -40,14 +44,18 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
   const [remove, setRemove] = useState(false)
   const [insecure, setInsecure] = useState(repository?.insecureSkipTLSVerify ?? false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [sharedKey, setSharedKey] = useState(repository?.sshKey ?? '')
+  const [newKey, setNewKey] = useState(false)
 
   const ssh = isSSH(url)
+  // A saved key takes the place of anything typed here.
+  const shared = ssh ? sharedKey : ''
   const credentials: RepositoryInput['credentials'] = ssh
     ? { sshPrivateKey: sshKey.trim() ? `${sshKey.trim()}\n` : undefined, passphrase: passphrase || undefined, knownHosts: knownHosts.trim() || undefined }
     : kind === 'token'
       ? { username: username.trim() || undefined, token: token || undefined }
       : { username: username.trim() || undefined, password: password || undefined }
-  const typed = Object.values(credentials).some(Boolean)
+  const typed = !shared && Object.values(credentials).some(Boolean)
   const done = (message: string) => {
     void qc.invalidateQueries({ queryKey: ['repositories'] })
     toast(message)
@@ -57,17 +65,24 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
     spec: {
       // What this form does not edit (the type) stays as it is.
       type: repository?.type, url: url.trim(), provider: provider || undefined, apiURL: apiURL.trim() || undefined,
-      insecureSkipTLSVerify: !ssh && insecure ? true : undefined, secret: secret.trim() || undefined,
+      insecureSkipTLSVerify: !ssh && insecure ? true : undefined, secret: shared ? undefined : secret.trim() || undefined,
+      sshKey: shared || undefined,
     },
     credentials: typed ? credentials : undefined,
-    removeCredentials: remove && !typed ? true : undefined,
+    removeCredentials: remove && !typed && !shared ? true : undefined,
     resourceVersion: repository?.resourceVersion,
   })
   const save = useMutation({
     mutationFn: () => repository
       ? api.updateRepository(repository.namespace, repository.name, body())
       : api.createRepository(namespace, { ...body(), name: name.trim() }),
-    onSuccess: (saved) => done(t(repository ? 'repos.saved' : 'repos.created', { name: saved.name })),
+    onSuccess: (saved) => {
+      if (!repository) {
+        qc.setQueryData<RepositoryRef[]>(['repositories'], (old) => old && [...old, saved])
+        onCreated?.(saved)
+      }
+      done(t(repository ? 'repos.saved' : 'repos.created', { name: saved.name }))
+    },
   })
   const del = useMutation({
     mutationFn: () => api.deleteRepository(repository!.namespace, repository!.name),
@@ -85,8 +100,9 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
     )
   }
 
-  const keeps = repository?.hasCredentials && !remove
+  const keeps = repository?.hasCredentials && !repository.sshKey && !remove
   return (
+    <>
     <Dialog
       wide busy={save.isPending} error={save.error} onClose={onClose} onSubmit={() => save.mutate()}
       title={repository ? t('repos.editTitle', { name: repository.name }) : t('repos.newTitle')}
@@ -128,11 +144,12 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
         {keeps && !typed && (
           <p className="muted">{repository?.managedCredentials ? t('repos.credentialsSaved') : t('repos.credentialsSecret', { name: repository?.secret ?? '' })}</p>
         )}
-        {ssh ? (
+        {ssh && <SSHKeyField value={sharedKey} onChange={setSharedKey} onNew={() => setNewKey(true)} />}
+        {shared ? null : ssh ? (
           <>
             <label className="field">
               <span>{t('repos.sshKey')}</span>
-              <textarea className="mono" rows={5} value={sshKey} onChange={(e) => setSshKey(e.target.value)} spellCheck={false} autoComplete="off" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" />
+              <textarea className="mono" rows={5} required={Boolean(repository?.sshKey)} value={sshKey} onChange={(e) => setSshKey(e.target.value)} spellCheck={false} autoComplete="off" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" />
               <small className="muted">{t('repos.sshKeyHint')}</small>
             </label>
             <label className="field">
@@ -177,15 +194,17 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
             </div>
           </>
         )}
-        <small className="muted">{repository?.hasCredentials ? t('repos.credentialsKeep') : t('repos.credentialsNever')}</small>
-        {repository?.hasCredentials && (
+        <small className="muted">{shared ? t('sshKeys.sharedHint') : repository?.hasCredentials && !repository.sshKey ? t('repos.credentialsKeep') : t('repos.credentialsNever')}</small>
+        {repository?.hasCredentials && !shared && (
           <label className="check"><input type="checkbox" checked={remove} onChange={(e) => setRemove(e.target.checked)} /><span>{t('repos.removeCredentials')}</span></label>
         )}
-        <label className="field">
-          <span>{t('repos.secret')}</span>
-          <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="my-repository-secret" spellCheck={false} autoCapitalize="none" disabled={typed} />
-          <small className="muted">{ssh ? t('repos.secretHintSSH') : t('repos.secretHint')}</small>
-        </label>
+        {!shared && (
+          <label className="field">
+            <span>{t('repos.secret')}</span>
+            <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="my-repository-secret" spellCheck={false} autoCapitalize="none" disabled={typed} />
+            <small className="muted">{ssh ? t('repos.secretHintSSH') : t('repos.secretHint')}</small>
+          </label>
+        )}
       </fieldset>
 
       {repository && <WebhookPanel repository={repository} />}
@@ -197,5 +216,7 @@ export function RepositoryDialog({ repository, namespace = 'default', onClose }:
         </label>
       )}
     </Dialog>
+    {newKey && <SSHKeyDialog onClose={() => setNewKey(false)} onCreated={(k) => setSharedKey(k.name)} />}
+    </>
   )
 }

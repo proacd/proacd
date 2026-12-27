@@ -1,0 +1,11 @@
+apiVersion: gitops.proacd.io/v1alpha1
+kind: SSHKey
+metadata:
+  labels:
+    app.kubernetes.io/name: proacd
+    app.kubernetes.io/managed-by: kustomize
+  name: sshkey-sample
+spec:
+  # The Secret holds ssh-privatekey and, where needed, passphrase and known_hosts.
+  secretRef:
+    name: sshkey-sample-secret

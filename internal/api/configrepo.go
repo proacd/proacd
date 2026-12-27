@@ -157,6 +157,8 @@ type connectBody struct {
 	Branch                string           `json:"branch,omitempty"`
 	InsecureSkipTLSVerify bool             `json:"insecureSkipTLSVerify,omitempty"`
 	Credentials           *credentialsBody `json:"credentials,omitempty"`
+	// SSHKey names a key saved in the hub, used in place of credentials of its own.
+	SSHKey string `json:"sshKey,omitempty"`
 }
 
 // connectConfigRepository takes an empty repository, or one ProaCD wrote before, and writes the layout in it.
@@ -193,7 +195,14 @@ func (s *Server) connectConfigRepository(w http.ResponseWriter, r *http.Request)
 		},
 		Spec: gitopsv1alpha1.RepositorySpec{URL: strings.TrimSpace(in.URL), Type: repoTypeGit, InsecureSkipTLSVerify: in.InsecureSkipTLSVerify},
 	}
-	if !in.Credentials.empty() {
+	switch {
+	case in.SSHKey != "":
+		if repo.Spec.SecretRef, err = s.useSSHKey(r.Context(), in.SSHKey, s.Namespace, repo.Spec.URL); err != nil {
+			s.rejected(w, err)
+			return
+		}
+		in.Credentials = nil
+	case !in.Credentials.empty():
 		repo.Spec.SecretRef = &gitopsv1alpha1.SecretReference{Name: repo.Name + managedSecretSuffix}
 	}
 	if err := checkSettings(repo.Spec); err != nil {
@@ -207,7 +216,7 @@ func (s *Server) connectConfigRepository(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if err := checkSSH(repo.Spec.URL, data, data != nil); err != nil {
+	if err := checkSSH(repo.Spec.URL, data, repo.Spec.SecretRef != nil); err != nil {
 		s.rejected(w, err)
 		return
 	}

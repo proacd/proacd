@@ -8,8 +8,11 @@ import type { Application } from '../types'
 import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
+import { ProjectDialog } from './ProjectDialog'
+import { RepositoryDialog } from './RepositoryDialog'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
+import { useAllowRepository } from './useAllowRepository'
 
 interface Props {
   /** The application being edited; without it the dialog creates one. */
@@ -60,6 +63,8 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const [createNamespace, setCreateNamespace] = useState(spec?.syncPolicy?.createNamespace ?? false)
   const [deletion, setDeletion] = useState<'Orphan' | 'Delete'>(spec?.deletionPolicy ?? 'Orphan')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [creating, setCreating] = useState<'project' | 'repository' | null>(null)
+  const allowRepository = useAllowRepository()
 
   const manageable = (projects.data ?? []).filter((p) =>
     me.data?.admin || me.data?.projects.some((m) => m.name === p.metadata.name && m.permissions.includes('admin')))
@@ -147,6 +152,7 @@ export function ApplicationDialog({ application, onClose }: Props) {
   const noCluster = Boolean(project) && !byEnvironment && clusterOptions.length === 0
 
   return (
+    <>
     <Dialog
       wide busy={save.isPending} error={save.error} onClose={onClose} onSubmit={() => save.mutate()}
       title={application ? t('apps.form.editTitle', { name: application.metadata.name }) : t('apps.form.newTitle')}
@@ -170,6 +176,11 @@ export function ApplicationDialog({ application, onClose }: Props) {
           options={(editing ? [{ metadata: { name: spec?.project ?? '' } }] : manageable).map((p) => ({ value: key(p), label: p.metadata.name }))}
         />
         {editing && <small className="muted">{t('apps.form.projectLocked')}</small>}
+        {!editing && me.data?.admin && (
+          <button type="button" className="btn btn--small addbtn" onClick={() => setCreating('project')}>
+            <Icon name="plus" size={14} />{t('projects.newTitle')}
+          </button>
+        )}
       </div>
 
       <div className="fields fields--2">
@@ -180,6 +191,11 @@ export function ApplicationDialog({ application, onClose }: Props) {
             options={repoOptions.map((r) => ({ value: r, label: r }))} placeholder="–"
           />
           {noRepo && <small className="muted">{t('apps.form.noRepositories')}</small>}
+          {me.data?.admin && project && (
+            <button type="button" className="btn btn--small addbtn" onClick={() => setCreating('repository')}>
+              <Icon name="plus" size={14} />{t('repos.newTitle')}
+            </button>
+          )}
         </div>
         <label className="field">
           <span>{t('apps.form.revision')}</span>
@@ -274,5 +290,18 @@ export function ApplicationDialog({ application, onClose }: Props) {
         />
       </div>
     </Dialog>
+    {creating === 'project' && (
+      <ProjectDialog
+        hubAdmin namespace={me.data?.hubNamespace} onClose={() => setCreating(null)}
+        onCreated={(p) => setProjectKey(p.metadata.name)}
+      />
+    )}
+    {creating === 'repository' && (
+      <RepositoryDialog
+        namespace={project?.metadata.namespace} onClose={() => setCreating(null)}
+        onCreated={(r) => { setRepository(r.name); allowRepository(project, r.name) }}
+      />
+    )}
+    </>
   )
 }

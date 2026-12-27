@@ -50,6 +50,7 @@ Só administradores do hub gerenciam usuários, grupos, repositórios e destinos
 - `POST|PUT|DELETE /api/v1/namespaces/{ns}/projects`
 - `POST|PUT|DELETE /api/v1/namespaces/{ns}/repositories`, com `credentials` (`username`, `token`, `password`, `sshPrivateKey`, `passphrase`, `knownHosts`) guardadas em um Secret e `removeCredentials` para limpá-las
 - `POST|DELETE /api/v1/namespaces/{ns}/repositories/{name}/webhook`
+- `GET|POST /api/v1/ssh-keys` e `PUT|DELETE /api/v1/ssh-keys/{name}`, para administradores: chaves SSH compartilhadas por repositórios (`privateKey`, `passphrase`, `knownHosts`). A chave privada nunca é devolvida. Um repositório usa uma delas com `spec.sshKey`
 - `POST|DELETE /api/v1/clusters/{name}/addons/external-secrets`
 
 O corpo de um pipeline também pode levar `pullRequestToken` e `removePullRequestToken`. Tokens, senhas e chaves só são escritos: nenhuma chamada os devolve.

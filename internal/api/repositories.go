@@ -43,6 +43,7 @@ type repositoryView struct {
 	SSH bool `json:"ssh,omitempty"`
 	// Managed says the Secret is kept by the hub; the name of one the owner keeps is shown to administrators.
 	Managed         bool         `json:"managedCredentials,omitempty"`
+	SSHKey          string       `json:"sshKey,omitempty"`
 	Secret          string       `json:"secret,omitempty"`
 	Ready           string       `json:"ready,omitempty"`
 	Message         string       `json:"message,omitempty"`
@@ -59,6 +60,8 @@ type repositorySettings struct {
 	InsecureSkipTLSVerify bool   `json:"insecureSkipTLSVerify,omitempty"`
 	// Secret names a Secret the owner keeps, with the keys username, password and token.
 	Secret string `json:"secret,omitempty"`
+	// SSHKey names a key saved in the hub, used in place of credentials of its own.
+	SSHKey string `json:"sshKey,omitempty"`
 }
 
 type credentialsBody struct {
@@ -176,10 +179,16 @@ func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not list applications")
 		return
 	}
+	keys, err := s.sshKeysBySecret(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not list SSH keys")
+		return
+	}
 	items := []repositoryView{}
 	for i := range list.Items {
 		repo := &list.Items[i]
 		v := s.viewOf(repo, admin, counts[client.ObjectKeyFromObject(repo)])
+		s.nameSSHKey(&v, repo, keys)
 		if admin {
 			secret, _, err := s.webhookSecret(r.Context(), repo)
 			v.Webhook = err == nil && secret != ""
@@ -188,6 +197,13 @@ func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.SortFunc(items, func(a, b repositoryView) int { return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name) })
 	writeJSON(w, http.StatusOK, map[string]any{keyItems: items})
+}
+
+// nameSSHKey says which saved key a repository uses, if any.
+func (s *Server) nameSSHKey(v *repositoryView, repo *gitopsv1alpha1.Repository, keys map[string]string) {
+	if ref := repo.Spec.SecretRef; ref != nil && repo.Namespace == s.Namespace && keys[ref.Name] != "" {
+		v.SSHKey, v.Secret = keys[ref.Name], ""
+	}
 }
 
 func specOf(in repositorySettings, current *gitopsv1alpha1.SecretReference) gitopsv1alpha1.RepositorySpec {
@@ -298,6 +314,13 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	var ref *gitopsv1alpha1.SecretReference
 	switch {
+	case in.Spec.SSHKey != "":
+		var err error
+		if ref, err = s.useSSHKey(r.Context(), in.Spec.SSHKey, r.PathValue("namespace"), strings.TrimSpace(in.Spec.URL)); err != nil {
+			s.rejected(w, err)
+			return
+		}
+		in.Credentials = nil
 	case !in.Credentials.empty():
 		ref = &gitopsv1alpha1.SecretReference{Name: in.Name + managedSecretSuffix}
 	case strings.TrimSpace(in.Spec.Secret) != "":
@@ -332,7 +355,11 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.audit(r, "Created Repository", "repository", repo.Name)
-	writeJSON(w, http.StatusCreated, s.viewOf(repo, true, 0))
+	view := s.viewOf(repo, true, 0)
+	if in.Spec.SSHKey != "" {
+		view.SSHKey, view.Secret = in.Spec.SSHKey, ""
+	}
+	writeJSON(w, http.StatusCreated, view)
 }
 
 func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
@@ -351,6 +378,13 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 	managed := repo.Name + managedSecretSuffix
 	current := repo.Spec.SecretRef
 	switch {
+	case in.Spec.SSHKey != "":
+		var err error
+		if current, err = s.useSSHKey(r.Context(), in.Spec.SSHKey, repo.Namespace, strings.TrimSpace(in.Spec.URL)); err != nil {
+			s.rejected(w, err)
+			return
+		}
+		in.Credentials = nil
 	case !in.Credentials.empty():
 		current = &gitopsv1alpha1.SecretReference{Name: managed}
 	case in.RemoveCredentials:
@@ -402,7 +436,10 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	counts, _ := s.countByRepository(r.Context())
 	s.audit(r, "Updated Repository", "repository", repo.Name)
-	writeJSON(w, http.StatusOK, s.viewOf(&repo, true, counts[client.ObjectKeyFromObject(&repo)]))
+	view := s.viewOf(&repo, true, counts[client.ObjectKeyFromObject(&repo)])
+	keys, _ := s.sshKeysBySecret(r.Context())
+	s.nameSSHKey(&view, &repo, keys)
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {

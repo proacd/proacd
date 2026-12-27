@@ -6,8 +6,11 @@ import { environmentRank } from '../units'
 import { paramName, toParams } from '../yamlParams'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
+import { ProjectDialog } from './ProjectDialog'
+import { RepositoryDialog } from './RepositoryDialog'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
+import { useAllowRepository } from './useAllowRepository'
 import { ValuesField } from './ValuesField'
 
 /** The registry of an image, as the hub reads it: without a host, it is Docker Hub. */
@@ -44,6 +47,8 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
   const [follow, setFollow] = useState(true)
   const [semver, setSemver] = useState('')
   const [automated, setAutomated] = useState(true)
+  const [creating, setCreating] = useState<'project' | 'repository' | null>(null)
+  const allowRepository = useAllowRepository()
 
   const manageable = (projects.data ?? []).filter((p) =>
     me.data?.admin || me.data?.projects.some((m) => m.name === p.metadata.name && m.permissions.includes('admin')))
@@ -83,6 +88,7 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
   )
 
   return (
+    <>
     <Dialog wide busy={create.isPending} error={create.error} onClose={onClose} onSubmit={() => chosen.length > 0 && repository !== '' && create.mutate()}
       title={t('managed.newTitle')} submitLabel={t('apps.form.create')}>
       <p className="muted">{t('managed.newIntro')}</p>
@@ -91,6 +97,11 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
           <span>{t('apps.form.project')}</span>
           <SelectInput label={t('apps.form.project')} value={project} onChange={setProjectKey} required placeholder={t('apps.form.chooseProject')}
             options={manageable.map((p) => ({ value: p.metadata.name, label: p.metadata.name }))} />
+          {me.data?.admin && (
+            <button type="button" className="btn btn--small addbtn" onClick={() => setCreating('project')}>
+              <Icon name="plus" size={14} />{t('projects.newTitle')}
+            </button>
+          )}
         </div>
         <label className="field">
           <span>{t('apps.form.name')}</span>
@@ -102,6 +113,11 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
           <span>{t('managed.repository')}</span>
           <SelectInput label={t('managed.repository')} value={repository} onChange={setRepository} required
             placeholder={t('pipelines.form.chooseRepository')} options={repoNames.map((r) => ({ value: r, label: r }))} />
+          {me.data?.admin && project && (
+            <button type="button" className="btn btn--small addbtn" onClick={() => setCreating('repository')}>
+              <Icon name="plus" size={14} />{t('repos.newTitle')}
+            </button>
+          )}
         </div>
         {text(t('managed.folder'), path, setPath, 'proacd')}
         {text(t('managed.branch'), branch, setBranch, 'main')}
@@ -147,5 +163,18 @@ export function ServiceDialog({ onClose }: { onClose: () => void }) {
       )}
       <label className="check"><input type="checkbox" checked={automated} onChange={(e) => setAutomated(e.target.checked)} /><span>{t('managed.automated')}</span></label>
     </Dialog>
+    {creating === 'project' && (
+      <ProjectDialog
+        hubAdmin namespace={me.data?.hubNamespace} onClose={() => setCreating(null)}
+        onCreated={(p) => setProjectKey(p.metadata.name)}
+      />
+    )}
+    {creating === 'repository' && (
+      <RepositoryDialog
+        namespace={me.data?.hubNamespace} onClose={() => setCreating(null)}
+        onCreated={(r) => { setRepository(r.name); allowRepository((projects.data ?? []).find((p) => p.metadata.name === project), r.name) }}
+      />
+    )}
+    </>
   )
 }

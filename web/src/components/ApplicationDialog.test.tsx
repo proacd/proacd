@@ -19,16 +19,24 @@ const cluster = (name: string): Cluster => ({ metadata: meta(name), spec: {} })
 let environments: Environment[] = []
 const createApplication = vi.fn()
 const updateApplication = vi.fn()
+const createRepository = vi.fn()
+const updateProject = vi.fn()
+let admin = false
+let allowed: Project | undefined
+let added: { namespace: string; name: string; url: string }[] = []
 vi.mock('../api', () => ({
   api: {
-    me: () => Promise.resolve({ identity: { subject: 'pam' }, admin: false, projects: [{ namespace: 'default', name: 'shop', permissions: ['view', 'admin'] }] }),
-    projects: () => Promise.resolve([project, { metadata: meta('secret'), spec: {} }]),
+    me: () => Promise.resolve({ identity: { subject: 'pam' }, admin, projects: [{ namespace: 'default', name: 'shop', permissions: ['view', 'admin'] }] }),
+    projects: () => Promise.resolve([allowed ?? project, { metadata: meta('secret'), spec: {} }]),
     repositories: () => Promise.resolve([
       { namespace: 'default', name: 'shop-config', url: 'https://example.com/shop.git' },
       { namespace: 'default', name: 'other-config', url: 'https://example.com/other.git' },
+      ...added,
     ]),
     clusters: () => Promise.resolve([cluster('dev'), cluster('prod')]),
     environments: () => Promise.resolve(environments),
+    createRepository: (...a: unknown[]) => createRepository(...a),
+    updateProject: (...a: unknown[]) => updateProject(...a),
     createApplication: (...a: unknown[]) => createApplication(...a),
     updateApplication: (...a: unknown[]) => updateApplication(...a),
     deleteApplication: vi.fn(),
@@ -49,7 +57,7 @@ async function setup(application?: Application) {
 }
 
 describe('ApplicationDialog', () => {
-  beforeEach(() => { vi.clearAllMocks(); environments = [] })
+  beforeEach(() => { vi.clearAllMocks(); environments = []; admin = false; allowed = undefined; added = [] })
 
   it('deploys to an environment of the project, which says the cluster and the namespace', async () => {
     environments = [
@@ -181,5 +189,40 @@ describe('ApplicationDialog', () => {
     expect([ns, name, version]).toEqual(['default', 'web', '3'])
     expect(spec.source).toEqual({ repository: 'shop-config', path: 'envs/dev', type: 'Helm', targetRevision: 'release' })
     expect(spec.deletionPolicy).toBe('Delete')
+  })
+
+  it('creates a repository without leaving the form, and lets the project use it', async () => {
+    admin = true
+    createRepository.mockImplementation(() => {
+      added = [{ namespace: 'default', name: 'new-repo', url: 'https://example.com/new.git' }]
+      return Promise.resolve(added[0])
+    })
+    // The hub answers with the project as saved, and lists it that way from then on.
+    updateProject.mockImplementation(() => Promise.resolve(allowed = { ...project, spec: { ...project.spec, sourceRepositories: ['shop-config', 'new-repo'] } }))
+    const dialog = await setup()
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /^Name(?!space)/ }), 'api')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Project' }))
+    await userEvent.click(screen.getByRole('option', { name: 'shop' }))
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'New repository' }))
+    const inner = screen.getByRole('dialog', { name: 'New repository' })
+    await userEvent.type(within(inner).getAllByRole('textbox', { name: /^Name(?!space)/ })[0], 'new-repo')
+    await userEvent.type(within(inner).getByRole('textbox', { name: /^Address|^URL/ }), 'https://example.com/new.git')
+    await userEvent.click(within(inner).getByRole('button', { name: /create/i }))
+    await waitFor(() => expect(updateProject).toHaveBeenCalledWith(
+      'default', 'shop', expect.objectContaining({ sourceRepositories: ['shop-config', 'new-repo'] }), '3'))
+    expect(screen.queryByRole('dialog', { name: 'New repository' })).toBeNull()
+    expect(createApplication).not.toHaveBeenCalled()
+    expect(within(dialog).getByRole<HTMLInputElement>('textbox', { name: /^Name(?!space)/ }).value).toBe('api')
+    await waitFor(() => expect(within(dialog).getByRole<HTMLInputElement>('combobox', { name: 'Repository' }).value).toBe('new-repo'))
+  })
+
+  it('closes only the dialog in front with Escape', async () => {
+    admin = true
+    const dialog = await setup()
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'New project' }))
+    expect(screen.getByRole('dialog', { name: 'New project' })).toBeTruthy()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'New application' })).toBeTruthy()
   })
 })

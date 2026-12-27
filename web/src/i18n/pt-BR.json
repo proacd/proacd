@@ -3,7 +3,14 @@
     "name": "ProaCD",
     "tagline": "GitOps com promoção embutida"
   },
+  "palette": {
+    "open": "Buscar",
+    "title": "Ir para",
+    "placeholder": "Página, aplicação, projeto ou pipeline",
+    "pages": "Páginas"
+  },
   "nav": {
+    "credentials": "Credenciais",
     "applications": "Aplicações",
     "pipelines": "Pipelines",
     "clusters": "Clusters",
@@ -55,6 +62,7 @@
     "useOption": "Usar “{{name}}”"
   },
   "apps": {
+    "openProject": "Abrir o projeto {{name}}",
     "title": "Aplicações",
     "sync": "Sincronizar",
     "syncStatus": "Sync",
@@ -580,6 +588,7 @@
     "count_other": "{{count}} grupos"
   },
   "repos": {
+    "allowed": "O projeto {{project}} já pode usar o repositório {{name}}",
     "title": "Repositórios",
     "new": "Novo repositório",
     "noneYet": "Nenhum repositório ainda",
@@ -863,6 +872,29 @@
       "image_repository": "Imagem"
     },
     "loading": "Lendo as configurações do Git…"
+  },
+  "credentials": {
+    "title": "Credenciais"
+  },
+  "sshKeys": {
+    "title": "Chaves SSH",
+    "new": "Nova chave SSH",
+    "noneYet": "Nenhuma chave SSH ainda",
+    "noneYetHint": "Salve uma chave privada uma vez e escolha-a em qualquer repositório acessado por SSH.",
+    "name": "Nome",
+    "keyHint": "Cole a chave privada. Ela nunca mais é exibida.",
+    "keyKept": "Salva: deixe vazio para mantê-la. Uma chave nova vale para todos os repositórios que usam esta.",
+    "saved": "Chave SSH {{name}} salva",
+    "deleted": "Chave SSH {{name}} excluída",
+    "delete": "Excluir chave SSH",
+    "deleteText": "Excluir {{name}}? Só é possível excluir uma chave que nenhum repositório usa.",
+    "editTitle": "Editar {{name}}",
+    "saved_key": "Chave salva",
+    "typeHere": "Nenhuma: digitar a chave aqui",
+    "sharedHint": "É usada a chave salva em Credenciais. Altere lá para todos os repositórios de uma vez.",
+    "noRepository": "Nenhum",
+    "copyPublic": "Copiar chave pública",
+    "copied": "Chave pública copiada"
   },
   "registries": {
     "title": "Registries",

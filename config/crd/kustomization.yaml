@@ -11,6 +11,7 @@ resources:
 - bases/gitops.proacd.io_users.yaml
 - bases/gitops.proacd.io_registries.yaml
 - bases/gitops.proacd.io_notificationchannels.yaml
+- bases/gitops.proacd.io_sshkeys.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

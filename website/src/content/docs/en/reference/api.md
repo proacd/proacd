@@ -50,6 +50,7 @@ Only administrators of the hub manage users, groups, projects' repositories and 
 - `POST|PUT|DELETE /api/v1/namespaces/{ns}/projects`
 - `POST|PUT|DELETE /api/v1/namespaces/{ns}/repositories`, with `credentials` (`username`, `token`, `password`, `sshPrivateKey`, `passphrase`, `knownHosts`) kept in a Secret and `removeCredentials` to clear them
 - `POST|DELETE /api/v1/namespaces/{ns}/repositories/{name}/webhook`
+- `GET|POST /api/v1/ssh-keys` and `PUT|DELETE /api/v1/ssh-keys/{name}`, for administrators: SSH keys shared by repositories (`privateKey`, `passphrase`, `knownHosts`). The private key is never returned. A repository uses one with `spec.sshKey`
 - `POST|DELETE /api/v1/clusters/{name}/addons/external-secrets`
 
 A pipeline body can also carry `pullRequestToken` and `removePullRequestToken`. Tokens, passwords and keys are only ever written: no call returns them.

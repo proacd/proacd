@@ -8,6 +8,7 @@ import { ChipsInput } from './ChipsInput'
 import { Dialog } from './Dialog'
 import { EmojiInput } from './EmojiInput'
 import { Icon } from './Icon'
+import { RepositoryDialog } from './RepositoryDialog'
 import { SelectInput } from './SelectInput'
 import { useToast } from './Toast'
 
@@ -20,11 +21,13 @@ interface Props {
   /** An administrator of the hub: the only one who changes repositories and destinations, and who creates or deletes. */
   hubAdmin: boolean
   namespace?: string
+  /** Told the project that was just created, by a form that opened this dialog: the person stays on that form. */
+  onCreated?: (created: Project) => void
   onClose: () => void
 }
 
 /** Creates a project, or changes its description, look, repositories, destinations and roles. */
-export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: Props) {
+export function ProjectDialog({ project, hubAdmin, namespace: given, onCreated, onClose }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
@@ -42,6 +45,7 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
   )
   const [roles, setRoles] = useState<ProjectRole[]>(() => (spec?.roles ?? []).map((r) => ({ ...r })))
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [newRepository, setNewRepository] = useState(false)
 
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
   // Repositories and clusters are shared by the hub: they live in its namespace, which the hub tells.
@@ -95,7 +99,9 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
       : api.createProject(namespace ?? '', name.trim(), buildSpec()),
     onSuccess: (saved) => {
       if (project) return done(t('projects.saved', { name: project.metadata.name }))
+      qc.setQueryData<Project[]>(['projects'], (old) => old && [...old, saved])
       done(t('projects.created', { name: saved.metadata.name }))
+      if (onCreated) return onCreated(saved)
       navigate(`/projects/${saved.metadata.namespace}/${saved.metadata.name}`)
     },
   })
@@ -122,6 +128,7 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
   }
 
   return (
+    <>
     <Dialog
       wide busy={save.isPending} error={save.error} onClose={onClose} onSubmit={() => save.mutate()}
       title={project ? t('projects.editTitle', { name: project.metadata.name }) : t('projects.newTitle')}
@@ -168,6 +175,11 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
           suggestions={['*', ...(repositories.data ?? []).filter((r) => inHub(r)).map((r) => r.name)]} labels={{ '*': t('projects.allOption') }}
         />
         <small className="muted">{hubAdmin ? t('projects.repositoriesHint') : t('projects.hubAdminOnly')}</small>
+        {hubAdmin && (
+          <button type="button" className="btn btn--small addbtn" onClick={() => setNewRepository(true)}>
+            <Icon name="plus" size={14} />{t('repos.newTitle')}
+          </button>
+        )}
       </div>
 
       <div className="field">
@@ -247,5 +259,12 @@ export function ProjectDialog({ project, hubAdmin, namespace: given, onClose }: 
         </button>
       </div>
     </Dialog>
+    {newRepository && (
+      <RepositoryDialog
+        namespace={namespace} onClose={() => setNewRepository(false)}
+        onCreated={(r) => setRepos((old) => (old.includes('*') || old.includes(r.name) ? old : [...old, r.name]))}
+      />
+    )}
+    </>
   )
 }

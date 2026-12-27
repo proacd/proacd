@@ -5,6 +5,8 @@ import { api } from '../api'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
 import { isSSH } from './RepositoryDialog'
+import { SSHKeyDialog } from './SSHKeyDialog'
+import { SSHKeyField } from './SSHKeyField'
 import { useToast } from './Toast'
 
 /** The repository ProaCD writes the configuration of applications to: what it is, or how to connect one. */
@@ -43,11 +45,15 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
   const [passphrase, setPassphrase] = useState('')
   const [knownHosts, setKnownHosts] = useState('')
   const ssh = isSSH(url)
+  const [sharedKey, setSharedKey] = useState('')
+  const [newKey, setNewKey] = useState(false)
+  const shared = ssh ? sharedKey : ''
 
   const connect = useMutation({
     mutationFn: () => api.connectConfigRepository({
       url: url.trim(), branch: branch.trim() || undefined,
-      credentials: ssh
+      sshKey: shared || undefined,
+      credentials: shared ? undefined : ssh
         ? { sshPrivateKey: sshKey.trim() ? `${sshKey.trim()}\n` : undefined, passphrase: passphrase || undefined, knownHosts: knownHosts.trim() || undefined }
         : { username: username.trim() || undefined, token: token || undefined },
     }),
@@ -60,6 +66,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
   })
 
   return (
+    <>
     <Dialog wide busy={connect.isPending} error={connect.error} onClose={onClose} onSubmit={() => connect.mutate()}
       title={t('managed.connectTitle')} submitLabel={t('managed.connectSubmit')}>
       <p className="muted">{t('managed.connectIntro')}</p>
@@ -72,7 +79,8 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
         <span>{t('managed.branch')}</span>
         <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" spellCheck={false} autoCapitalize="none" />
       </label>
-      {ssh ? (
+      {ssh && <SSHKeyField value={sharedKey} onChange={setSharedKey} onNew={() => setNewKey(true)} />}
+      {shared ? null : ssh ? (
         <>
           <label className="field">
             <span>{t('repos.sshKey')}</span>
@@ -103,5 +111,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
         </div>
       )}
     </Dialog>
+    {newKey && <SSHKeyDialog onClose={() => setNewKey(false)} onCreated={(k) => setSharedKey(k.name)} />}
+    </>
   )
 }

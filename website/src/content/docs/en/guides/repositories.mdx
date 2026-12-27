@@ -59,6 +59,14 @@ kubectl -n proacd-system create secret generic shop-config-credentials \
 </TabItem>
 </Tabs>
 
+## Reuse an SSH key
+
+A private key used by several repositories is saved once, in **Credentials → New SSH key** (administrators of the hub). In each repository with an SSH address, choose it in **Saved key**. You can also save a key without leaving the repository form.
+
+- The private key is never shown again. The page shows the **public key**, to add as a deploy key on your Git server.
+- Replacing the key in **Credentials** reaches every repository that uses it.
+- A key cannot be deleted while a repository uses it.
+
 ## SSH
 
 Over SSH the hub always verifies the server. It never trusts the first key it sees and never falls back to an SSH agent. It trusts, in this order:

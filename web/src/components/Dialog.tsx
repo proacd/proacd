@@ -1,7 +1,10 @@
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ErrorBox } from './State'
 import { useToast } from './Toast'
+
+/** The dialogs that are open, the one in front last: a dialog may open another, and Esc closes only that one. */
+const open: symbol[] = []
 
 interface Props {
   title: string
@@ -25,6 +28,7 @@ export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger
   const box = useRef<HTMLDivElement>(null)
   const down = useRef(false)
   const toast = useToast()
+  const titleId = useId()
 
   // The error also shows as a notice: in a long form it may be out of sight.
   useEffect(() => {
@@ -32,11 +36,19 @@ export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger
   }, [error, toast])
 
   useEffect(() => {
+    const self = Symbol()
+    open.push(self)
+    const before = document.activeElement as HTMLElement | null
     const first = box.current?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled):not([role=combobox]), select, textarea, button.btn')
     first?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && open[open.length - 1] === self && onClose()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      open.splice(open.indexOf(self), 1)
+      // Back to where the person was, such as the button that opened this dialog.
+      before?.focus()
+    }
     // The first field is focused once, when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -48,7 +60,7 @@ export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger
 
   const body = (
     <>
-      <h2 className="dialog__title" id="dialog-title">{title}</h2>
+      <h2 className="dialog__title" id={titleId}>{title}</h2>
       {children}
       {error != null && <ErrorBox error={error} />}
       <div className="dialog__actions">
@@ -70,7 +82,7 @@ export function Dialog({ title, onClose, children, onSubmit, submitLabel, danger
       onMouseDown={(e) => { down.current = e.target === e.currentTarget }}
       onClick={(e) => { if (down.current && e.target === e.currentTarget) onClose() }}
     >
-      <div ref={box} className={`dialog${wide ? ' dialog--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      <div ref={box} className={`dialog${wide ? ' dialog--wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         {onSubmit ? <form className="dialog__form" onSubmit={submit}>{body}</form> : body}
       </div>
     </div>

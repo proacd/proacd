@@ -57,6 +57,7 @@ rules:
   - projects
   - registries
   - repositories
+  - sshkeys
   - users
   verbs:
   - create

@@ -75,6 +75,21 @@ export interface SyncRecord {
 }
 
 /** A Repository, as the hub shows it: the credentials themselves are never sent. */
+/** A private SSH key saved in the hub, seen only by its public half. */
+export interface SSHKey {
+  name: string
+  publicKey?: string
+  knownHosts?: boolean
+  repositories: string[]
+}
+
+export interface SSHKeyInput {
+  name?: string
+  privateKey?: string
+  passphrase?: string
+  knownHosts?: string
+}
+
 export interface RepositoryRef {
   namespace: string
   name: string
@@ -88,6 +103,8 @@ export interface RepositoryRef {
   webhook?: boolean
   /** The hub keeps the Secret, from the credentials typed in the form. */
   managedCredentials?: boolean
+  /** The saved key the repository uses. */
+  sshKey?: string
   /** The Secret its owner keeps: shown to administrators of the hub only. */
   secret?: string
   /** "True" when reachable, "False" when not, empty when not checked yet. */
@@ -106,7 +123,7 @@ export interface WebhookInfo {
 
 export interface RepositoryInput {
   name?: string
-  spec: { url: string; type?: string; provider?: string; apiURL?: string; insecureSkipTLSVerify?: boolean; secret?: string }
+  spec: { url: string; type?: string; provider?: string; apiURL?: string; insecureSkipTLSVerify?: boolean; secret?: string; sshKey?: string }
   credentials?: { username?: string; password?: string; token?: string; sshPrivateKey?: string; passphrase?: string; knownHosts?: string }
   removeCredentials?: boolean
   resourceVersion?: string
@@ -357,6 +374,7 @@ export interface ConfigRepositoryInput {
   url: string
   branch?: string
   credentials?: RepositoryInput['credentials']
+  sshKey?: string
 }
 
 /** A web service created from the chart of ProaCD. */

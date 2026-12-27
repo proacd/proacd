@@ -91,4 +91,12 @@ resources:
   kind: NotificationChannel
   path: github.com/proacd/proacd/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  domain: proacd.io
+  group: gitops
+  kind: SSHKey
+  path: github.com/proacd/proacd/api/v1alpha1
+  version: v1alpha1
 version: "3"

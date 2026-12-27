@@ -16,6 +16,7 @@ vi.mock('../api', () => ({
     createRepository: (...a: unknown[]) => createRepository(...a),
     updateRepository: (...a: unknown[]) => updateRepository(...a),
     deleteRepository: vi.fn(),
+    sshKeys: () => Promise.resolve([{ name: 'gitlab', repositories: [] }]),
   },
 }))
 
@@ -136,5 +137,21 @@ describe('RepositoryDialog', () => {
     await userEvent.type(within(dialog).getByLabelText(/^Address/), 'file:///etc')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create repository' }))
     expect(await within(dialog).findByText(/must start with https/)).toBeInTheDocument()
+  })
+
+  it('uses a saved key for an SSH address, with nothing typed', async () => {
+    createRepository.mockResolvedValue({ ...saved })
+    const dialog = await setup()
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'api')
+    await userEvent.type(within(dialog).getByLabelText(/^Address/), 'git@gitlab.com:acme/api.git')
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Saved key' }))
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'gitlab' }))
+    expect(within(dialog).queryByLabelText(/^Private key|^SSH private key/)).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create repository' }))
+
+    await waitFor(() => expect(createRepository).toHaveBeenCalled())
+    const [, body] = createRepository.mock.calls[0]
+    expect(body.spec).toMatchObject({ url: 'git@gitlab.com:acme/api.git', sshKey: 'gitlab' })
+    expect(body.credentials).toBeUndefined()
   })
 })

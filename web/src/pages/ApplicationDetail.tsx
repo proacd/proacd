@@ -58,6 +58,7 @@ export function ApplicationDetail() {
   const config = useQuery({ queryKey: ['config-repository'], queryFn: api.configRepository })
   const applications = useQuery({ queryKey: ['applications'], queryFn: api.applications })
   const pipelines = useQuery({ queryKey: ['pipelines'], queryFn: api.pipelines })
+  const projects = useQuery({ queryKey: ['projects'], queryFn: api.projects })
   const [section, setSection] = useState<'envs' | 'config' | 'history'>('envs')
   const back = { to: '/applications', label: t('apps.title') }
 
@@ -83,11 +84,16 @@ export function ApplicationDetail() {
     p.spec.stages.some((x) => x.path?.startsWith(`${a.spec.source.values!.path}/`)))
   // With several environments, the page says loudly which one all of it is about.
   const environment = unit.apps.length > 1 ? environmentLabel(a) : undefined
+  const project = (projects.data ?? []).find((p) => p.metadata.name === a.spec.project)
   const sections = (['envs', 'config', 'history'] as const).filter((x) => x !== 'config' || canEdit)
 
   return (
     <Page
-      eyebrow={a.spec.project}
+      eyebrow={project ? (
+        <Link className="eyebrow__link" to={`/projects/${project.metadata.namespace}/${project.metadata.name}`} title={t('apps.openProject', { name: a.spec.project })}>
+          <Icon name="folder" size={13} />{a.spec.project}<Icon name="arrow" size={12} />
+        </Link>
+      ) : a.spec.project}
       title={unit.apps.length > 1 ? unit.name : a.metadata.name}
       back={back}
       badge={environment && <EnvironmentSwitch apps={unit.apps} current={a} />}

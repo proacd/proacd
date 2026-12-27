@@ -5,11 +5,13 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { languages } from '../i18n'
+import { CommandPalette, type Command } from './CommandPalette'
 import { Icon, Logo, type IconName } from './Icon'
 import { SelectInput } from './SelectInput'
 import { ToastProvider } from './Toast'
 
 type Theme = 'light' | 'dark' | 'system'
+const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 const themes: { id: Theme; icon: IconName; label: string }[] = [
   { id: 'light', icon: 'sun', label: 'common.themeLight' },
   { id: 'system', icon: 'monitor', label: 'common.themeSystem' },
@@ -38,6 +40,18 @@ export function Layout() {
     setTimeout(() => setMoving(false), 350)
     setSlim((v) => { localStorage.setItem('proacd.rail', v ? 'wide' : 'slim'); return !v })
   }
+  const [palette, setPalette] = useState(false)
+  // Cmd+K on a Mac, Ctrl+K elsewhere. Not over an open dialog: going elsewhere would lose what was typed there.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'k' || !(isMac ? e.metaKey : e.ctrlKey)) return
+      if (document.querySelector('.overlay:not(.palette)')) return
+      e.preventDefault()
+      setPalette((v) => !v)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const email = auth.status === 'signedIn' ? (auth.user.profile.email ?? auth.user.profile.sub) : ''
 
   // "System" follows the operating system, and keeps following it while the page is open.
@@ -82,8 +96,10 @@ export function Layout() {
     : []
   const access: typeof nav = [
     { to: '/users', icon: 'users', label: t('nav.users') },
-    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }, { to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }, { to: '/registries', icon: 'layers' as IconName, label: t('nav.registries') }, { to: '/notifications', icon: 'anchor' as IconName, label: t('notify.title') }] : []),
+    ...(me.data?.admin ? [{ to: '/groups', icon: 'shield' as IconName, label: t('nav.groups') }, { to: '/repositories', icon: 'git' as IconName, label: t('nav.repositories') }, { to: '/registries', icon: 'layers' as IconName, label: t('nav.credentials') }, { to: '/notifications', icon: 'anchor' as IconName, label: t('notify.title') }] : []),
   ]
+
+  const pages: Command[] = [...nav, ...fleet, ...sections, ...access].map((n) => ({ to: n.to, icon: n.icon, label: n.label, group: t('palette.pages') }))
 
   return (
     <ToastProvider>
@@ -96,6 +112,11 @@ export function Layout() {
               <Icon name="panel" size={16} />
             </button>
           </div>
+          <button type="button" className="rail__search" onClick={() => setPalette(true)} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'} title={slim ? t('palette.open') : undefined} aria-label={t('palette.open')}>
+            <Icon name="search" size={16} />
+            <span>{t('palette.open')}</span>
+            <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+          </button>
           <nav className="nav" aria-label={t('nav.main')}>
             <span className="nav__label">{t('nav.fleet')}</span>
             {[...nav, ...fleet.slice(0, 1)].map((n) => (
@@ -164,6 +185,7 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+      {palette && <CommandPalette pages={pages} onClose={() => setPalette(false)} />}
     </ToastProvider>
   )
 }

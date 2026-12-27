@@ -140,6 +140,15 @@ func sshUser(url, fallback string) string {
 	return defaultSSHUser
 }
 
+// PublicKey gives the public half of a private key, as a Git host asks for it in a deploy key.
+func PublicKey(key, passphrase string) (string, error) {
+	signer, err := parseKey(key, passphrase)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(gossh.MarshalAuthorizedKey(signer.PublicKey()))), nil
+}
+
 // ValidateKey checks that the private key can be read with the passphrase.
 func ValidateKey(key, passphrase string) error {
 	_, err := parseKey(key, passphrase)

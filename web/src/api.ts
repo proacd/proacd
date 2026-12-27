@@ -1,6 +1,6 @@
 import { withApprovals } from './units'
 import { endSession, idToken } from './auth'
-import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification, ReleasePlan, DeployWebhook } from './types'
+import type { AgentInstall, Project, Application, Cluster, Me, Pipeline, HubUser, Environment, UserInput, Group, GroupGrant, TreeNode, RepositoryRef, RepositoryInput, PipelineInput, EnvironmentInput, WebhookInfo, ConfigRepository, ConfigRepositoryInput, ServiceInput, ServiceValues, StageChanges, Registry, RegistryInput, Channel, ChannelInput, ProjectNotification, ReleasePlan, DeployWebhook, SSHKey, SSHKeyInput } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -82,6 +82,10 @@ export const api = {
   enableSecrets: (cluster: string) => call<{ application: string }>('POST', `/api/v1/clusters/${seg(cluster)}/addons/external-secrets`),
   disableSecrets: (cluster: string) => call<void>('DELETE', `/api/v1/clusters/${seg(cluster)}/addons/external-secrets`),
   deleteRepository: (ns: string, name: string) => call<void>('DELETE', `/api/v1/namespaces/${seg(ns)}/repositories/${seg(name)}`),
+  sshKeys: async () => (await call<{ items: SSHKey[] }>('GET', '/api/v1/ssh-keys')).items,
+  createSSHKey: (body: SSHKeyInput) => call<SSHKey>('POST', '/api/v1/ssh-keys', body),
+  updateSSHKey: (name: string, body: SSHKeyInput) => call<SSHKey>('PUT', `/api/v1/ssh-keys/${seg(name)}`, body),
+  deleteSSHKey: (name: string) => call<void>('DELETE', `/api/v1/ssh-keys/${seg(name)}`),
   registries: async () => (await call<{ items: Registry[] }>('GET', '/api/v1/registries')).items,
   createRegistry: (body: RegistryInput) => call<Registry>('POST', '/api/v1/registries', body),
   updateRegistry: (name: string, body: RegistryInput) => call<Registry>('PUT', `/api/v1/registries/${seg(name)}`, body),
